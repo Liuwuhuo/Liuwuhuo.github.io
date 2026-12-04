@@ -42,6 +42,7 @@ class NoteMetaParser(HTMLParser):
         self.h1 = ""
         self.subtitle = ""
         self.headings: list[str] = []
+        self.keywords: list[str] = []
         self.paragraphs: list[str] = []
         self.body_chunks: list[str] = []
 
@@ -76,7 +77,7 @@ class NoteMetaParser(HTMLParser):
             self._in_subtitle = True
             self._subtitle_buf = []
 
-        if tag in {"title", "h1", "h2", "p"} and self._capture_tag is None:
+        if tag in {"title", "h1", "h2", "h3", "p", "code", "strong"} and self._capture_tag is None:
             self._capture_tag = tag
             self._capture_buf = []
 
@@ -120,6 +121,9 @@ class NoteMetaParser(HTMLParser):
             self.h1 = text
         elif tag == "h2" and len(self.headings) < 24:
             self.headings.append(text)
+        elif tag in {"h3", "code", "strong"} and 2 <= len(text) <= 48 and len(self.keywords) < 60:
+            if text not in self.keywords:
+                self.keywords.append(text)
         elif tag == "p" and len(self.paragraphs) < 5 and len(text) >= 24:
             self.paragraphs.append(text)
 
@@ -209,7 +213,8 @@ def parse_note(path: Path, category_map: dict[str, str]) -> dict[str, Any]:
         or parser.h1
         or path.stem.replace("-", " ").replace("_", " ")
     )
-    category = parser.meta.get("category") or category_map.get(folder_slug, folder_slug)
+    raw_cat = parser.meta.get("category") or folder_slug
+    category = category_map.get(raw_cat, raw_cat)
     raw_tags = parser.meta.get("tags", "")
     tags = [t.strip() for t in re.split(r"[,，]", raw_tags) if t.strip()]
     arxiv = _extract_arxiv(parser.meta, title, parser.h1, path.name)
@@ -229,6 +234,7 @@ def parse_note(path: Path, category_map: dict[str, str]) -> dict[str, Any]:
         "date": date,
         "readMinutes": _estimate_read_minutes(body_text),
         "headings": parser.headings,
+        "keywords": parser.keywords[:40],
     }
 
 

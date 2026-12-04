@@ -372,7 +372,7 @@
           if (!q) return true;
           const hay = [
             n.title, n.summary, n.category, n.arxiv, n.venue,
-            ...(n.tags || []), ...(n.headings || [])
+            ...(n.tags || []), ...(n.headings || []), ...(n.keywords || [])
           ].join(" ").toLowerCase();
           return hay.includes(q);
         });
