@@ -28,7 +28,7 @@ CATEGORIES_FILE = ROOT / "categories.json"
 MANIFEST_FILE = ROOT / "manifest.json"
 MANIFEST_JS_FILE = ROOT / "manifest.js"
 
-SKIP_TAGS = {"script", "style", "svg", "noscript"}
+SKIP_TAGS = {"script", "style", "svg", "noscript", "math"}
 SUBTITLE_CLASSES = {"subtitle", "lead", "abstract", "paper-subtitle"}
 ARXIV_RE = re.compile(r"\b(?:arXiv[:\s]*)?(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
 WHITESPACE_RE = re.compile(r"\s+")
@@ -50,6 +50,8 @@ class NoteMetaParser(HTMLParser):
         self._in_body = False
         self._capture_tag: str | None = None
         self._capture_buf: list[str] = []
+        self._kw_tag: str | None = None
+        self._kw_buf: list[str] = []
         self._in_subtitle = False
         self._subtitle_buf: list[str] = []
 
@@ -77,9 +79,12 @@ class NoteMetaParser(HTMLParser):
             self._in_subtitle = True
             self._subtitle_buf = []
 
-        if tag in {"title", "h1", "h2", "h3", "p", "code", "strong"} and self._capture_tag is None:
+        if tag in {"title", "h1", "h2", "h3", "p"} and self._capture_tag is None:
             self._capture_tag = tag
             self._capture_buf = []
+        if tag in {"code", "strong"} and self._kw_tag is None:
+            self._kw_tag = tag
+            self._kw_buf = []
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
@@ -96,6 +101,12 @@ class NoteMetaParser(HTMLParser):
             self._in_subtitle = False
             self._subtitle_buf = []
 
+        if tag == self._kw_tag:
+            text = _clean(self._kw_buf)
+            self._commit(tag, text)
+            self._kw_tag = None
+            self._kw_buf = []
+
         if tag == self._capture_tag:
             text = _clean(self._capture_buf)
             self._commit(tag, text)
@@ -111,6 +122,8 @@ class NoteMetaParser(HTMLParser):
             self._subtitle_buf.append(data)
         if self._capture_tag is not None:
             self._capture_buf.append(data)
+        if self._kw_tag is not None:
+            self._kw_buf.append(data)
 
     def _commit(self, tag: str, text: str) -> None:
         if not text:
@@ -122,7 +135,7 @@ class NoteMetaParser(HTMLParser):
         elif tag == "h2" and len(self.headings) < 24:
             self.headings.append(text)
         elif tag in {"h3", "code", "strong"} and 2 <= len(text) <= 48 and len(self.keywords) < 60:
-            if text not in self.keywords:
+            if not re.fullmatch(r"[\d.,%+\-×~≤≥\s]+", text) and text not in self.keywords:
                 self.keywords.append(text)
         elif tag == "p" and len(self.paragraphs) < 5 and len(text) >= 24:
             self.paragraphs.append(text)
@@ -258,8 +271,9 @@ def main() -> None:
     }
     manifest_json = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     MANIFEST_FILE.write_text(manifest_json, encoding="utf-8")
+    safe_js = manifest_json.replace("</", "<\\/")
     MANIFEST_JS_FILE.write_text(
-        f"window.__NOTES_MANIFEST__ = {manifest_json};\n",
+        f"window.__NOTES_MANIFEST__ = {safe_js};\n",
         encoding="utf-8",
     )
     print(f"Generated {MANIFEST_FILE.name} & {MANIFEST_JS_FILE.name}: {len(notes)} notes")

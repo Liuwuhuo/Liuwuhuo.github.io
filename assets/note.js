@@ -1,7 +1,9 @@
 (function () {
-  const saved = localStorage.getItem("theme");
   const root = document.documentElement;
-  if (saved) root.setAttribute("data-theme", saved);
+  const saved = localStorage.getItem("theme");
+  const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+  const initial = saved || (prefersLight ? "light" : "dark");
+  root.setAttribute("data-theme", initial);
 
   const btn = document.getElementById("themeToggle");
   if (!btn) return;
