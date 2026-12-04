@@ -1,5 +1,5 @@
 window.__NOTES_MANIFEST__ = {
-  "generatedAt": "2026-12-04T08:29:05Z",
+  "generatedAt": "2026-12-04T09:01:17Z",
   "count": 4,
   "categories": {
     "surveys": "专题横评",
@@ -102,7 +102,7 @@ window.__NOTES_MANIFEST__ = {
       "arxiv": "2610.28480",
       "venue": "CoRL 2026 (Oral · Best Paper) · UC Berkeley",
       "date": "2026-12-04",
-      "readMinutes": 16,
+      "readMinutes": 17,
       "headings": [
         "1. 核心矛盾、第一性原理与算力账本",
         "2. Dyna 式三阶段闭环与多接口部署架构图（Fig. 2 & Alg. A.1）",
@@ -120,6 +120,8 @@ window.__NOTES_MANIFEST__ = {
         "无需建模成复杂的随机潜变量生成模型",
         "纯确定性 MLP",
         "10×–62×",
+        "SuperMimic (本文)",
+        "单一共享可微世界模型 MBRL（一阶 BPTT + 软存活 Critic）",
         "1) 控制频率与执行器层级：",
         "50 Hz",
         "Δt = 0.02 s",
@@ -149,9 +151,7 @@ window.__NOTES_MANIFEST__ = {
         "k = 8",
         "凡采用解析公式直接计算的头，在 ℒ_WM(ω) 中不设对应损失项",
         "j = 1…k",
-        "注意避免符号混淆",
-        "3.2 软存活权重短时想象策略目标（原文 §3.3 · Eq. 2）",
-        "H = 32"
+        "注意避免符号混淆"
       ]
     },
     {

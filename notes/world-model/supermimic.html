@@ -126,6 +126,68 @@
             </tbody>
           </table>
         </div>
+
+        <details class="fold">
+          <summary>前作谱系与多阶段训练定位表（原文 §2 &amp; Table 1 浓缩）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>代表方法</th>
+                  <th>动作跟踪（Mimic）</th>
+                  <th>潜空间（Latent）</th>
+                  <th>下游控制（Downstream）</th>
+                  <th>下游训练信号</th>
+                  <th>人形真机</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>ControlVAE (2022)</td>
+                  <td colspan="3">联合可微世界模型 MBRL（图形学角色，无物理上下文/噪声解耦）</td>
+                  <td>任务奖励 RL</td>
+                  <td class="num">✗</td>
+                </tr>
+                <tr>
+                  <td>MaskedMimic (2024)</td>
+                  <td>分阶段 A2C</td>
+                  <td colspan="2">冻结前序后 DAgger 在线蒸馏（多模态掩码补全）</td>
+                  <td>参考蒸馏 Distill</td>
+                  <td class="num">✗</td>
+                </tr>
+                <tr>
+                  <td>BeyondMimic (2026)</td>
+                  <td>分阶段 PPO</td>
+                  <td>DAgger</td>
+                  <td>引导扩散 CGD（三阶段串行冻结）</td>
+                  <td>参考蒸馏 Distill</td>
+                  <td class="num best">✓</td>
+                </tr>
+                <tr>
+                  <td>LATENT (2026)</td>
+                  <td>分阶段 PPO</td>
+                  <td>DAgger</td>
+                  <td>冻结解码器后跑无模型 PPO</td>
+                  <td>任务奖励 RL</td>
+                  <td class="num best">✓</td>
+                </tr>
+                <tr>
+                  <td>SONIC (2026)</td>
+                  <td colspan="3">端到端大规模无模型 PPO 联合训练（128×L40 · 21k GPU-h）</td>
+                  <td>参考蒸馏 + 潜对齐</td>
+                  <td class="num best">✓</td>
+                </tr>
+                <tr>
+                  <td><strong class="best">SuperMimic (本文)</strong></td>
+                  <td colspan="3"><strong class="best">单一共享可微世界模型 MBRL（一阶 BPTT + 软存活 Critic）</strong></td>
+                  <td class="best">Distill / 任务 RL 皆可</td>
+                  <td class="num best">✓</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p style="margin:4px 0 0;font-size:12px;color:var(--muted);">定位脉络：相比 RWM / Dreamer 在想象轨迹上仍跑零阶 PPO 或预训练离线模型，SuperMimic 在线随策略同步拟合确定性动力学并直接对回报求一阶导数，同时打通了图形学可微代理模型（SuperTrack / ControlVAE）向实机人形 Sim2Real 的跨越。</p>
+        </details>
       </section>
 
       <section class="card" id="sec-arch">
@@ -628,7 +690,7 @@
               <span class="num best">62× 更快</span>
             </div>
             <p style="margin:8px 0 0;font-size:12px;color:var(--muted);">
-              <strong>另外两大机理实证（Fig. 3c &amp; Fig. 5b）</strong>：① 动作库从 <code>1 → 7 → 40 → 264 h</code> 扩增 264 倍时，世界模型 8 步归一化状态误差始终稳定在 <code>0.007–0.011</code>；② 在同一世界模型上，一阶 BPTT 比零阶 <code>PPO-WM</code>（最优批 <code>16k×32</code>）少用约 <strong>64×</strong> 想象步数达到同等回报。
+              <strong>另外两大机理与读图拐点特征（Fig. 3a/c, Fig. 5b, Fig. 7）</strong>：① 动作库扩增 264 倍（<code>1 → 264 h</code>）时 8 步状态误差稳在 <code>0.007–0.011</code>，且单/双卡训练曲线全程单调爬升无塌陷（3h 后每个检查点均领先 SONIC 半程以上）；② 同世界模型下一阶 BPTT 较零阶 <code>PPO-WM</code> 少用 <strong>64×</strong> 想象步数；③ 速度阶跃测试中蒸馏基线全部 7 次摔倒均落在「平移叠加 <code>≥ 2.8 rad/s</code> 急转」的动捕数据空白象限。
             </p>
           </div>
         </div>
@@ -692,8 +754,39 @@
             <li><strong>BONES-SEED 两阶段可行性过滤（Table A.7）</strong>：原始 G1 重定向库 <code>142,220</code> 条 → 阶段一名称关键词剔除含 <code>stair / ladder / box / chair / sit / climb / jump off 50cm</code> 等地形/物体交互片段 <code>12,553</code> 条（剩 <code>129,667</code> 条）→ 阶段二 MuJoCo 正运动学几何过滤剔除悬空支撑（最低连杆 <code>z_min &gt; 0.20 m</code> 持续 <code>≥0.6 s</code>）、穿地（<code>z_min &lt; −0.12 m</code> 或 80% 帧 <code>&lt; −0.08 m</code>）及静止浮脚（双脚碰撞体距地面 <code>mj_geomDistance &gt; 0.02 m</code> 持续 <code>≥0.5 s</code>）共 <code>153</code> 条 → 最终保留 <code>129,514</code> 条平地可执行动作。</li>
           </ul>
         </details>
+        <details class="fold">
+          <summary>官方源码实现核验补遗（HybridRobotics/supermimic @ 5fb92297 · 补齐论文未印出的底层张量与公式）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th style="width:22%">论文省略项</th><th style="width:26%">源码精确规格与公式</th><th>对应源码文件与工程机制解析</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>世界模型状态 <math><msub><mi>s</mi><mi>t</mi></msub></math> 维数</td>
+                  <td class="num"><math><msup><mi>ℝ</mi><mn>68</mn></msup><mo>+</mo><msup><mi>ℝ</mi><mn>7</mn></msup></math>（默认 GenCoord）</td>
+                  <td><code>gencoord_helpers.py</code>：网络预测局部系无奇异表征 <math><mo>[</mo><mi>z</mi><mo>(</mo><mn>1</mn><mo>)</mo><mo>,</mo><msub><mi>g</mi><mi>b</mi></msub><mo>(</mo><mn>3</mn><mo>)</mo><mo>,</mo><msub><mi>v</mi><mi>b</mi></msub><mo>(</mo><mn>3</mn><mo>)</mo><mo>,</mo><msub><mi>ω</mi><mi>b</mi></msub><mo>(</mo><mn>3</mn><mo>)</mo><mo>,</mo><msub><mi>q</mi><mi>j</mi></msub><mo>(</mo><mn>29</mn><mo>)</mo><mo>,</mo><msub><mover><mi>q</mi><mo>˙</mo></mover><mi>j</mi></msub><mo>(</mo><mn>29</mn><mo>)</mo><mo>]</mo><mo>∈</mo><msup><mi>ℝ</mi><mn>68</mn></msup></math>，配合四元数半隐式积分维护世界系根位姿 <math><mtext>aux</mtext><mo>∈</mo><msup><mi>ℝ</mi><mn>7</mn></msup></math>（另备选 MaxCoord 为 <math><mn>15</mn><mi>B</mi><mo>+</mo><mn>4</mn></math> 维）。</td>
+                </tr>
+                <tr>
+                  <td>三辅助头归属与软终止</td>
+                  <td><math><msub><mi>r</mi><mi>ω</mi></msub><mo>,</mo><msub><mi>g</mi><mi>ω</mi></msub><mo>,</mo><msub><mi>d</mi><mi>ω</mi></msub></math> <strong>全部走解析计算</strong></td>
+                  <td><code>world_model_env.py</code> / <code>wm_learner.py</code>：仅动力学 <math><msub><mi>f</mi><mi>ω</mi></msub></math>（<code>Linear→LN→GELU</code>）用 Bryson 权重 <math><mn>1</mn><mo>/</mo><msubsup><mi>σ</mi><mtext>nom</mtext><mn>2</mn></msubsup></math> 训状态 MSE；软终止闭式解为 <math><msub><mover><mi>d</mi><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo><mi>σ</mi><mrow><mo>(</mo><mo>(</mo><mo>max</mo><mo>(</mo><mo>|</mo><msub><mi>e</mi><mrow><mi>p</mi><mo>,</mo><mi>z</mi></mrow></msub><mo>|</mo><mo>/</mo><mn>0.25</mn><mo>,</mo><mspace width="0.15em"/><msub><mi>e</mi><mtext>tilt</mtext></msub><mo>/</mo><mn>0.8</mn><mo>)</mo><mo>−</mo><mn>1</mn><mo>)</mo><mo>/</mo><mn>0.05</mn><mo>)</mo></mrow></math>。</td>
+                </tr>
+                <tr>
+                  <td>未来 <math><mi>K</mi><mo>=</mo><mn>10</mn></math> 帧目标 <math><msub><mi>g</mi><mi>t</mi></msub></math></td>
+                  <td class="num">Actor <math><msup><mi>ℝ</mi><mn>640</mn></msup></math> · Critic <math><msup><mi>ℝ</mi><mn>670</mn></msup></math></td>
+                  <td><code>representations.py</code>：按步幅 <code>stride = 5</code>（间隔 <code>0.1 s</code>，总前瞻 <code>0.9 s</code>）抽取 10 帧关节位/速 <code>10×58 = 580d</code> + 锚点相对根 6D 旋转 <code>60d</code>；Critic 额外读取锚点相对 3D 位置 <code>30d</code>。</td>
+                </tr>
+                <tr>
+                  <td>低增益 PD 与动作缩放 <math><mi>α</mi></math></td>
+                  <td class="num"><math><msub><mi>f</mi><mi>n</mi></msub><mo>=</mo><mn>10</mn><mtext> Hz</mtext><mo>,</mo><mspace width="0.2em"/><mi>ζ</mi><mo>=</mo><mn>2.0</mn></math></td>
+                  <td><code>whole_body_tracking/robots/g1.py</code>：按转子电枢惯量 <math><msub><mi>J</mi><mtext>arm</mtext></msub></math> 设 <math><msub><mi>K</mi><mi>p</mi></msub><mo>=</mo><msub><mi>J</mi><mtext>arm</mtext></msub><msup><mrow><mo>(</mo><mn>20</mn><mi>π</mi><mo>)</mo></mrow><mn>2</mn></msup></math>（髋横滚/膝 <code>99.1</code>、髋俯仰/偏航 <code>40.2</code>、踝/腰 <code>28.5</code>、臂 <code>14.2</code>）、<math><msub><mi>K</mi><mi>d</mi></msub><mo>=</mo><mn>4</mn><msub><mi>J</mi><mtext>arm</mtext></msub><mo>(</mo><mn>20</mn><mi>π</mi><mo>)</mo></math>；缩放 <math><msub><mi>α</mi><mi>j</mi></msub><mo>=</mo><mn>0.25</mn><mspace width="0.15em"/><msub><mi>τ</mi><mrow><mo>max</mo><mo>,</mo><mi>j</mi></mrow></msub><mo>/</mo><msub><mi>K</mi><mrow><mi>p</mi><mo>,</mo><mi>j</mi></mrow></msub></math>。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
       </section>
-
       <section class="card" id="sec-redteam">
         <div class="sec-head">
           <h2>6. 红方反证点评与证据溯源</h2>
@@ -712,9 +805,9 @@
         <details class="fold">
           <summary>证据溯源与核验边界</summary>
           <ul>
-            <li><strong>一手核验来源</strong>：本地完整论文 PDF <code>arXiv:2610.28480v1</code>（共 19 页，逐式核对 §3.1–3.3 Eq. 1–3、§4.1–4.5 Fig. 3–7、App. A–G Eq. A.1 与 Table A.1–A.8）。</li>
-            <li><strong>开源代码与项目生态</strong>：官方项目主页 <code>https://supermimic.github.io</code>、官方仓库 <code>HybridRobotics/supermimic</code>，以及社区 MuJoCo Warp / mjlab 复现 <code>CuboiLeo/SuperMimic-Reproduced</code>。</li>
-            <li><strong>原文未披露项清单（严禁外推臆造）</strong>：① 世界模型马尔可夫状态 <code>sₜ / ŝₜ</code> 的精确张量维数与坐标参数化形式；② <code>r_ω, g_ω, d_ω</code> 三个辅助头在官方实现中各自采用神经网络拟合还是解析公式计算（Table A.4 仅列出了动力学网络 <code>f_ω</code>）；③ 底层低增益 PD 控制器的逐关节增益 <code>K_p, K_d</code> 与动作缩放系数 <code>α</code> 具体数值（原文引用 BeyondMimic 配置）。</li>
+            <li><strong>一手核验来源</strong>：本地完整论文 PDF <code>arXiv:2610.28480v1</code>（共 19 页，逐式核对 §2 Table 1、§3.1–3.3 Eq. 1–3、§4.1–4.5 Fig. 3–7、App. A–G Eq. A.1 与 Table A.1–A.8）。</li>
+            <li><strong>开源代码核验来源</strong>：官方仓库 <code>HybridRobotics/supermimic</code>（<code>commit 5fb92297</code>）、底层跟踪配置 <code>HybridRobotics/whole_body_tracking</code>（<code>robots/g1.py</code>）、官方主页 <code>https://supermimic.github.io</code> 及社区复现 <code>CuboiLeo/SuperMimic-Reproduced</code>。</li>
+            <li><strong>正文与源码分层说明</strong>：论文 PDF 正文未印出的三项底层实现（<code>sₜ</code> 68+7 维结构、辅助头全解析与软终止闭式解、<code>αⱼ = 0.25 τ_max / K_p</code>）已单独收纳于第 5 节末尾折叠块并标明源码文件，主线公式保持与原论文符号严格一致。</li>
           </ul>
         </details>
       </section>
