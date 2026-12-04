@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Strict automated quality gate for Liuwuhuo.github.io HTML paper notes.
+
+Enforces:
+1. Zero inline <style> blocks (all styles shared via assets/note.css).
+2. Anti-FOUC theme initialization script in <head> and shared note.js at bottom.
+3. All <details class="fold"> closed by default (no 'open' attribute cluttering UI).
+4. Valid TOC anchor targets and numbered <h2> headings starting at '1.' (or '0.' for deep tutorials).
+5. Zero raw LaTeX ($...$, $$...$$) or raw brace sub/superscripts (_{...}, ^{...}).
+6. Inside #sec-math:
+   - Presence of .contract-box (pre-equation coordinate/state contract);
+   - Strict 1:1 pairing: every .math-box is immediately followed by a .table-wrap;
+   - Every variable table includes a dimension/value column;
+   - 100% <mi> symbol coverage (no undeclared/dangling math identifiers).
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+NOTES_DIR = ROOT / "notes"
+
+STANDARD_OPERATORS = {
+    "𝔼", "ℝ", "ℤ", "𝒩", "max", "min", "exp", "log", "sin", "cos", "tanh",
+    "clip", "diag", "Top", "MoE", "entmax", "BCE", "KL", "MSE", "sigmoid",
+    "shared", "valid", "dense", "cmd", "des", "res", "residual", "sim",
+    "root", "torso", "MPC", "RNEA", "QP", "WM", "BPTT",
+}
+DUMMY_LOOP_INDICES = {"t", "i", "j", "k", "b", "c", "e"}
+
+
+def audit_file(path: Path) -> list[str]:
+    rel = path.relative_to(ROOT).as_posix()
+    txt = path.read_text(encoding="utf-8")
+    errors: list[str] = []
+
+    if "<style>" in txt:
+        errors.append(f"{rel}: contains inline <style>; move shared classes to assets/note.css")
+    if "localStorage.getItem(\"theme\")" not in txt[:2200]:
+        errors.append(f"{rel}: missing anti-FOUC theme snippet in <head>")
+    if "../../assets/note.css" not in txt or "../../assets/note.js" not in txt:
+        errors.append(f"{rel}: missing shared ../../assets/note.css or ../../assets/note.js")
+
+    open_folds = re.findall(r"<details[^>]*\bopen\b[^>]*>", txt)
+    if open_folds:
+        errors.append(f"{rel}: found default-open <details> ({len(open_folds)}); keep closed for clean UI")
+
+    braces = re.findall(r"[_^]\{[^}<>]+\}", txt)
+    if braces:
+        errors.append(f"{rel}: raw LaTeX brace sub/superscript residue: {braces[:5]}")
+    dollars = re.findall(r"\$\$?[^$<>\n]{1,120}\$\$?", txt)
+    if dollars:
+        errors.append(f"{rel}: raw $...$ LaTeX residue: {dollars[:3]}")
+
+    toc_m = re.search(r"<aside class=\"toc\">(.*?)</aside>", txt, re.S)
+    if not toc_m:
+        errors.append(f"{rel}: missing <aside class=\"toc\">")
+    else:
+        hrefs = re.findall(r"href=\"#([^\"]+)\"", toc_m.group(1))
+        ids = set(re.findall(r"\bid=\"([^\"]+)\"", txt))
+        missing_ids = [h for h in hrefs if h not in ids]
+        if missing_ids:
+            errors.append(f"{rel}: broken TOC anchor IDs: {missing_ids}")
+
+    h2s = [re.sub(r"<[^>]+>", "", h).strip() for h in re.findall(r"<h2[^>]*>(.*?)</h2>", txt, re.S)]
+    if not h2s or not (h2s[0].startswith("1.") or h2s[0].startswith("0.")):
+        errors.append(f"{rel}: first <h2> must start with '1.' or '0.', got: {h2s[:1]}")
+
+    sec_m = re.search(r"<section[^>]*id=\"sec-math\"[^>]*>(.*?)</section>", txt, re.S)
+    if not sec_m:
+        errors.append(f"{rel}: missing <section id=\"sec-math\">")
+        return errors
+
+    sec = sec_m.group(1)
+    if "class=\"contract-box\"" not in sec:
+        errors.append(f"{rel}: #sec-math missing pre-equation .contract-box")
+
+    seq = [m.group(1) for m in re.finditer(r"<div class=\"(math-box|table-wrap)\">", sec)]
+    if not seq or len(seq) % 2 != 0 or seq != ["math-box", "table-wrap"] * (len(seq) // 2):
+        errors.append(f"{rel}: #sec-math must strictly alternate math-box -> table-wrap (1:1), got {seq}")
+        return errors
+
+    pairs = re.findall(
+        r"<div class=\"math-box\">(.*?)<div class=\"table-wrap\">(.*?)</table>\s*</div>",
+        sec,
+        re.S,
+    )
+    if len(pairs) != len(seq) // 2:
+        errors.append(f"{rel}: failed to match all math-box/table-wrap pairs cleanly")
+        return errors
+
+    declared_so_far = set(STANDARD_OPERATORS)
+    for idx, (mb, tb) in enumerate(pairs, 1):
+        ths = "".join(re.findall(r"<th[^>]*>(.*?)</th>", tb, re.S))
+        if "维度" not in ths and "取值" not in ths and "规格" not in ths:
+            errors.append(f"{rel}: pair #{idx} variable table missing '维度 / 取值' column header")
+
+        mb_syms = {s.strip() for s in re.findall(r"<mi[^>]*>([^<]+)</mi>", mb)} - DUMMY_LOOP_INDICES
+        tb_syms = {s.strip() for s in re.findall(r"<mi[^>]*>([^<]+)</mi>", tb)}
+        tb_codes = {s.strip() for s in re.findall(r"<code>([^<]+)</code>", tb)}
+        tb_plain = re.sub(r"<[^>]+>", " ", tb)
+
+        missing = set()
+        for sym in mb_syms:
+            if sym in tb_syms or sym in tb_codes or sym in declared_so_far:
+                continue
+            if re.search(rf"(?<![A-Za-z0-9]){re.escape(sym)}(?![A-Za-z0-9])", tb_plain):
+                continue
+            missing.add(sym)
+
+        if missing:
+            errors.append(f"{rel}: pair #{idx} has undeclared <mi> symbols: {sorted(missing)}")
+        declared_so_far |= tb_syms | (mb_syms - missing)
+
+    return errors
+
+
+def main() -> int:
+    files = sorted(p for p in NOTES_DIR.rglob("*.html") if not p.name.startswith("_"))
+    if not files:
+        print("No HTML notes found under notes/", file=sys.stderr)
+        return 1
+
+    all_errors: list[str] = []
+    for f in files:
+        all_errors.extend(audit_file(f))
+
+    if all_errors:
+        print(f"AUDIT FAILED ({len(all_errors)} issues):", file=sys.stderr)
+        for err in all_errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+
+    print(f"AUDIT PASSED: {len(files)} HTML notes verified (0 dangling symbols, 1:1 tables, clean UI).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

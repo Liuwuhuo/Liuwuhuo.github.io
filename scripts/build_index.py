@@ -186,17 +186,22 @@ def _estimate_read_minutes(text: str) -> int:
     return max(1, round(minutes))
 
 
-def _extract_arxiv(meta: dict[str, str], *candidates: str) -> str:
-    if meta.get("arxiv"):
-        m = ARXIV_RE.search(meta["arxiv"])
-        return m.group(1) if m else meta["arxiv"].strip()
+def _extract_arxiv_list(meta: dict[str, str], *candidates: str) -> list[str]:
+    raw_meta = meta.get("arxiv", "").strip()
+    if raw_meta.lower() in {"none", "null", "n/a", "-"}:
+        return []
+    if raw_meta:
+        found = [m.group(1) for m in ARXIV_RE.finditer(raw_meta)]
+        if found:
+            return list(dict.fromkeys(found))
+        return [raw_meta]
     for text in candidates:
         if not text:
             continue
         m = ARXIV_RE.search(text)
         if m:
-            return m.group(1)
-    return ""
+            return [m.group(1)]
+    return []
 
 
 def _pick_summary(parser: NoteMetaParser, title: str) -> str:
@@ -230,12 +235,15 @@ def parse_note(path: Path, category_map: dict[str, str]) -> dict[str, Any]:
     category = category_map.get(raw_cat, raw_cat)
     raw_tags = parser.meta.get("tags", "")
     tags = [t.strip() for t in re.split(r"[,，]", raw_tags) if t.strip()]
-    arxiv = _extract_arxiv(parser.meta, title, parser.h1, path.name)
+    arxiv_list = _extract_arxiv_list(parser.meta, title, parser.h1, path.name)
+    arxiv = arxiv_list[0] if arxiv_list else ""
     venue = parser.meta.get("venue", "")
     date = _file_date(path, rel_path, parser.meta.get("date"))
     body_text = _clean(parser.body_chunks)
+    edition = parser.meta.get("edition", "").strip().lower()
+    parent_note = parser.meta.get("parent-note", "").strip()
 
-    return {
+    item: dict[str, Any] = {
         "title": title,
         "summary": _pick_summary(parser, title),
         "path": rel_path,
@@ -243,23 +251,41 @@ def parse_note(path: Path, category_map: dict[str, str]) -> dict[str, Any]:
         "categorySlug": folder_slug,
         "tags": tags,
         "arxiv": arxiv,
+        "arxivList": arxiv_list,
         "venue": venue,
         "date": date,
         "readMinutes": _estimate_read_minutes(body_text),
         "headings": parser.headings,
         "keywords": parser.keywords[:40],
     }
+    if edition:
+        item["edition"] = edition
+    if parent_note:
+        item["parentNote"] = parent_note
+    return item
 
 
 def main() -> None:
     category_map = _load_categories()
-    notes: list[dict[str, Any]] = []
+    raw_notes: list[dict[str, Any]] = []
 
     if NOTES_DIR.exists():
         for html_file in sorted(NOTES_DIR.rglob("*.html")):
             if html_file.name.startswith("_"):
                 continue
-            notes.append(parse_note(html_file, category_map))
+            raw_notes.append(parse_note(html_file, category_map))
+
+    by_path = {n["path"]: n for n in raw_notes}
+    notes: list[dict[str, Any]] = []
+    for n in raw_notes:
+        if n.get("edition") == "deep":
+            parent_path = n.get("parentNote") or n["path"].replace("-deep.html", ".html")
+            parent = by_path.get(parent_path)
+            if parent is not None:
+                parent["deepPath"] = n["path"]
+                parent["deepReadMinutes"] = n["readMinutes"]
+                continue
+        notes.append(n)
 
     notes.sort(key=lambda item: (item["date"], item["title"]), reverse=True)
 

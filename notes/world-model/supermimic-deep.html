@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SuperMimic 零基础全栈精讲：手把手读懂可微世界模型人形全身控制</title>
+  <meta name="note-title" content="SuperMimic 零基础全栈精讲：手把手读懂可微世界模型人形全身控制" />
+  <meta name="description" content="面向零基础读者的 SuperMimic (CoRL 2026 Best Paper) 教科书级精讲：从运动学回放为何摔倒、低增益 PD 弹簧阻尼直觉、三层参考系转换、零阶 PPO vs 一阶 BPTT 数值算例，到 Eq. 1–3 逐符号手算推导与 HybridRobotics/supermimic 源码逐文件走读。" />
+  <meta name="category" content="world-model" />
+  <meta name="tags" content="Tutorial, SuperMimic, World Model, BPTT, Humanoid, Unitree G1" />
+  <meta name="date" content="2026-12-04" />
+  <meta name="arxiv" content="2610.28480" />
+  <meta name="venue" content="零基础全栈精讲版 · 配套源码走读" />
+  <meta name="edition" content="deep" />
+  <meta name="parent-note" content="notes/world-model/supermimic.html" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="supermimic.html">← 切换至专家速查版</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2610.28480" target="_blank" rel="noopener">arXiv:2610.28480</a>
+        <a class="chip-btn" href="https://github.com/HybridRobotics/supermimic" target="_blank" rel="noopener">GitHub</a>
+        <a class="chip-btn" href="https://supermimic.github.io" target="_blank" rel="noopener">Project Page</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">精讲目录</div>
+      <ul>
+        <li><a href="#sec-prereq">0. 零基础前置概念地图</a></li>
+        <li><a href="#sec-why">1. 核心矛盾与破局巧思</a></li>
+        <li><a href="#sec-loop">2. Dyna 三阶段全景流水线</a></li>
+        <li><a href="#sec-math">3. 张量布局与公式推导</a></li>
+        <li><a href="#sec-eng">4. 数据清洗到真机部署</a></li>
+        <li><a href="#sec-exp">5. 读懂实验表与消融曲线</a></li>
+        <li><a href="#sec-code">6. 官方源码逐文件走读</a></li>
+        <li><a href="#sec-redteam">7. 红方边界与延伸阅读</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">零基础全栈精讲版</span>
+          <span class="badge badge-green">CoRL 2026 Best Paper · UC Berkeley</span>
+          <span class="badge badge-muted">Unitree G1 · 29-DoF · 50 Hz</span>
+          <span class="badge badge-muted">配套源码走读 @ 5fb92297</span>
+        </div>
+        <h1>SuperMimic 零基础全栈精讲：从 PD 控制与坐标变换到可微世界模型 BPTT 全拆解</h1>
+        <p class="subtitle">这是一份写给聪明但零机器人/强化学习背景的工程师的教科书级精讲。我们将从“为什么直接播放人体动捕会让机器人原地摔倒”讲起，用弹簧-阻尼器和手算数字算例彻底打通刚体物理、三层参考系、零阶 PPO 与一阶 BPTT 的底层直觉，再逐符号拆解论文 <code>Eq. (1)–(3)</code> 与官方开源代码 <code>HybridRobotics/supermimic</code>。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">29-DoF</div>
+            <div class="kpi-lbl">Unitree G1 电机自由度（+ 6 维浮基位姿共 35 自由度）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">50 Hz / 200 Hz</div>
+            <div class="kpi-lbl">策略决策频率 vs 仿真器底层 PD 物理子步（4 × 5 ms）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">k=8 → H=32</div>
+            <div class="kpi-lbl">世界模型 8 步拟合窗口 vs 策略 32 步（0.64 s）BPTT 想象展开</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">3h vs 168h</div>
+            <div class="kpi-lbl">单张 H100 超越 128×L40 训 7 天的 SONIC（0/129,514 失败）</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 0 -->
+      <section class="card" id="sec-prereq">
+        <div class="sec-head">
+          <h2>0. 零基础前置概念地图（5 分钟补齐背景）</h2>
+          <span class="badge badge-muted">物理控制 · 坐标系 · 强化学习第一性原理</span>
+        </div>
+
+        <h3>0.1 什么是动作跟踪与重定向？为什么直接“回放角度”必摔无疑？</h3>
+        <p>人形机器人全身控制（Whole-Body Control, WBC）最主流的数据来源，是让真人演员穿戴动捕设备录制跑步、跳舞、侧滚翻、后空翻等动作（Motion Capture, Mocap）。因为真人的骨骼长度、关节数量与 <strong>Unitree G1</strong> 机器人不同，第一步需要做<strong>动作重定向（Retargeting）</strong>：通过逆运动学优化，把人类每一帧的动作翻译成 G1 机器人对应的 <code>29</code> 个关节目标角度 <code>q_ref</code> 和骨盆在三维空间的位置/朝向。</p>
+        <p>但拿到了重定向后的完美参考序列，<strong>为什么不能直接用代码把电机角度设成 <code>q_ref</code> 播放？</strong>答案藏在人形机器人的本质结构里——<strong>欠驱动浮基（Underactuated Floating Base）</strong>：</p>
+        <ul>
+          <li>机器人全身共有 <code>29 + 6 = 35</code> 个自由度：<code>29</code> 个关节（髋、膝、踝、腰、肩、肘、腕）各自有电机驱动；但<strong>骨盆（Root / Pelvis）在空间中的 3D 位置 <code>(x, y, z)</code> 和 3D 姿态 <code>(roll, pitch, yaw)</code> 这 6 个自由度上没有任何喷气背包或“上帝抓手”直接施加外力</strong>。</li>
+          <li>唯一能改变机器人整体质心加速度和角动量的，是<strong>脚底（或翻滚时的躯干/手臂）踩在地面上产生的接触反作用力（Ground Reaction Force）</strong>，并且这种力只能“推”不能“拉”、还受限于摩擦锥。</li>
+          <li>因此，人类录制的数据里哪怕存在 1 厘米的脚底悬空或重心微偏，或者真实机器人有电机延迟与地面摩擦差异，纯运动学回放就会在几百毫秒内因为重力和动量失衡原地倾倒甚至穿入地面。<strong>强化学习策略的本质，不是背诵角度，而是“在重力、惯性和接触约束下，通过实时微调 29 个关节的力矩，主动把身体平衡并追上参考动作”。</strong></li>
+        </ul>
+
+        <h3>0.2 29-DoF、50 Hz 策略与 200 Hz 低增益 PD 控制器：为什么动作是“拉软弹簧”？</h3>
+        <p>SuperMimic 的控制闭环分为快慢两层：大脑（神经网络策略 <code>π_θ</code>）每 <code>20 ms</code>（<code>50 Hz</code>）观察一次身体状态并输出一个 <code>29</code> 维动作 <code>a_t ∈ ℝ²⁹</code>；小脑（底层 PD 控制器）在仿真器或真机电机固件里以更高的 <code>200 Hz</code>（仿真中每步切分 <code>4 × 5 ms</code> 子步）把指令转为电机力矩 <code>τ</code>：</p>
+        <div class="intuition-box">
+          <div class="intuition-title">物理直觉：低增益 PD 控制器 = 一根软弹簧 + 一根阻尼器（遵循 BeyondMimic / G1 设定）</div>
+          <p style="margin:0 0 6px;">电机的力矩公式为 <code>τ = K_p (q_sp − q) − K_d q̇</code>，其中目标角设定点 <code>q_sp = α a_t + q_0</code>（<code>q_0</code> 为微蹲站立默认姿态，<code>α</code> 为缩放系数）。</p>
+          <p style="margin:0 0 6px;">如果把刚度 <code>K_p</code> 设得极大（高增益“死锁角度”），机器人落地瞬间像一根铁棍砸向地面，会产生剧烈震荡且对仿真/真机延迟极其敏感。相反，G1 配置按电机转子惯量 <code>J_arm</code> 统一设为<strong>低自然频率 <code>f_n = 10 Hz</code>（<code>ω_n = 20π rad/s</code>）、过阻尼比 <code>ζ = 2.0</code></strong>：</p>
+          <ul style="margin:4px 0 0;">
+            <li>公式为 <code>K_p = J_arm (20π)²</code>（如髋横滚/膝关节 <code>99.1 N·m/rad</code>、手臂 <code>14.2</code>），<code>K_d = 4 J_arm (20π)</code>（如髋横滚/膝 <code>6.31 N·m·s/rad</code>）。</li>
+            <li>动作缩放设为 <code>α_j = 0.25 τ_max,j / K_p,j</code>。以膝关节（<code>τ_max = 139 N·m</code>）为例，<code>α ≈ 0.351 rad</code>：当关节静止在默认角 <code>q = q_0</code> 且网络输出 <code>a_t = +1.0</code> 时，产生的期望力矩恰好是 <code>99.1 × 0.351 = 34.75 N·m = 25% τ_max</code>！</li>
+            <li><strong>核心结论</strong>：在低刚度弹簧下，神经网络输出的 <code>q_sp</code> 并不会把关节死锁在目标角，而是在“用一根弹性系数固定的软弹簧往某个方向拉”，本质上是<strong>以安全、平滑的方式代理输出期望力矩</strong>，遇到地面冲击时关节还能顺从缓冲！</li>
+          </ul>
+        </div>
+
+        <h3>0.3 为什么必须用三层参考坐标系？（World vs Heading vs Pelvis Root）</h3>
+        <p>假设你教会了一个机器人在世界坐标系的“正东方向（+X 轴）”向前跑步。第二天把它转向“正北（+Y 轴）”，如果神经网络的输入直接用世界坐标系的速度 <code>(v_x, v_y)</code> 或重力方向，网络会彻底懵掉——因为在它的世界里“朝北走”是一套从未见过的输入数字！<strong>解决方案是将物理量拆进三层不同的坐标系</strong>：</p>
+        <div class="svg-wrap">
+          <svg class="diag-svg" viewBox="0 0 720 215" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="coord-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="coord-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="coord-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+            </defs>
+
+            <!-- Box 1: World Frame -->
+            <rect x="12" y="14" width="218" height="186" class="box-mpc"/>
+            <text x="24" y="34" class="t-k" style="fill:var(--accent);">1. 世界系 WORLD FRAME</text>
+            <text x="24" y="52" class="t-h">固定在地板上的全局坐标系</text>
+            <line x1="56" y1="126" x2="56" y2="76" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#coord-b)"/>
+            <line x1="56" y1="126" x2="108" y2="126" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#coord-b)"/>
+            <line x1="56" y1="126" x2="32" y2="146" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="3 2"/>
+            <text x="62" y="82" class="t-s" style="fill:var(--accent);">+Z (竖直向上)</text>
+            <text x="112" y="130" class="t-s" style="fill:var(--accent);">+X (正东)</text>
+            <text x="22" y="158" class="t-s">表达内容：全局位置 p_b、高度 h_root</text>
+            <text x="22" y="174" class="t-s">及全局偏航角速度 ω_z</text>
+            <text x="22" y="190" class="t-lbl" style="fill:var(--muted);">只用于计算真实位姿与奖励，不直接喂策略</text>
+
+            <!-- Box 2: Heading Frame -->
+            <rect x="251" y="14" width="218" height="186" class="box-rl"/>
+            <text x="263" y="34" class="t-k" style="fill:var(--green);">2. 航向系 HEADING (YAW-ONLY)</text>
+            <text x="263" y="52" class="t-h">跟着机器人转弯，但永远水平</text>
+            <line x1="295" y1="126" x2="295" y2="76" stroke="var(--green)" stroke-width="1.8" marker-end="url(#coord-g)"/>
+            <line x1="295" y1="126" x2="348" y2="112" stroke="var(--green)" stroke-width="1.8" marker-end="url(#coord-g)"/>
+            <text x="301" y="82" class="t-s" style="fill:var(--green);">+Z 仍竖直（去除了前后俯仰/侧倾）</text>
+            <text x="352" y="114" class="t-s" style="fill:var(--green);">朝向 X'</text>
+            <text x="261" y="158" class="t-s">表达内容：速度指令 v_xy = (vₓ, vᵧ)</text>
+            <text x="261" y="174" class="t-s">躯干侧倾 ϕ_torso、俯仰/横滚角速度</text>
+            <text x="261" y="190" class="t-lbl" style="fill:var(--muted);">前倾冲刺不算歪，左右斜才算侧倾</text>
+
+            <!-- Box 3: Pelvis Local Frame -->
+            <rect x="490" y="14" width="218" height="186" class="box-blend"/>
+            <text x="502" y="34" class="t-k" style="fill:var(--amber);">3. 骨盆局部系 ROOT / PELVIS</text>
+            <text x="502" y="52" class="t-h">死死绑在机器人骨盆刚体上</text>
+            <line x1="538" y1="126" x2="554" y2="80" stroke="var(--amber)" stroke-width="1.8" marker-end="url(#coord-a)"/>
+            <line x1="538" y1="126" x2="586" y2="140" stroke="var(--amber)" stroke-width="1.8" marker-end="url(#coord-a)"/>
+            <text x="560" y="84" class="t-s" style="fill:var(--amber);">随身体翻滚倾斜</text>
+            <text x="500" y="158" class="t-s">表达内容：g_b(投影重力), v_b, ω_b</text>
+            <text x="500" y="174" class="t-s">无欧拉角万向锁奇异点！</text>
+            <text x="500" y="190" class="t-lbl" style="fill:var(--muted);">策略观测 oₜ 与世界模型状态 sₜ 的主场</text>
+          </svg>
+        </div>
+        <p style="font-size:12.4px;color:var(--muted);margin-top:4px;"><strong>关键直觉</strong>：当机器人做 360° 空翻倒立在半空时，如果用欧拉角（roll/pitch/yaw）表示姿态会在 ±90° 遇到“万向锁”数值突变，并且“航向角 yaw”也会突然翻转 180°。而骨盆局部系里的<strong>投影重力矢量 <code>g_b</code></strong>（地球向下矢量 <code>(0,0,-1)</code> 转到骨盆视角）和局部速度 <code>v_b, ω_b</code> 在空翻全程都是光滑连续、无任何奇异点的！</p>
+
+        <h3>0.4 强化学习两条路线：蒙眼撒飞镖（零阶 PPO） vs 顺斜坡下山（一阶 BPTT）</h3>
+        <div class="intuition-box">
+          <div class="intuition-title">核心比喻：为什么无模型 PPO 慢，而可微世界模型 BPTT 快几个数量级？</div>
+          <p style="margin:0 0 6px;">把找最优策略参数 <code>θ</code> 比作蒙着眼睛在 <code>29</code> 维的群山里找最高峰（最大回报 <code>J</code>）：</p>
+          <ul style="margin:0;">
+            <li><strong>无模型 PPO（零阶似然比梯度，黑盒试错）</strong>：仿真器内部有复杂的碰撞解算、非线性接触，是一个无法求导的“黑盒”。PPO 只能站在原地，朝 29 维空间里随机撒出大量带噪试探动作（飞镖），看看哪一发落点海拔高，再猜一个大概的上坡方向挪一小步。维度越高，随机撒飞镖撞到真上坡方向的信噪比越惨烈。</li>
+            <li><strong>可微世界模型 BPTT（一阶解析雅可比梯度，顺坡直走）</strong>：我们用神经网络 <code>f_ω</code> 学会了“如果关节多出力 <code>Δa</code>，下一刻骨盆会往哪边偏多少 <code>Δs</code>”。由于神经网络处处可微，反向传播（Backpropagation Through Time, BPTT）直接算出回报对动作的<strong>精确斜率（一阶导数）<code>∂J / ∂a_t</code></strong>，一步指出“左髋再弯 0.02 rad、右踝多发力 0.05”，完全不需要靠盲猜！</li>
+          </ul>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">手算玩具算例：1 步控制下 PPO 与 BPTT 到底在算什么？</div>
+          <p style="margin:0 0 5px;">设想一个极简 1 自由度关节：初始角 <code>q_0 = 0</code>，目标角 <code>q_des = 0.5 rad</code>，物理转移为 <code>q_1 = q_0 + 0.1 · a_0</code>，单步奖励 <code>r_1 = −(q_1 − 0.5)²</code>。当前策略输出 <code>a_0 = 2.0</code>，于是 <code>q_1 = 0.2</code>，<code>r_1 = −(0.2 − 0.5)² = −0.09</code>。</p>
+          <ul style="margin:0;">
+            <li><strong>零阶 PPO 做法</strong>：往动作里注入正负随机探索噪声 <code>ϵ = ±0.5</code>。尝试 <code>a_+ = 2.5 → q_1 = 0.25 → r_+ = −0.0625</code>；尝试 <code>a_- = 1.5 → q_1 = 0.15 → r_- = −0.1225</code>。它把正负样本的回报差除以噪声方差来“猜”出“增大 <code>a_0</code> 有利”。在 G1 的 <code>29</code> 维动作空间里，每次随机扰动里只有约 <code>1/29</code> 的能量刚好指在正确的梯度方向上！</li>
+            <li><strong>一阶 BPTT 做法</strong>：无需加任何动作探索噪声，直接沿计算图做链式求导：<code>∂r_1 / ∂a_0 = (∂r_1 / ∂q_1) · (∂q_1 / ∂a_0) = −2(0.2 − 0.5) × 0.1 = +0.06</code>。一次反向传播直接得到精确梯度 <code>+0.06</code>，一步就知道该把 <code>a_0</code> 往正方向调大！</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-why">
+        <div class="sec-head">
+          <h2>1. 核心矛盾与破局巧思：为什么单卡 3 小时能打赢 128 卡 7 天？</h2>
+          <span class="badge badge-muted">原文 §1 &amp; §3.2 · 摊销动力学 + 随机源解耦</span>
+        </div>
+        <p>过去几年里，想让一个人形机器人学会成千上万种动作，主流方案（如 SONIC）是用无模型 PPO 在 128 张 L40 上硬跑 7 天（约 <code>21,000</code> GPU-小时）。为什么一旦动作库从 100 条扩展到 10 万条，无模型 PPO 就必须堆天价集群？</p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">洞察一：摊销共享的刚体物理（Amortized Physics）</div>
+            <p style="margin:0;font-size:12.4px;">无论是跳华尔兹、侧滚翻还是 360° 后空翻，<strong>执行所有这些动作的都是同一台 Unitree G1 机器人，踩的都是同一块平地</strong>。牛顿力学和地面碰撞定律并不会因为今天换了一段新舞蹈就突然改变。PPO 相当于对每段新动作都闭眼重头摸索物理规律；而 SuperMimic 只训<strong>一个共享的可微世界模型 <code>f_ω</code></strong>，把所有动作采集的转移数据全部喂给同一个模型，彻底摊销了物理学习成本（数据从 1 小时扩增到 264 小时，8 步预测误差依然稳在 <code>0.007–0.011</code>）。</p>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">洞察二：抽离三大随机源，确定性 MLP 就够了！</div>
+            <p style="margin:0;font-size:12.4px;">以往世界模型（如 Dreamer、ControlVAE）常需要复杂的随机潜变量 VAE 来应对环境不确定性。作者敏锐地发现：刚体仿真器里的“随机性”其实只有三个已知来源，全都能被<strong>拆到模型外部</strong>：</p>
+            <ul style="margin:4px 0 0;font-size:12.2px;">
+              <li><strong>1. 物理参数随机化 <code>ξ ∈ ℝ³³</code></strong>（地面摩擦、关节零偏、质心偏移）：直接作为确定性输入喂给 <code>f_ω</code>。</li>
+              <li><strong>2. 采样动作探索噪声 <code>ϵ_t</code></strong>：仿真执行 <code>a_t + ϵ_t</code> 后，把完整动作记进缓冲，只用来拓宽训练覆盖面。</li>
+              <li><strong>3. 传感器测量噪声 <code>η_t</code></strong>：世界模型只预测干净的无噪观测 <code>ō̂_t</code>，策略决策前在模型外部加上 <code>η_t</code>！</li>
+            </ul>
+          </div>
+        </div>
+        <p style="margin-top:6px;">把这三个随机源剥离之后，从 <code>(s_t, a_t, ξ)</code> 到 <code>sₜ₊₁</code> 就是一个<strong>几乎完全确定性的映射</strong>！于是世界模型无需生成式 VAE，只需要一个朴实无华的 <code>3 × 2048</code> 宽度的全连接网络（<code>Linear → LayerNorm → GELU</code>），跑在 H100 TF32/BF16 Tensor Core 上比 MuJoCo Warp 刚体仿真快 <strong>11×–62×</strong>。</p>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-loop">
+        <div class="sec-head">
+          <h2>2. Dyna 三阶段训练全景流水线：一轮迭代到底发生了什么？</h2>
+          <span class="badge badge-muted">Fig. 2 &amp; Alg. A.1 · Collect → Fit WM → Improve Policy</span>
+        </div>
+        <p>很多初学者容易误解：SuperMimic 是不是“先用旧模型离线收集一堆数据训好世界模型，冻结后再拿去训策略”？<strong>不是！</strong>那叫离线 MBRL（容易撞上分布外误差）。SuperMimic 采用经典 <strong>Dyna 架构</strong>：在同一个大循环（共 <code>320,000</code> 轮迭代）里，世界模型 <code>f_ω</code>、策略 <code>π_θ</code> 和价值网络 <code>V_ψ</code> 每一轮都在协同进化。</p>
+
+        <div class="diag-head">
+          <div class="diag-legend">
+            <span class="leg-item"><span class="leg-dot" style="background:var(--accent);"></span>① 真实仿真采集</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--green);"></span>② 世界模型拟合</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--amber);"></span>③ 想象展开 + BPTT 梯度（穿过冻结的 f_ω）</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--purple);"></span>Critic 价值拟合</span>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <svg class="diag-svg" viewBox="0 0 720 278" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="dl-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="dl-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="dl-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+              <marker id="dl-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+            </defs>
+
+            <!-- Top feedback bar -->
+            <path d="M 596 64 L 596 22 L 116 22 L 116 58" class="arr" style="stroke:var(--amber);stroke-dasharray:5 3;" marker-end="url(#dl-a)"/>
+            <text x="172" y="15" class="t-lbl" style="fill:var(--amber);">闭环反馈：更新后的策略 π_θ 回到仿真器继续采集更高质量轨迹</text>
+
+            <!-- Phase 1 -->
+            <rect x="10" y="34" width="212" height="202" class="zone"/>
+            <text x="20" y="50" class="t-lbl" style="fill:var(--accent);">STEP 1 · 真实仿真采样</text>
+            <rect x="20" y="60" width="192" height="72" class="box-mpc"/>
+            <text x="30" y="77" class="t-k" style="fill:var(--accent);">MUJOCO WARP (4,096 ENVS)</text>
+            <text x="30" y="94" class="t-h">无梯度刚体物理步进</text>
+            <text x="30" y="110" class="t-s">执行带噪动作 aₜ + ϵₜ</text>
+            <text x="30" y="123" class="t-s">ϵₜ ~ N(0, 0.1²I) 拓宽动作覆盖</text>
+
+            <rect x="20" y="148" width="192" height="76" class="box"/>
+            <text x="30" y="165" class="t-k">FIFO 环形回放缓冲 ℬ</text>
+            <text x="30" y="182" class="t-h">每环境存最近 1,000 步</text>
+            <text x="30" y="198" class="t-s">存 (sₜ, aₜ+ϵₜ, rₜ₊₁, ōₜ, dₜ, ξ)</text>
+            <text x="30" y="212" class="t-s">旧策略转移照样能训物理规律！</text>
+            <line x1="116" y1="132" x2="116" y2="146" class="arr-mpc" marker-end="url(#dl-b)"/>
+
+            <!-- Phase 2 -->
+            <rect x="242" y="34" width="224" height="202" class="zone"/>
+            <text x="252" y="50" class="t-lbl" style="fill:var(--green);">STEP 2 · 拟合世界模型 ω</text>
+            <rect x="252" y="60" width="204" height="84" class="box-rl"/>
+            <text x="262" y="77" class="t-k" style="fill:var(--green);">k=8 步自回归预测</text>
+            <text x="262" y="94" class="t-h">从真实 s₀ 出发连推 8 步</text>
+            <text x="262" y="110" class="t-s">ŝⱼ₊₁ = f_ω(ŝⱼ, a_logged, ξ)</text>
+            <text x="262" y="125" class="t-s">用真实动作，不跑策略，只学物理</text>
+
+            <rect x="252" y="158" width="204" height="66" class="box"/>
+            <text x="262" y="175" class="t-k" style="fill:var(--green);">更新世界模型权重 ω</text>
+            <text x="262" y="192" class="t-h">ω ← ω − α_ω ∇_ω ℒ_WM</text>
+            <text x="262" y="208" class="t-s">10 批 × 2,048 窗口 · Bryson 加权</text>
+            <line x1="354" y1="144" x2="354" y2="156" class="arr-rl" marker-end="url(#dl-g)"/>
+
+            <!-- Phase 3 -->
+            <rect x="486" y="34" width="224" height="202" class="zone"/>
+            <text x="496" y="50" class="t-lbl" style="fill:var(--amber);">STEP 3 · 想象 BPTT 更新 θ, ψ</text>
+            <rect x="496" y="64" width="204" height="86" class="box-blend"/>
+            <text x="506" y="81" class="t-k" style="fill:var(--amber);">冻结 ω（可微管道，不更新权重）</text>
+            <text x="506" y="98" class="t-h">从缓冲 s₀ 想象展开 H=32 步</text>
+            <text x="506" y="114" class="t-s">aₜ = π_θ(ō̂ₜ + ηₜ, gₜ) · 无 ϵₜ</text>
+            <text x="506" y="129" class="t-s">梯度 ∇_θ Ĵ 穿过 f_ω 回传给 θ！</text>
+            <text x="506" y="142" class="t-s">软存活 ĉₜ₊₁ = ĉₜ(1 − d̂ₜ₊₁)</text>
+
+            <rect x="496" y="162" width="204" height="62" class="box-env"/>
+            <text x="506" y="179" class="t-k" style="fill:var(--purple);">更新 Critic V_ψ（MLP 256,128）</text>
+            <text x="506" y="196" class="t-h">在刚想象的 32 步上算 GAE</text>
+            <text x="506" y="211" class="t-s">5 epochs × 4 minibatches</text>
+            <line x1="598" y1="150" x2="598" y2="160" class="arr" style="stroke:var(--purple);" marker-end="url(#dl-p)"/>
+
+            <!-- Inter-phase arrows routed outside boxes -->
+            <path d="M 212 186 L 232 186 L 232 102 L 250 102" class="arr-mpc" marker-end="url(#dl-b)"/>
+            <path d="M 456 102 L 494 102" class="arr-rl" marker-end="url(#dl-g)"/>
+            <path d="M 116 224 L 116 254 L 598 254 L 598 226" class="arr-mpc" marker-end="url(#dl-b)"/>
+            <text x="248" y="268" class="t-lbl" style="fill:var(--accent);">均匀采样 4,096 条真实中途状态 s₀ 与物理参数 ξ 作为想象起跑线</text>
+          </svg>
+        </div>
+
+        <p><span class="step-badge">STEP 1</span><strong>Collect（真实仿真采样）</strong>：<code>4,096</code> 个并行 MuJoCo Warp 环境里，当前策略 <code>π_θ</code> 加上动作探索噪声 <code>ϵ_t</code>（只为拓宽世界模型的动作视野），与真实地面碰撞交互，把轨迹推进一个固定容量（每环境 <code>1,000</code> 步）的先进先出环形缓冲 <code>ℬ</code>。即使缓冲区里还混着几分钟前旧策略摔倒的片段，用来拟合物理规律也完全合法——因为物理规律不随策略改变。</p>
+        <p><span class="step-badge">STEP 2</span><strong>Fit World Model（8 步自回归学物理）</strong>：从 <code>ℬ</code> 中抽取 <code>10</code> 个批次、每批 <code>2,048</code> 段长度为 <code>k = 8</code> 步的真实片段。世界模型从真实起点 <code>s_0</code> 出发，喂入当时真实执行过的动作序列，自己推演 8 步，比对误差并更新 <code>ω</code>。为什么连推 8 步而不只练 1 步预测？因为如果只练 1 步，模型在多步滚动时容易滚雪球式偏离轨道；连推 8 步逼着它学会“纠正自己的微小预测误差”。</p>
+        <p><span class="step-badge">STEP 3</span><strong>Improve Policy &amp; Critic（32 步想象展开与 BPTT）</strong>：从 <code>ℬ</code> 里随机抽取 <code>4,096</code> 个真实状态 <code>s_0</code> 作为起跑线，在世界模型里一口气想象推演 <code>H = 32</code> 步（<code>0.64</code> 秒），用解析梯度更新策略 <code>θ</code>，再用这 <code>32</code> 步想象数据更新价值网络 <code>V_ψ</code>。</p>
+
+        <div class="callout callout-amber">
+          <div class="callout-title">新手第一大混淆澄清：“冻结世界模型权重 ω” ≠ “截断计算图梯度”！</div>
+          <p style="margin:0;">在 PyTorch 代码（<code>policy_learner.py</code>）中，Step 3 开始前会把 <code>f_ω</code> 所有参数的 <code>requires_grad</code> 设为 <code>False</code>（<strong>冻结权重 <code>ω</code></strong>），但这<strong>绝对不是</strong>把 <code>f_ω</code> 的输出给 <code>.detach()</code>！想象一下：<code>f_ω</code> 是一根形状已经凝固的水管，我们不再修改水管本身的形状（不更新 <code>ω</code>），但梯度水流依然顺畅地穿过水管内部，从未来的回报 <code>r̂ₜ₊₁</code> 一路流回到策略输出动作 <code>a_t</code>，再流进策略网络参数 <code>θ</code>！正因如此，才能算出 <code>∇_θ Ĵ</code>。</p>
+        </div>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-math">
+        <div class="sec-head">
+          <h2>3. 张量内存布局与核心公式手把手推导（含数值手算算例）</h2>
+          <span class="badge badge-muted">原文 Eq. (1)–(3) &amp; Eq. (A.1) · 结合源码 5fb92297 内存布局</span>
+        </div>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>阅读公式前的全局张量契约（Unitree G1 · 29-DoF · 50 Hz）</span>
+            <span class="badge badge-muted">符号与内存维度一一核对</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item">
+              <strong>1) 本体观测 <code>o_t ∈ ℝ⁹³</code>（策略输入）：</strong>单帧由 5 块组成，策略解码器拼接最近 10 帧历史共 <code>10 × 93 = 930</code> 维；源码默认设 <code>o_t = ō_t + η_t</code>，其中 <code>η_t</code> 为模型外部重加的均匀分布传感器噪声。
+            </div>
+            <div class="contract-item">
+              <strong>2) 世界模型状态 <code>s_t = (rep_state, aux)</code>：</strong>源码 <code>gencoord_helpers.py</code> 将无奇异骨盆局部表示 <code>rep_state ∈ ℝ⁶⁸</code> 与世界系根位姿积分缓冲 <code>aux ∈ ℝ⁷</code> 配对，网络预测 <code>35</code> 维加速度级增量。
+            </div>
+            <div class="contract-item">
+              <strong>3) 动作跟踪目标 <code>g_t</code> 维度不对称设计：</strong>未来抽取 <code>K = 10</code> 帧（步幅 <code>5</code>，间距 <code>0.1 s</code>，前瞻 <code>0.9 s</code>）。策略读取 <code>actor_goal ∈ ℝ⁶⁴⁰</code>（含关节位速 <code>580</code> + 相对朝向 <code>60</code>），Critic 与世界模型额外读取锚点相对 3D 位置 <code>30</code> 维（<code>wm_goal ∈ ℝ⁶⁷⁰</code>）。
+            </div>
+            <div class="contract-item">
+              <strong>4) 尖帽与三套网络参数严格区分：</strong>带尖帽（<code>ŝ, r̂, ō̂, d̂, ĉ</code>）表示世界模型<strong>想象产生</strong>的量，无帽为真实仿真器量；三套参数：<code>ω</code> = 世界模型，<code>θ</code> = 策略（编码器+解码器），<code>ψ</code> = Critic，<code>ξ ∈ ℝ³³</code> = 物理上下文。
+            </div>
+          </div>
+        </div>
+
+        <p style="font-size:12.4px;color:var(--muted);margin-bottom:4px;"><strong>直观内存条图解</strong>：一眼看清代码里喂给神经网络的三个核心一维向量的精确拼接顺序：</p>
+        <div class="mem-strip">
+          <div class="mem-seg" style="border-top-color:var(--accent);">
+            <div class="mem-seg-k">oₜ ∈ ℝ⁹³（单帧本体观测）</div>
+            <div class="mem-seg-v"><code>q−q₀</code>(29) | <code>q̇</code>(29) | IMU <code>ω_b</code>(3) | 投影重力 <code>g_b</code>(3) | 上步动作 <code>aₜ₋₁</code>(29)</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--green);">
+            <div class="mem-seg-k">rep_state ∈ ℝ⁶⁸ + aux ∈ ℝ⁷</div>
+            <div class="mem-seg-v"><code>z</code>(1) | <code>g_b</code>(3) | <code>v_b</code>(3) | <code>ω_b</code>(3) | <code>q_j</code>(29) | <code>q̇_j</code>(29) ＋ 世界根位姿 <code>[p, quat]</code>(7)</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--amber);">
+            <div class="mem-seg-k">actor_goal ∈ ℝ⁶⁴⁰（+30 → wm_goal）</div>
+            <div class="mem-seg-v">10 帧参考 <code>[q_ref(29), q̇_ref(29)]</code>(580) | 锚点相对 6D 朝向(60) 〔Critic 另加相对 3D 位置(30)〕</div>
+          </div>
+        </div>
+
+        <h3>3.1 公式 (1)：确定性可微世界模型与 k = 8 步自回归拟合</h3>
+        <p class="eq-bridge">在真实仿真缓冲区 <code>ℬ</code> 里取起点 <code>ŝ₀ = s₀</code>，沿记录的带噪动作连续前推 <code>k = 8</code> 步，用多步预测误差更新世界模型权重 <code>ω</code>：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>World-Model Heads &amp; Autoregressive Replay Loss</span><span>Eq. (1)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">四组预测头</span>
+            <math display="block">
+              <msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>f</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>,</mo><mi>ξ</mi><mo>)</mo>
+              <mo>,</mo><mspace width="0.75em"/>
+              <msub><mover><mi>r</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>r</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>,</mo><msub><mi>g</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.75em"/>
+              <msub><mover><mover><mi>o</mi><mo>¯</mo></mover><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo><msub><mi>g</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><mi>ξ</mi><mo>)</mo>
+              <mo>,</mo><mspace width="0.75em"/>
+              <msub><mover><mi>d</mi><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo><msub><mi>d</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>g</mi><mi>t</mi></msub><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">k 步拟合损失</span>
+            <math display="block">
+              <msub><mi>ℒ</mi><mtext>WM</mtext></msub><mo>(</mo><mi>ω</mi><mo>)</mo><mo>=</mo>
+              <msub><mi>𝔼</mi><mi>ℬ</mi></msub>
+              <mrow><mo>[</mo>
+                <munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>k</mi></munderover>
+                <mrow><mo>(</mo>
+                  <msup><mrow><mo>‖</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>j</mi></msub><mo>−</mo><msub><mi>s</mi><mi>j</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup>
+                  <mo>+</mo>
+                  <msup><mrow><mo>(</mo><msub><mover><mi>r</mi><mo>^</mo></mover><mi>j</mi></msub><mo>−</mo><msub><mi>r</mi><mi>j</mi></msub><mo>)</mo></mrow><mn>2</mn></msup>
+                  <mo>+</mo>
+                  <msup><mrow><mo>‖</mo><msub><mover><mover><mi>o</mi><mo>¯</mo></mover><mo>^</mo></mover><mi>j</mi></msub><mo>−</mo><msub><mover><mi>o</mi><mo>¯</mo></mover><mi>j</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup>
+                  <mo>+</mo>
+                  <mi>BCE</mi><mo>(</mo><msub><mover><mi>d</mi><mo>^</mo></mover><mi>j</mi></msub><mo>,</mo><msub><mi>d</mi><mi>j</mi></msub><mo>)</mo>
+                <mo>)</mo></mrow>
+              <mo>]</mo></mrow>
+            </math>
+          </div>
+          <div class="eq-note">源码实现补充（<code>world_model_env.py</code>）：官方开源代码里，<code>r_ω, g_ω, d_ω</code> 三个辅助头<strong>全部采用解析几何公式直接从预测状态 <code>ŝ</code> 计算</strong>，因此只有动力学网络 <code>f_ω</code> 有梯度损失，其他三项解析头在 <code>ℒ_WM(ω)</code> 中不占损失权重。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mi>s</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>s</mi><mo>^</mo></mover></math>（<math><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>j</mi></msub></math>）</td>
+                <td class="num"><math><msup><mi>ℝ</mi><mn>68</mn></msup><mo>+</mo><msup><mi>ℝ</mi><mn>7</mn></msup></math>（源码）</td>
+                <td>真实物理状态与世界模型预测状态；<math><mi>s</mi></math> 含全身位姿与速度足以算奖励和摔倒判定，回放窗口以真实 <math><msub><mover><mi>s</mi><mo>^</mo></mover><mn>0</mn></msub><mo>=</mo><msub><mi>s</mi><mn>0</mn></msub></math> 播种。</td>
+              </tr>
+              <tr>
+                <td><math><mi>f</mi><mo>,</mo><mspace width="0.2em"/><mi>ω</mi></math>（<math><msub><mi>f</mi><mi>ω</mi></msub></math>）</td>
+                <td class="num">MLP (2048, 2048, 2048)</td>
+                <td>唯一需要学习的动力学神经网络 <math><msub><mi>f</mi><mi>ω</mi></msub></math>，权重记作 <math><mi>ω</mi></math>；内部输出 35 维速度增量再经半隐式欧拉积分得到下一帧姿态，保证运动学自洽。</td>
+              </tr>
+              <tr>
+                <td><math><mi>a</mi></math>（<math><msub><mi>a</mi><mi>t</mi></msub></math>）</td>
+                <td class="num"><math><msup><mi>ℝ</mi><mn>29</mn></msup></math></td>
+                <td>29 个关节的归一化动作；采样期间仿真器会叠加探索噪声 <math><msub><mi>ϵ</mi><mi>t</mi></msub><mo>∼</mo><mi>𝒩</mi><mo>(</mo><mn>0</mn><mo>,</mo><msup><mn>0.1</mn><mn>2</mn></msup><mi>I</mi><mo>)</mo></math> 并存入缓冲，想象期无 <math><msub><mi>ϵ</mi><mi>t</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ξ</mi></math></td>
+                <td class="num"><math><msup><mi>ℝ</mi><mn>33</mn></msup></math>（Table A.3）</td>
+                <td>每局随机抽取的物理参数包：足底摩擦 <math><mn>1</mn></math> 维（<code>[0.3, 1.2]</code>）+ 关节零偏 <math><mn>29</mn></math> 维（<code>±0.01 rad</code>）+ 躯干质心偏移 <math><mn>3</mn></math> 维（<code>±2.5/5/5 cm</code>）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>g</mi></math>（<math><msub><mi>g</mi><mi>t</mi></msub></math> vs <math><msub><mi>g</mi><mi>ω</mi></msub></math>）</td>
+                <td class="num">目标 <math><msup><mi>ℝ</mi><mn>640</mn></msup><mo>/</mo><msup><mi>ℝ</mi><mn>670</mn></msup></math>；观测头 <math><msup><mi>ℝ</mi><mn>93</mn></msup></math></td>
+                <td>注意区分下标！带时间下标 <math><msub><mi>g</mi><mi>t</mi></msub></math> 是“未来目标指令”；带权重下标 <math><msub><mi>g</mi><mi>ω</mi></msub><mo>(</mo><mo>·</mo><mo>)</mo></math> 是从状态推导无噪本体观测的映射头。</td>
+              </tr>
+              <tr>
+                <td><math><mi>r</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>r</mi><mo>^</mo></mover></math>（<math><msub><mi>r</mi><mi>ω</mi></msub></math>）</td>
+                <td class="num">标量 <math><mo>∈</mo><mi>ℝ</mi></math></td>
+                <td>单步奖励与预测奖励；正比于全身位置、姿态、线速度、角速度与参考动作的指数贴合度（乘以 <math><mn>0.02</mn><mtext> s</mtext></math>）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>o</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>o</mi><mo>¯</mo></mover><mo>,</mo><mspace width="0.2em"/><mover><mover><mi>o</mi><mo>¯</mo></mover><mo>^</mo></mover></math></td>
+                <td class="num"><math><msup><mi>ℝ</mi><mn>93</mn></msup></math></td>
+                <td>带横杠的 <math><mover><mi>o</mi><mo>¯</mo></mover></math> 代表<strong>干净无噪</strong>本体传感器观测，剥离白噪声后确定性模型才能精准拟合。</td>
+              </tr>
+              <tr>
+                <td><math><mi>d</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>d</mi><mo>^</mo></mover></math>（<math><msub><mi>d</mi><mi>ω</mi></msub></math>）</td>
+                <td class="num"><math><mi>d</mi><mo>∈</mo><mo>{</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>}</mo></math>，<math><mover><mi>d</mi><mo>^</mo></mover><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math></td>
+                <td>真实仿真器记录的硬摔倒标签（0/1）与世界模型输出的连续摔倒概率（可微）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ℒ</mi><mo>,</mo><mspace width="0.2em"/><mi>ℬ</mi><mo>,</mo><mspace width="0.2em"/><mi>k</mi></math></td>
+                <td class="num"><math><mn>4096</mn><mo>×</mo><mn>1000</mn></math> 步；<math><mi>k</mi><mo>=</mo><mn>8</mn></math></td>
+                <td>世界模型总均方/交叉熵拟合损失 <math><msub><mi>ℒ</mi><mtext>WM</mtext></msub></math>、先进先出环形缓冲 <math><mi>ℬ</mi></math>、以及自回归滚动拟合窗口长度 <math><mi>k</mi><mo>=</mo><mn>8</mn></math>（0.16 秒）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">源码深挖算例：没有 Bryson 准则加权 `1/σ_nom²`，世界模型为什么会完全训废？</div>
+          <p style="margin:0 0 5px;">在 <code>wm_learner.py</code> 中，状态均方误差并不是直接把所有维度相加，而是对每个物理通道乘以 <strong>Bryson 准则权重 <code>w = 1 / σ_nom²</code></strong>（<code>σ_nom</code> 为可容忍名义误差）：骨盆位置 <code>σ_pos = 0.01 m</code>（权重 <code>10,000</code>）、骨盆朝向 <code>σ_ori = 0.02 rad</code>（权重 <code>2,500</code>）、关节角 <code>σ_q = 0.1 rad</code>（权重 <code>100</code>）、关节速度 <code>σ_q̇ = 3.14 rad/s</code>（权重 <code>0.101</code>）。</p>
+          <p style="margin:0;"><strong>代入数字看差距</strong>：假设某步世界模型把<strong>骨盆高度预测偏了 <code>1 cm (0.01 m)</code></strong>（足够让整只脚穿入地板或悬空），同时把<strong>手腕关节角速度预测偏了 <code>3.14 rad/s</code></strong>（无关痛痒的高频抖动）。如果不加权直接算 MSE：骨盆高度损失 <code>= 0.01² = 0.0001</code>，关节速度损失 <code>= 3.14² = 9.86</code>——后者比前者大了将近 <strong><code>100,000 倍</code></strong>！优化器会拼命去拟合手腕速度而彻底无视骨盆漂移！乘上 Bryson 权重后：骨盆高度加权损失 <code>= 10,000 × 0.0001 = 1.0</code>，手腕速度加权损失 <code>= 0.101 × 9.86 = 1.0</code>，所有通道被拉到“1 个名义误差单位”的同一量纲起跑线上。</p>
+        </div>
+
+        <h3>3.2 公式 (2)：短视界 H = 32 步 BPTT 与可微软存活权重</h3>
+        <p class="eq-bridge">固定世界模型权重 <code>ω</code>，从缓冲起点展开 <code>H = 32</code> 步想象轨迹，每步外部重加传感器噪声 <code>η_t</code>，并用平滑衰减的软存活权重替代“一碰红线瞬间归零”的硬终止：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Short-Horizon Imagined Return with Differentiable Survival Weight</span><span>Eq. (2)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">带噪观测策略</span>
+            <math display="block">
+              <msub><mi>a</mi><mi>t</mi></msub><mo>=</mo>
+              <msub><mi>π</mi><mi>θ</mi></msub><mo>(</mo><msub><mover><mover><mi>o</mi><mo>¯</mo></mover><mo>^</mo></mover><mi>t</mi></msub><mo>+</mo><msub><mi>η</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>g</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>,</mo><mspace width="1.0em"/>
+              <msub><mi>η</mi><mi>t</mi></msub><mo>∼</mo><msub><mi>ρ</mi><mi>η</mi></msub>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">想象回报目标</span>
+            <math display="block">
+              <mover><mi>J</mi><mo>^</mo></mover><mo>(</mo><mi>θ</mi><mo>)</mo><mo>=</mo>
+              <msub><mi>𝔼</mi><mrow><msub><mi>s</mi><mn>0</mn></msub><mo>∼</mo><msub><mi>ρ</mi><mn>0</mn></msub><mo>,</mo><mspace width="0.15em"/><msub><mi>π</mi><mi>θ</mi></msub></mrow></msub>
+              <mrow><mo>[</mo>
+                <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+                <msup><mi>γ</mi><mi>t</mi></msup><msub><mover><mi>c</mi><mo>^</mo></mover><mi>t</mi></msub><msub><mover><mi>r</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub>
+                <mo>+</mo>
+                <msup><mi>γ</mi><mi>H</mi></msup><msub><mover><mi>c</mi><mo>^</mo></mover><mi>H</mi></msub>
+                <msub><mi>V</mi><mi>ψ</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>H</mi></msub><mo>,</mo><msub><mi>g</mi><mi>H</mi></msub><mo>,</mo><mi>ξ</mi><mo>)</mo>
+              <mo>]</mo></mrow>
+              <mo>,</mo><mspace width="0.85em"/>
+              <msub><mover><mi>c</mi><mo>^</mo></mover><mn>0</mn></msub><mo>=</mo><mn>1</mn>
+              <mo>,</mo><mspace width="0.5em"/>
+              <msub><mover><mi>c</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mover><mi>c</mi><mo>^</mo></mover><mi>t</mi></msub><mo>(</mo><mn>1</mn><mo>−</mo><msub><mover><mi>d</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mover><mi>J</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><mi>π</mi><mo>,</mo><mspace width="0.2em"/><mi>θ</mi></math></td>
+                <td class="num">标量目标；确定性策略</td>
+                <td>想象轨迹总回报代理目标 <math><mover><mi>J</mi><mo>^</mo></mover><mo>(</mo><mi>θ</mi><mo>)</mo></math>；策略 <math><msub><mi>π</mi><mi>θ</mi></msub></math> 为确定性映射（参数 <math><mi>θ</mi></math>），直接对其求一阶导数。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ρ</mi><mo>,</mo><mspace width="0.2em"/><mi>η</mi></math>（<math><msub><mi>ρ</mi><mn>0</mn></msub><mo>,</mo><msub><mi>ρ</mi><mi>η</mi></msub><mo>,</mo><msub><mi>η</mi><mi>t</mi></msub></math>）</td>
+                <td class="num"><math><msub><mi>η</mi><mi>t</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>93</mn></msup></math>（Table A.1）</td>
+                <td><math><msub><mi>ρ</mi><mn>0</mn></msub></math> 为起点采样分布（每次采 4,096 个状态）；<math><msub><mi>η</mi><mi>t</mi></msub><mo>∼</mo><msub><mi>ρ</mi><mi>η</mi></msub></math> 为外加传感器噪声（关节角 <code>±0.01 rad</code>、关节速度 <code>±0.5 rad/s</code>、IMU <code>±0.2 rad/s</code>、重力 <code>±0.05</code>），重参数化不阻断梯度。</td>
+              </tr>
+              <tr>
+                <td><math><mi>H</mi><mo>,</mo><mspace width="0.2em"/><mi>γ</mi></math></td>
+                <td class="num"><math><mi>H</mi><mo>=</mo><mn>32</mn></math>（0.64 s）；<math><mi>γ</mi><mo>=</mo><mn>0.99</mn></math></td>
+                <td>想象向前推演总步数 <math><mi>H</mi></math> 与时间折扣因子 <math><mi>γ</mi></math>（越远未来的奖励打折略多）。</td>
+              </tr>
+              <tr>
+                <td><math><mover><mi>c</mi><mo>^</mo></mover></math>（<math><msub><mover><mi>c</mi><mo>^</mo></mover><mi>t</mi></msub></math>）</td>
+                <td class="num"><math><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math> 连续标量</td>
+                <td>累积软存活权重：一旦某个坏动作导致摔倒概率 <math><msub><mover><mi>d</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></math> 抬头，后面所有奖励与终端价值同步缩水并产生回拉梯度。</td>
+              </tr>
+              <tr>
+                <td><math><mi>V</mi><mo>,</mo><mspace width="0.2em"/><mi>ψ</mi></math>（<math><msub><mi>V</mi><mi>ψ</mi></msub></math>）</td>
+                <td class="num">MLP (256, 128) → <math><mi>ℝ</mi></math></td>
+                <td>特权状态价值评估网络（Critic，参数 <math><mi>ψ</mi></math>），能偷看真实状态、完整目标和物理参数 <math><mi>ξ</mi></math>，负责估算第 <math><mi>H</mi></math> 步之后还能挣多少总分。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">3 步数值手算算例：软存活权重 ĉₜ 如何拯救“硬终止梯度悬崖”？</div>
+          <p style="margin:0 0 5px;">源码 <code>world_model_env.py</code> 中的软终止闭式解为：<code>d̂_t = sigmoid((max(|eₚ,z|/0.25, e_tilt/0.8) − 1) / 0.05)</code>。假设单步奖励均是 <code>r̂ = 1.0</code>，未来价值 <code>V_3 = 20.0</code>，折扣 <code>γ = 0.99</code>，比较两种 3 步推演：</p>
+          <ul style="margin:0;">
+            <li><strong>情景 A（稳如泰山）</strong>：误差极小（高度偏 <code>0.05 m</code>，倾角偏 <code>0.10</code>），归一化误差仅 <code>0.20</code>，<code>d̂ ≈ sigmoid(−16) ≈ 0</code>，于是 <code>ĉ_1 = ĉ_2 = ĉ_3 ≈ 1.0</code>，想象总回报 <code>≈ 1.0 + 0.99 + 0.98 + 0.97×20 = 22.38</code>。</li>
+            <li><strong>情景 B（身体正在倾倒）</strong>：第 1 步倾角误差 <code>e_tilt = 0.68</code>（占阈值 <code>0.85</code>）→ <code>d̂_1 = sigmoid(−3) ≈ 0.047</code> → <code>ĉ_1 = 0.953</code>；第 2 步擦边 <code>0.80</code>（<code>1.00</code>）→ <code>d̂_2 = 0.50</code> → <code>ĉ_2 = 0.476</code>；第 3 步超标 <code>0.88</code>（<code>1.10</code>）→ <code>d̂_3 = sigmoid(+2) ≈ 0.881</code> → <code>ĉ_3 = 0.057</code>。此时总回报暴跌为 <code>1.0 + 0.943 + 0.467 + 0.97×0.057×20 ≈ 3.51</code>！</li>
+            <li><strong>物理意义</strong>：如果像硬终止那样在 <code>e_tilt &gt; 0.8</code> 时一刀切零（阶跃函数导数处处为 0），BPTT 在没撞线前根本感觉不到危险；而软存活权重让策略<strong>在摔倒阈值附近就提前尝到回报缩水的平滑梯度</strong>，自动把身体掰直以保住 <code>V_3 = 20.0</code> 的长期分！</li>
+          </ul>
+        </div>
+
+        <h3>3.3 公式 (3)：Critic 想象轨迹 GAE 回归损失</h3>
+        <p class="eq-bridge">策略更新完后，直接在刚生成的 <code>H = 32</code> 步想象轨迹上从后往前递推计算广义优势估计（GAE）目标值 <code>R̂_t</code>，拟合 Critic <code>V_ψ</code>（不碰真实仿真器数据，也不需要 EMA 目标网络）：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Critic Regression on Imagined GAE Targets (No EMA Target Network)</span><span>Eq. (3)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">价值均方损失</span>
+            <math display="block">
+              <msub><mi>ℒ</mi><mi>V</mi></msub><mo>(</mo><mi>ψ</mi><mo>)</mo><mo>=</mo>
+              <mi>𝔼</mi><mrow><mo>[</mo><munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover><msup><mrow><mo>(</mo><msub><mi>V</mi><mi>t</mi></msub><mo>−</mo><msub><mover><mi>R</mi><mo>^</mo></mover><mi>t</mi></msub><mo>)</mo></mrow><mn>2</mn></msup><mo>]</mo></mrow>
+              <mo>,</mo><mspace width="1.0em"/>
+              <msub><mi>V</mi><mi>t</mi></msub><mo>=</mo><msub><mi>V</mi><mi>ψ</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>g</mi><mi>t</mi></msub><mo>,</mo><mi>ξ</mi><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">逆向 GAE 递推</span>
+            <math display="block">
+              <msub><mover><mi>R</mi><mo>^</mo></mover><mi>H</mi></msub><mo>=</mo><msub><mi>V</mi><mi>H</mi></msub>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mover><mi>R</mi><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo>
+              <msub><mover><mi>r</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>+</mo><mi>γ</mi><mo>(</mo><mn>1</mn><mo>−</mo><msub><mover><mi>d</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo>
+              <mrow><mo>[</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>λ</mi><mo>)</mo><msub><mi>V</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>+</mo><mi>λ</mi><msub><mover><mi>R</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>]</mo></mrow>
+              <mspace width="0.6em"/><mo>(</mo><mi>t</mi><mo>=</mo><mi>H</mi><mo>−</mo><mn>1</mn><mo>,</mo><mo>…</mo><mo>,</mo><mn>0</mn><mo>)</mo>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>ℒ</mi><mi>V</mi></msub></math></td>
+                <td class="num">标量均方误差损失</td>
+                <td>Critic 回归损失；每轮将 4,096 条想象轨迹打乱为 4 个 minibatch 拟合 5 个 epoch，训练快速稳定。</td>
+              </tr>
+              <tr>
+                <td><math><mover><mi>R</mi><mo>^</mo></mover></math>（<math><msub><mover><mi>R</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mover><mi>R</mi><mo>^</mo></mover><mi>H</mi></msub></math>）</td>
+                <td class="num">固定靶值（不求导）</td>
+                <td>第 <math><mi>t</mi></math> 步的想象 GAE 目标回报：从想象末端 <math><msub><mover><mi>R</mi><mo>^</mo></mover><mi>H</mi></msub><mo>=</mo><msub><mi>V</mi><mi>H</mi></msub></math> 启动从后往前递推，融合“单步即时奖励 + 未来多步估算”。</td>
+              </tr>
+              <tr>
+                <td><math><mi>λ</mi></math></td>
+                <td class="num">0.95</td>
+                <td>GAE 指数平滑系数：<code>0</code> 等价于只看下一步的 TD(0)（低方差高偏差），<code>1</code> 等价于看完整想象尾段（高方差低偏差），<code>0.95</code> 兼顾两者。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="intuition-box">
+          <div class="intuition-title">为什么要花力气训一个 Critic？没有它，0.64 秒的短视界会变成“近视眼”</div>
+          <p style="margin:0;">想象视界 <code>H = 32</code> 步只有短短 <code>0.64</code> 秒。当机器人突然被人从侧面推了一把（如实验中施加 <code>0.5–4 m/s</code> 推搡），<strong>从被推到迈步卸力、再重新站稳往往需要 <code>0.5–2.4</code> 秒</strong>！如果没有终端价值 <code>V_H</code> 告诉策略“迈出那步虽然这 0.64 秒里姿态分低了一点，但后面 2 秒能稳稳站住拿高分”，无 Critic 的短视策略为了贪图眼前这 0.64 秒的姿态分，会死扛着不迈步，结果在 <code>4 m/s</code> 推搡下直接惨烈摔倒。</p>
+        </div>
+
+        <h3>3.4 公式 (A.1)：多任务编码器 + 共享技能解码器 + 低增益 PD</h3>
+        <p class="eq-bridge">如果想让机器人不仅能照着动作库跳（Motion 接口），还能用游戏手柄直接遥控前后左右走（Velocity 接口），只需把策略拆成“专属任务翻译官 <code>enc</code> + 共享运动小脑 <code>dec</code>”：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Per-Interface Goal Encoders + Shared Skill Decoder &amp; PD Setpoint</span><span>Eq. (A.1) &amp; App. A</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">编码—解码分解</span>
+            <math display="block">
+              <mi>z</mi><mo>=</mo><msub><mi>enc</mi><mrow><mi>θ</mi><mo>,</mo><mi>i</mi></mrow></msub><mo>(</mo><mi>g</mi><mo>)</mo><mo>∈</mo><mi>ℤ</mi>
+              <mo>,</mo><mspace width="0.6em"/><mi>g</mi><mo>∈</mo><msub><mi>𝒢</mi><mi>i</mi></msub>
+              <mo>,</mo><mspace width="1.0em"/>
+              <msub><mi>a</mi><mi>t</mi></msub><mo>=</mo><msub><mi>dec</mi><mi>θ</mi></msub><mo>(</mo><mi>z</mi><mo>,</mo><mspace width="0.15em"/><msub><mi>o</mi><mrow><mi>t</mi><mo>−</mo><mn>9</mn><mo>:</mo><mi>t</mi></mrow></msub><mo>)</mo><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">联合目标与执行</span>
+            <math display="block">
+              <munder><mo>max</mo><mi>θ</mi></munder><mspace width="0.25em"/>
+              <msub><mi>𝔼</mi><mrow><mi>i</mi><mo>∼</mo><mi>p</mi><mo>(</mo><mi>ℐ</mi><mo>)</mo></mrow></msub>
+              <mrow><mo>[</mo><msub><mover><mi>J</mi><mo>^</mo></mover><mi>i</mi></msub><mo>(</mo><mi>θ</mi><mo>)</mo><mo>]</mo></mrow>
+              <mo>,</mo><mspace width="1.2em"/>
+              <msub><mi>q</mi><mtext>sp</mtext></msub><mo>=</mo><mi>α</mi><msub><mi>a</mi><mi>t</mi></msub><mo>+</mo><msub><mi>q</mi><mn>0</mn></msub>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mi>z</mi><mo>,</mo><mspace width="0.2em"/><mi>enc</mi></math>（<math><msub><mi>enc</mi><mrow><mi>θ</mi><mo>,</mo><mi>i</mi></mrow></msub></math>）</td>
+                <td class="num"><math><mi>z</mi><mo>∈</mo><msup><mrow><mo>(</mo><mo>−</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>)</mo></mrow><mn>32</mn></msup></math></td>
+                <td>各任务专属编码器将目标翻译进同一个 <code>32</code> 维 <code>tanh</code> 有界运动潜空间 <math><mi>ℤ</mi></math>（动作编码器为 <code>MLP(2048,1024,512,256)</code>，速度编码器为 <code>MLP(256,256)</code>）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>dec</mi></math>（<math><msub><mi>dec</mi><mi>θ</mi></msub></math>）</td>
+                <td class="num">输入 <math><mn>32</mn><mo>+</mo><mn>930</mn><mo>=</mo><mn>962</mn></math> → <math><msup><mi>ℝ</mi><mn>29</mn></msup></math></td>
+                <td>所有接口共用的动作解码器 <code>MLP(2048,1024,512,256)</code>，读取当前技能密码 <math><mi>z</mi></math> 和过去 10 帧历史本体观测。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ℐ</mi><mo>,</mo><mspace width="0.2em"/><mi>p</mi><mo>(</mo><mi>ℐ</mi><mo>)</mo><mo>,</mo><mspace width="0.2em"/><mi>𝒢</mi></math></td>
+                <td class="num">混合比例 <math><mn>0.5</mn><mo>/</mo><mn>0.5</mn></math></td>
+                <td>任务接口集合 <math><mi>ℐ</mi></math>、接口采样分布 <math><mi>p</mi><mo>(</mo><mi>ℐ</mi><mo>)</mo></math> 及各自目标空间 <math><msub><mi>𝒢</mi><mi>i</mi></msub></math>（如速度空间 <math><msub><mi>v</mi><mi>x</mi></msub><mo>,</mo><msub><mi>v</mi><mi>y</mi></msub><mo>,</mo><msub><mi>ω</mi><mi>z</mi></msub></math>）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>q</mi><mo>,</mo><mspace width="0.2em"/><mtext>sp</mtext><mo>,</mo><mspace width="0.2em"/><mi>α</mi></math></td>
+                <td class="num"><math><msub><mi>q</mi><mtext>sp</mtext></msub><mo>,</mo><msub><mi>q</mi><mn>0</mn></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup></math></td>
+                <td><code>q_sp</code> 为发给底层 PD 的关节设定点，<code>q_0</code> 为微蹲站立基准角，<code>α</code> 为 <code>0.25 τ_max / K_p</code> 缩放向量。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p style="font-size:12.6px;margin-top:4px;"><strong>为什么训练下游速度编码器时要对 <code>dec_θ</code> 权重做 <code>stop-gradient</code>？</strong>想象一下：<code>dec_θ</code> 就像一位已经练就全套芭蕾、武术、跑酷基本功的舞者肌肉记忆。如果为了迁就“速度遥控指令”而放任速度奖励去修改 <code>dec_θ</code> 权重，很可能会把原本精妙的空翻/舞蹈肌肉记忆洗掉（灾难性遗忘）。对 <code>dec_θ</code> 权重施加 <code>stop-gradient</code> 后，梯度依然能穿过 <code>dec_θ</code> 的输入端传回给 <code>enc_θ,vel</code>，教会编码器“该输出哪一段 32 维潜码 <code>z</code> 来调用跑跳肌肉记忆”，同时完好无损地保护了 <code>dec_θ</code> 的全身技能库！</p>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-eng">
+        <div class="sec-head">
+          <h2>4. 从脏动捕数据到真机零样本空翻：三大工程细节拆解</h2>
+          <span class="badge badge-muted">App. A · D.1 · E · exporter.py</span>
+        </div>
+
+        <h3>4.1 两阶段动捕数据清洗（142,220 → 129,514）：脏数据如何毁掉平地策略</h3>
+        <p>公开的 BONES-SEED 数据集虽然已经重定向到 G1，但里面混杂了大量人类“坐椅子、爬梯子、跳下 50cm 高台”甚至重定向出错的片段。因为 SuperMimic 训练在<strong>纯平地</strong>上，把这些片段留着就等于强迫机器人在平地上表演“悬空坐空气”或“双腿插进地底”，会把世界模型和策略的接触物理彻底带偏。作者用两道漏斗精准清洗：</p>
+        <ul>
+          <li><strong>第一关 · 名字关键词过滤（剔除 <code>12,553</code> 条）</strong>：沿用并扩充 SONIC 的过滤词表，丢弃动作名称包含 <code>stair / ladder / box / chair / sit / climb / jump off 50cm / look over fence</code> 等地形与道具交互片段，剩 <code>129,667</code> 条。</li>
+          <li><strong>第二关 · MuJoCo 正运动学几何体检（再剔 <code>153</code> 条）</strong>：有些片段名字没写道具，但实际是“走上一个箱子”。用 MuJoCo 正运动学算出每一帧所有连杆最低高度 <code>z_min(t)</code> 和脚底碰撞体真实距地距离 <code>mj_geomDistance</code>（干净站立实测为 <code>−0.004 ± 0.004 m</code>），抓出三类物理不可行坏帧：
+            <strong>① 悬空支撑</strong>（<code>z_min &gt; 0.20 m</code> 持续 <code>≥ 0.6 s</code>）；
+            <strong>② 穿入地底</strong>（<code>z_min &lt; −0.12 m</code> 或全片 80% 帧 <code>&lt; −0.08 m</code>）；
+            <strong>③ 静止浮脚</strong>（身体几乎静止且骨盆处于站立高度，但双脚距地面同时 <code>&gt; 0.02 m</code> 持续 <code>≥ 0.5 s</code>；跳跃因非静止被自动豁免）。最终保留 <code>129,514</code> 条干净平地动作。</li>
+        </ul>
+
+        <h3>4.2 回报加权分桶重置采样：如何避免“只练简单走路、空翻永远学不会”？</h3>
+        <p>264 小时动作库里，99% 都是平稳走路或日常动作，高难度侧滚翻（22 条）和空翻（44 条）加起来不到千分之一。如果每次仿真重置（Reset）都均匀随机抽帧，策略几乎抽不到空翻起点。<strong><code>runners/reset_sampling.py</code>（App. D.1）</strong> 将整个动捕时间轴切成 <code>1 s</code> 的时间桶 <code>b</code>，在线统计每个桶当前的折扣回报均值 <code>G_b</code>（<code>G_max</code> 为理论满分），并按 <strong>50% / 40% / 10% 三段式混合</strong>决定下一步从哪一帧起跑：</p>
+        <div class="mem-strip">
+          <div class="mem-seg" style="border-top-color:var(--accent);">
+            <div class="mem-seg-k">50% 均匀探索</div>
+            <div class="mem-seg-v">所有 1 s 时间桶等概率抽取，保证基础动作全覆盖</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--red);">
+            <div class="mem-seg-k">40% 专攻当前短板</div>
+            <div class="mem-seg-v">按 <code>softmax(−25 G_b / G_max)</code> 强聚焦低分高难桶（侧滚翻、空翻）</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--green);">
+            <div class="mem-seg-k">10% 历史权重复习</div>
+            <div class="mem-seg-v">按历史 softmax 权重抽样，学会空翻后也不许忘掉复习！</div>
+          </div>
+        </div>
+
+        <h3>4.3 确定性策略为什么能删掉自碰撞惩罚？（揭秘随机策略 Reward Hacking）与真机部署</h3>
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">反直觉发现：删掉自碰撞惩罚反而更干净</div>
+            <p style="margin:0;font-size:12.3px;">BeyondMimic 等 PPO 方案必须加上严厉的“自碰撞惩罚”并把关节限位权重设成 <code>−10</code>。为什么？因为 PPO 策略在训练时是带随机高斯噪声的：<strong>当参考动作让双腿或手臂靠得很近时，随机策略会故意把两个肢体“夹紧挤在一起”抵消动作噪声引起的抖动，从而在速度追踪奖励上作弊拿高分（Reward Hacking）！</strong>而 SuperMimic 在世界模型想象期使用<strong>纯确定性策略</strong>，没有动作噪声可压抑，这个作弊漏洞自然消失，因此直接删掉自碰撞惩罚、将限位权重放宽到 <code>−2</code>。</p>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">真机部署与 ONNX 导出内存布局转换</div>
+            <p style="margin:0;font-size:12.3px;">训练时世界模型/解码器按<strong>时间帧优先（frame-major）</strong>读取过去 10 帧历史 <code>(B, 10, 93)</code>；而真机部署框架 <code>mjlab</code> 输出的观测缓冲区是<strong>词条优先（term-major）</strong>：先把 10 帧 <code>q−q₀</code> 拼完，再拼 10 帧 <code>q̇</code>……。为此，<code>runners/exporter.py</code> 导出 ONNX 时会在模型入口内嵌 <code>term_major_to_temporal</code> 重排层，并把参考动作查找表直接打进 ONNX buffer，确保仿真训练与真机 G1（跳跃步、侧滚翻、90° 与原地 360° 空翻）<code>50 Hz</code> 零样本无缝对齐。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-exp">
+        <div class="sec-head">
+          <h2>5. 像审稿人一样读懂实验表与消融曲线</h2>
+          <span class="badge badge-muted">原文 §4.1–4.5 · Table A.8 · Fig. 3–7</span>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">Table A.8 · 129,514 条动作失败数（越低越好 ↓）</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>动作类别（片段数）</th><th>SONIC</th><th>1×H100 (3h)</th><th>2×H100 (9.8h)</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>侧滚翻 side rolls (22)</td><td class="num" style="color:var(--red)"><strong>22 (全败)</strong></td><td class="num">2</td><td class="num best">0</td></tr>
+                  <tr><td>空翻 360°/180°/90° (44)</td><td class="num" style="color:var(--red)"><strong>44 (全败)</strong></td><td class="num">1</td><td class="num best">0</td></tr>
+                  <tr><td>倒地与起身 (99)</td><td class="num">28</td><td class="num">8</td><td class="num best">0</td></tr>
+                  <tr><td>立定跳远 (24)</td><td class="num">15</td><td class="num best">0</td><td class="num best">0</td></tr>
+                  <tr><td>交叉腿 / 舞蹈 (18)</td><td class="num">17</td><td class="num best">0</td><td class="num best">0</td></tr>
+                  <tr><td>总计 (129,514)</td><td class="num"><strong>179</strong></td><td class="num best"><strong>25</strong></td><td class="num best"><strong>0</strong></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">吞吐与步数效率双重红利（Fig. 5）</div>
+            <div class="metric-bar-row">
+              <span>2k 环境提速（下限）</span>
+              <div class="bar-track"><div class="bar-fill" style="width:17.7%;background:var(--green)"></div></div>
+              <span class="num best">11× 更快</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>16k 环境提速（常用）</span>
+              <div class="bar-track"><div class="bar-fill" style="width:41.9%;background:var(--accent)"></div></div>
+              <span class="num best">26× 更快</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>64k 环境提速（极限）</span>
+              <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--purple)"></div></div>
+              <span class="num best">62× 更快</span>
+            </div>
+            <p style="margin:8px 0 0;font-size:12.2px;color:var(--muted);"><strong>最关键机制对照（PPO-WM）</strong>：即使让 PPO 也同样跑在世界模型上享受 11–62× 的速度红利，一阶 BPTT 依然比 <code>PPO-WM</code> 少用 <strong><code>64×</code></strong> 想象步数就达到最高分——证明核心功臣是<strong>解析梯度本身</strong>，而不只是推理变快！</p>
+          </div>
+        </div>
+
+        <div class="callout callout-green">
+          <div class="callout-title">审稿人视角必看的两大现象解释</div>
+          <ul>
+            <li><strong>为什么 <code>PPO-Sim</code> 从 4 张 H100 加倍到 8 张 H100，LAFAN1 回报只从 <code>0.70</code> 涨到 <code>0.72</code> 几乎停滞？</strong> 因为限制零阶 PPO 的早已不是“每秒能采多少样本（吞吐）”，而是“策略梯度高方差导致的信噪比上限”。只增加并行卡数无法改变梯度估计的噪声本质。</li>
+            <li><strong>为什么把想象步数拉长到 <code>H = 128</code> 反而达标耗时暴涨 <code>3×</code> 且最终得分下降？</strong> ① 单步前推和反向传播计算量线性翻了 4 倍（占满 80 GB 显存）；② 在刚体接触这类高度非光滑动力学上连乘 <code>128</code> 次雅可比矩阵，会产生类似 RNN 的<strong>梯度爆炸/混沌震荡</strong>，反而把优化搞乱。<code>H = 32</code> 配 Critic 恰好落在黄金甜蜜点。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="sec-code">
+        <div class="sec-head">
+          <h2>6. 官方开源代码逐文件走读地图（HybridRobotics/supermimic @ 5fb92297）</h2>
+          <span class="badge badge-muted">推荐按 1 → 9 顺序精读源码</span>
+        </div>
+        <p>官方代码基于 <code>mjlab</code>（MuJoCo Warp 封装）构建，工程非常干净（含 16 个单元测试文件）。下表按“从数据观测定义 → 坐标表征 → 模型架构 → 训练闭环 → 真机导出”的最佳理解顺序映射每一个核心文件：</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:7%">顺序</th>
+                <th style="width:29%">源码路径（<code>src/supermimic/</code>）</th>
+                <th style="width:28%">核心类与函数</th>
+                <th>对应论文模块与关键看点</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="num best">01</td>
+                <td><code>tasks/env_cfgs.py</code></td>
+                <td><code>gencoord_env_cfg</code>, <code>maxcoord_env_cfg</code>, <code>_sensor_actor_group</code></td>
+                <td>定义 G1 仿真环境、观测分组（sensor 10 帧历史 + goal）与 <code>SuperMimic-GenCoord-G1</code> 任务配置。</td>
+              </tr>
+              <tr>
+                <td class="num best">02</td>
+                <td><code>utils/gencoord_helpers.py</code></td>
+                <td><code>compute_gencoord_state</code>, <code>decompose_rep_state</code></td>
+                <td>将原始全状态转为骨盆局部无奇异表示 <code>[z(1), g_b(3), v_b(3), w_b(3), qj(29), vj(29)] ∈ ℝ⁶⁸</code>。</td>
+              </tr>
+              <tr>
+                <td class="num best">03</td>
+                <td><code>representations.py</code></td>
+                <td><code>GenCoordRepresentation</code>, <code>apply_prediction</code>, <code>term_major_to_temporal</code></td>
+                <td>核心表征类：完成 35 维速度增量的半隐式欧拉积分（保持骨盆旋转与位置自洽）、构造 640/670 维未来 10 帧目标窗口。</td>
+              </tr>
+              <tr>
+                <td class="num best">04</td>
+                <td><code>models.py</code></td>
+                <td><code>Dynamics</code>, <code>MultiEncoderAE</code>, <code>build_mlp</code>, <code>_CudaGraphNormalization</code></td>
+                <td>实现世界模型 <code>f_ω</code>（带 CUDA Graph 原地更新归一化与 BF16 自动混精）以及带编码器 <code>stop-grad</code> 隔离的多接口策略网。</td>
+              </tr>
+              <tr>
+                <td class="num best">05</td>
+                <td><code>learners/wm_learner.py</code></td>
+                <td><code>WorldModelLearner</code>, <code>WorldModelLearnerCfg</code>, <code>_rollout</code></td>
+                <td>实现 <code>Eq. (1)</code>：<code>k=8</code> 自回归展开，以及 <code>1/σ_nom²</code> <strong>Bryson 准则损失权重</strong>（<code>0.01 / 0.02 / 0.1 / 3.14</code>）。</td>
+              </tr>
+              <tr>
+                <td class="num best">06</td>
+                <td><code>envs/world_model_env.py</code></td>
+                <td><code>WorldModelEnv</code>, <code>_compute_term_prob</code>, <code>sample_start</code></td>
+                <td>用 <code>Dynamics</code> 包装出可微 Gym-style 环境：外部注入均匀传感器噪声 <code>η_t</code>，并解析计算软终止概率 <code>sigmoid(...)</code> 与追踪奖励。</td>
+              </tr>
+              <tr>
+                <td class="num best">07</td>
+                <td><code>learners/policy_learner.py</code></td>
+                <td><code>BpttPolicyLearner</code>, <code>ActorCriticPolicyLearner</code>, <code>gae_returns</code></td>
+                <td>实现 <code>Eq. (2)(3)</code>：冻结 <code>ω</code> 后在 <code>WorldModelEnv</code> 展开 <code>H=32</code> 步 BPTT，并逆向递推想象轨迹 GAE 训练 Critic。</td>
+              </tr>
+              <tr>
+                <td class="num best">08</td>
+                <td><code>runners/reset_sampling.py</code></td>
+                <td><code>ReturnSampler</code>, <code>ReturnSamplerCfg</code></td>
+                <td>实现 App. D.1：1 秒分桶回报统计 + <code>50% 均匀 / 40% softmax(−25 G_b/G_max) / 10% 历史</code> 重置采样器。</td>
+              </tr>
+              <tr>
+                <td class="num best">09</td>
+                <td><code>runners/exporter.py</code></td>
+                <td><code>export_actor_as_onnx</code>, <code>_MotionDeployWrapper</code>, <code>_SingleEncoderOnnx</code></td>
+                <td>将策略与参考动作查找表打包导出 ONNX，并在输入端插入 <code>term-major → frame-major</code> 转换层以便真机部署。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="fold">
+          <summary>官方 README 快速上手命令（uv 环境安装、训练与可视化回放）</summary>
+          <p style="margin:0 0 6px;font-size:12.2px;color:var(--muted);">注意需与配套仓库 <code>mjlab_research</code> 克隆在同一父目录下：</p>
+          <p style="margin:0 0 6px;"><code>mkdir supermimic_ws &amp;&amp; cd supermimic_ws &amp;&amp; git clone git@github.com:HybridRobotics/supermimic.git &amp;&amp; git clone git@github.com:HybridRobotics/mjlab_research.git</code></p>
+          <p style="margin:0 0 6px;">启动 <code>SuperMimic-GenCoord-G1</code>（或 <code>SuperMimic-MaxCoord-G1</code>）单卡训练：</p>
+          <p style="margin:0 0 6px;"><code>CUDA_VISIBLE_DEVICES=0 uv run src/supermimic/scripts/train.py SuperMimic-GenCoord-G1 --runner.run_name g1_test</code></p>
+          <p style="margin:0;">回放与评估已训练好的 W&amp;B 检查点：</p>
+          <p style="margin:4px 0 0;"><code>uv run src/supermimic/scripts/play.py SuperMimic-GenCoord-G1 --wandb-path &lt;RUN_PATH&gt;</code></p>
+        </details>
+      </section>
+
+      <!-- SECTION 7 -->
+      <section class="card" id="sec-redteam">
+        <div class="sec-head">
+          <h2>7. 红方边界复盘与入坑延伸阅读路线</h2>
+          <span class="badge badge-muted">理性看待 SOTA · 5 项限制与 3 篇必读路线</span>
+        </div>
+
+        <div class="callout callout-amber">
+          <div class="callout-title">阅读与复现前必须清醒认识的 5 条边界（来自原文 §6 &amp; App. F）</div>
+          <ul class="risk-list">
+            <li><strong>129,514 条评测集也是训练集（App. F.2）：</strong>Table A.8 测试的是大型动作库上的“记忆拟合与零失败覆盖率”，并非未见动作的零样本泛化能力。</li>
+            <li><strong>失败判据偏向主场设定（App. F.1）：</strong>统一使用 SuperMimic 的根高/根倾角阈值统计失败数，未统计手脚末端偏离。</li>
+            <li><strong>“&gt;1000×（~7200×）”含数据与显卡差异（§4.1）：</strong>SuperMimic 训练时长（264.56h vs 611h）少 <code>2.3×</code>，H100 Tensor Core 峰值比 L40 高 <code>5.5×</code>；扣除硬件与数据因子后仍有数百倍算法级真加速，但不可盲目对比绝对数字。</li>
+            <li><strong>纯平地、无随机瞬时推搡、纯仿真世界模型（App. A &amp; §6）：</strong>因确定性 MLP 难以拟合外力冲击导致的速度跳变，训练期移除了推搡扰动，且未涉及楼梯/箱子交互与真机在线动力学微调。</li>
+            <li><strong>多接口实为冻结解码器等价训练（§6 &amp; App. B）：</strong>速度接口回传时对共享解码器施加了 <code>stop-gradient</code>，本质等效于先训好跟踪器再训编码器，多任务联合更新解码器尚待探索。</li>
+          </ul>
+        </div>
+
+        <h3>新手推荐进阶阅读路线（3 篇串起人形全身控制脉络）</h3>
+        <ul>
+          <li><strong>第 1 站 · 基础动作跟踪配方：BeyondMimic（Science Robotics 2026）</strong>——理解低增益 PD（<code>10 Hz, ζ=2.0</code>）、6 项追踪奖励公式、以及为什么不能直接用刚性位置控制，是读懂 SuperMimic 所有奖励与 PD 设定的母本。</li>
+          <li><strong>第 2 站 · 规模化可微世界模型：SuperMimic（CoRL 2026 Best Paper，本文）</strong>——用单个确定性 <code>f_ω</code> + <code>H=32</code> BPTT + 软存活 Critic 打通算力瓶颈（可切换回 <a href="supermimic.html">专家速查版</a> 速查全部定量表）。</li>
+          <li><strong>第 3 站 · 面向未知动作泛化与更长远控制：DynaMimic / BlinkMimic 等后续方向</strong>——关注如何将可微世界模型推广到复杂地形接触、真机残差动力学系统辨识（System ID），以及无参考动作下的端到端自主规划。</li>
+        </ul>
+
+        <details class="fold">
+          <summary>证据溯源与核验边界</summary>
+          <ul>
+            <li><strong>论文原文核验</strong>：<code>arXiv:2610.28480v1</code>（全文 19 页：§1–6、Eq. 1–3、Eq. A.1、Table 1 及 Table A.1–A.8）。</li>
+            <li><strong>开源代码核验</strong>：官方仓库 <code>HybridRobotics/supermimic</code>（<code>commit 5fb92297</code>）中的 <code>tasks/env_cfgs.py</code>、<code>representations.py</code>、<code>utils/gencoord_helpers.py</code>、<code>models.py</code>、<code>learners/wm_learner.py</code>、<code>envs/world_model_env.py</code>、<code>learners/policy_learner.py</code>、<code>runners/reset_sampling.py</code>、<code>runners/exporter.py</code> 与 <code>README.md</code>，以及 <code>whole_body_tracking/robots/g1.py</code>。</li>
+            <li><strong>算例核验说明</strong>：第 0.4 节玩具算例、第 3.1 节 Bryson 权重算例及第 3.2 节 3 步软存活算例均基于源码实际公式与参数代入手算验证，旨在辅助理解梯度与尺度机制。</li>
+          </ul>
+        </details>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js" defer></script>
+</body>
+</html>

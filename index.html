@@ -4,6 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Liuwuhuo · 具身智能与机器人控制精读库</title>
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
+    })();
+  </script>
   <style>
     :root {
       --bg: #fafafa;
@@ -228,6 +237,15 @@
       display: flex;
       gap: 10px;
       align-items: center;
+      flex-wrap: wrap;
+    }
+    .deep-link {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600 !important;
     }
     .card-links a {
       color: var(--accent);
@@ -312,12 +330,12 @@
     (function () {
       const root = document.documentElement;
       const savedTheme = localStorage.getItem("theme");
-      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
       function applyTheme(t) {
         root.setAttribute("data-theme", t);
         document.getElementById("themeToggle").textContent = t === "dark" ? "浅色模式" : "深色模式";
       }
-      applyTheme(savedTheme || (prefersDark ? "dark" : "light"));
+      applyTheme(savedTheme || (prefersLight ? "light" : "dark"));
       document.getElementById("themeToggle").addEventListener("click", () => {
         const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
         localStorage.setItem("theme", next);
@@ -372,7 +390,7 @@
           if (!q) return true;
           const hay = [
             n.title, n.summary, n.category, n.arxiv, n.venue,
-            ...(n.tags || []), ...(n.headings || []), ...(n.keywords || [])
+            ...(n.arxivList || []), ...(n.tags || []), ...(n.headings || []), ...(n.keywords || [])
           ].join(" ").toLowerCase();
           return hay.includes(q);
         });
@@ -393,8 +411,12 @@
               <summary>章节大纲（${n.headings.length} 节）</summary>
               <ul>${n.headings.slice(0, 8).map((h) => `<li>${esc(h)}</li>`).join("")}</ul>
             </details>` : "";
-          const arxivHtml = n.arxiv
-            ? `<a class="arxiv-code" href="https://arxiv.org/abs/${esc(n.arxiv)}" target="_blank" rel="noopener">arXiv:${esc(n.arxiv)}</a>`
+          const arxivIds = (n.arxivList && n.arxivList.length) ? n.arxivList : (n.arxiv ? [n.arxiv] : []);
+          const arxivHtml = arxivIds.map((id) =>
+            `<a class="arxiv-code" href="https://arxiv.org/abs/${esc(id)}" target="_blank" rel="noopener">arXiv:${esc(id)}</a>`
+          ).join(" ");
+          const deepHtml = n.deepPath
+            ? `<a class="deep-link" href="${esc(n.deepPath)}">零基础精讲 (${n.deepReadMinutes || 20}m) →</a>`
             : "";
           return `
             <article class="card">
@@ -408,7 +430,8 @@
               <div class="tags">${tagsHtml}</div>
               <div class="card-footer">
                 <div class="card-links">
-                  <a href="${esc(n.path)}">阅读精读 →</a>
+                  <a href="${esc(n.path)}">${n.deepPath ? "速查版 →" : "阅读精读 →"}</a>
+                  ${deepHtml}
                   ${arxivHtml}
                 </div>
                 ${n.venue ? `<span class="arxiv-code">${esc(n.venue)}</span>` : ""}

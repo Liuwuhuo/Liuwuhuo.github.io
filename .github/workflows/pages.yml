@@ -28,13 +28,21 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Audit notes quality gate
+        run: python3 scripts/audit_notes.py
+
       - name: Build manifest.json
         run: python3 scripts/build_index.py
+
+      - name: Stage clean static site
+        run: |
+          mkdir -p _site
+          cp -r index.html manifest.json manifest.js categories.json .nojekyll assets notes _site/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: "."
+          path: "_site"
 
   deploy:
     environment:

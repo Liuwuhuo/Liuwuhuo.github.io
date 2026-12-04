@@ -9,7 +9,16 @@
   <meta name="category" content="surveys" />
   <meta name="tags" content="Survey, Humanoid, Motion Tracking, World Model, BPTT, Sim2Real, Unitree G1" />
   <meta name="date" content="2026-12-04" />
+  <meta name="arxiv" content="none" />
   <meta name="venue" content="专题横评 · 11 篇论文 + 开源工程" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+    })();
+  </script>
   <link rel="stylesheet" href="../../assets/note.css" />
 </head>
 <body>
@@ -30,7 +39,7 @@
         <li><a href="#sec-thesis">1. 核心脉络与三代跃迁</a></li>
         <li><a href="#sec-svg">2. 三代范式架构对比图</a></li>
         <li><a href="#sec-matrix">3. 11 篇论文与工程横评表</a></li>
-        <li><a href="#sec-math">4. 数学本质对比（MathML）</a></li>
+        <li><a href="#sec-math">4. 核心数学本质与 1:1 变量表</a></li>
         <li><a href="#sec-speed">5. 训练效率与工程选型指南</a></li>
         <li><a href="#sec-redteam">6. 红队审视与证据溯源</a></li>
       </ul>
@@ -71,7 +80,7 @@
         <div class="callout callout-green">
           <div class="callout-title">定位说明：本文为 11 篇方向路线图总览（如需原文级逐公式/逐表深读，请进入对应 S 级精读页）</div>
           <ul>
-            <li>已上线 S 级原文深读：<a href="../world-model/supermimic.html">SuperMimic（单卡 3h · 算力降 1000× · 0/129,514 失败）</a> · <a href="../motion/holomotion-v15-v21.html">HoloMotion v1.5 &amp; v2.1</a> · <a href="../control/residual-mpc.html">Residual MPC</a></li>
+            <li>已上线 S 级原文深读：<a href="../world-model/supermimic.html">SuperMimic（单卡 3h · 算力降 1000× · 0/129,514 失败）</a> · <a href="../world-model/supermimic-deep.html">SuperMimic 零基础全栈精讲版</a> · <a href="../motion/holomotion-v15-v21.html">HoloMotion v1.5 &amp; v2.1</a> · <a href="../control/residual-mpc.html">Residual MPC</a></li>
             <li>待深读队列：<code>DynaMimic (2611.32944)</code>、<code>Holosoma-Tracker (2611.40248)</code></li>
           </ul>
         </div>
@@ -154,7 +163,7 @@
             <rect x="224" y="142" width="218" height="62" class="box-rl"/>
             <text x="234" y="158" class="t-k" style="fill:var(--green);">SHORT-HORIZON BPTT</text>
             <text x="234" y="174" class="t-h">想象 Rollout 反向传播解析梯度</text>
-            <text x="234" y="189" class="t-s">无模型 RL 算力降 &gt;1000× · 无 Critic</text>
+            <text x="234" y="189" class="t-s">软存活 Critic (XSoma 可去 Critic)</text>
 
             <rect x="468" y="142" width="248" height="62" class="box-rl"/>
             <text x="478" y="158" class="t-k" style="fill:var(--green);">EXTREME SYSTEMS · 2026</text>
@@ -226,9 +235,9 @@
               <tr>
                 <td><strong>SuperMimic</strong><br><code>2610.28480</code> · 本地已收<br><span style="color:var(--green);font-size:11.5px;">CoRL 2026 Best Paper</span></td>
                 <td>第 2 代<br>可微 WM + BPTT</td>
-                <td>从仿真日志拟合共享可微世界模型，与策略联合训练，用短时想象 BPTT 解析梯度替代无模型 RL</td>
+                <td>从仿真日志拟合共享可微世界模型，与策略联合训练，用短时想象 BPTT + 软存活 Critic 替代无模型 RL</td>
                 <td><strong>Unitree G1 实机+仿真</strong><br>训练算力较无模型 RL 降低超 <strong>1000×</strong></td>
-                <td>社区复现：<br><code>CuboiLeo/SuperMimic-Reproduced</code> (mjlab / MuJoCo Warp)</td>
+                <td>官方开源：<br><code>HybridRobotics/supermimic</code><br>社区复现：<code>CuboiLeo/SuperMimic-Reproduced</code> (mjlab / MuJoCo Warp)</td>
               </tr>
               <tr>
                 <td><strong>DynaMimic</strong><br><code>2611.32944</code> · 本地已收<br><span style="color:var(--muted);font-size:11.5px;">ANU / AgiBot / HKUST-GZ</span></td>
@@ -306,56 +315,144 @@
       </section>
 
       <section class="card" id="sec-math">
-        <h2>4. 核心数学本质对比：为什么一阶梯度能把训练从小时压到分钟？</h2>
+        <div class="sec-head">
+          <h2>4. 核心数学本质对比与 1:1 逐变量定义表</h2>
+          <span class="badge badge-muted">Gen 1 零阶似然比 · Gen 2A 一阶 BPTT · Gen 2B 物理先验</span>
+        </div>
 
-        <h3>4.1 第一代（无模型 PPO）：零阶高方差策略梯度</h3>
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>跨范式统一数学符号契约（避免状态、参数与力矩记号混淆）</span>
+            <span class="badge badge-muted">50 Hz · Unitree G1 / A3</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item">
+              <strong>1) 真实状态 vs 想象状态：</strong><code>sₜ</code> 表示真实刚体仿真器采集的马尔可夫状态（<code>sⱼ</code> 为窗口第 <code>j</code> 步真值）；<code>ŝₜ</code> 表示世界模型自回归前推或想象展开的预测状态。
+            </div>
+            <div class="contract-item">
+              <strong>2) 三套网络参数严格隔离：</strong><code>θ</code> 专指策略网络 <code>π_θ</code> 参数；<code>ψ</code> 专指可微世界模型（<code>f_ψ</code> 或接触预测器 <code>g_ψ</code>）参数；<code>φ</code> 专指价值 Critic <code>V_φ</code> 参数。
+            </div>
+            <div class="contract-item">
+              <strong>3) 轨迹与力矩符号消歧：</strong><code>ξ_traj</code> 专指策略采样轨迹（避免与物理随机化参数或系统状态混淆）；<code>τₜ</code> 专指底层关节驱动力矩（与步长/时标区分）。
+            </div>
+            <div class="contract-item">
+              <strong>4) 控制层级一致性：</strong>三代范式均以 <code>50 Hz</code>（<code>Δt = 0.02 s</code>）输出动作 <code>aₜ</code>，经低增益 PD 或力矩映射作用于多刚体动力学系统。
+            </div>
+          </div>
+        </div>
+
+        <h3>4.1 第一代（无模型 PPO）：零阶高方差似然比策略梯度</h3>
+        <p class="eq-bridge">把非可微刚体仿真器视为黑盒，只能通过对数似然比加权优势函数估计零阶梯度，不经过环境状态转移雅可比，因此方差大、样本消耗高：</p>
         <div class="math-box">
-          <div class="eq-label"><span>Model-Free Policy Gradient（把仿真器当黑盒）</span><span>Gen 1</span></div>
+          <div class="eq-label"><span>Model-Free Policy Gradient（无动力学反传，依赖海量采样压低方差）</span><span>Gen 1</span></div>
           <math display="block">
-            <msub><mo>∇</mo><mi>θ</mi></msub><mi>J</mi><mo>(</mo><mi>θ</mi><mo>)</mo>
+            <msub><mo>∇</mo><mi>θ</mi></msub><msub><mi>J</mi><mtext>PPO</mtext></msub><mo>(</mo><mi>θ</mi><mo>)</mo>
             <mo>=</mo>
-            <msub><mi>𝔼</mi><mrow><mi>τ</mi><mo>∼</mo><msub><mi>π</mi><mi>θ</mi></msub></mrow></msub>
+            <msub><mi>𝔼</mi><mrow><msub><mi>ξ</mi><mtext>traj</mtext></msub><mo>∼</mo><msub><mi>π</mi><mi>θ</mi></msub></mrow></msub>
             <mrow><mo>[</mo>
-              <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mi>H</mi></munderover>
-              <msub><mo>∇</mo><mi>θ</mi></msub><mo>log</mo><msub><mi>π</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>a</mi><mi>t</mi></msub><mo>|</mo><msub><mi>s</mi><mi>t</mi></msub><mo>)</mo>
-              <mo>⋅</mo>
-              <msub><mover><mi>A</mi><mo>^</mo></mover><mi>t</mi></msub>
+              <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+              <msub><mo>∇</mo><mi>θ</mi></msub><mo>log</mo><msub><mi>π</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>a</mi><mi>t</mi></msub><mo>∣</mo><msub><mi>s</mi><mi>t</mi></msub><mo>)</mo>
+              <mspace width="0.2em"/><msub><mover><mi>A</mi><mo>^</mo></mover><mi>t</mi></msub>
             <mo>]</mo></mrow>
           </math>
         </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>物理含义与范式要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>J</mi><mtext>PPO</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>θ</mi></math></td>
+                <td class="num">标量期望回报 ; 策略权重</td>
+                <td>无模型强化学习代理目标 <math><msub><mi>J</mi><mtext>PPO</mtext></msub></math> 与随机策略网络权重 <math><mi>θ</mi></math>；实际实现叠加 PPO 比率裁剪以稳定更新。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>ξ</mi><mtext>traj</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>π</mi><mi>θ</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>H</mi></math></td>
+                <td class="num">回合/切片长度 <math><mi>H</mi></math></td>
+                <td>从真实刚体仿真器中按当前随机策略 <math><msub><mi>π</mi><mi>θ</mi></msub></math> 采样得到的完整状态-动作轨迹 <math><msub><mi>ξ</mi><mtext>traj</mtext></msub></math> 及采样视界 <math><mi>H</mi></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>A</mi><mo>^</mo></mover><mi>t</mi></msub></math></td>
+                <td class="num"><math><msub><mi>a</mi><mi>t</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup></math> ; <math><msub><mover><mi>A</mi><mo>^</mo></mover><mi>t</mi></msub><mo>∈</mo><mi>ℝ</mi></math></td>
+                <td>仿真器真值状态 <math><msub><mi>s</mi><mi>t</mi></msub></math>、输出动作 <math><msub><mi>a</mi><mi>t</mi></msub></math> 及基于 GAE 估计的优势函数 <math><msub><mover><mi>A</mi><mo>^</mo></mover><mi>t</mi></msub></math>（得分函数梯度完全绕过仿真转移核）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-        <h3>4.2 第二代（SuperMimic / BlinkMimic / XMimic）：可微世界模型 BPTT 解析梯度</h3>
+        <h3>4.2 第二代（SuperMimic / BlinkMimic / XMimic）：可微世界模型与多步 BPTT 全微分链式法则</h3>
+        <p class="eq-bridge">用可微神经网络 <code>f_ψ</code> 在短窗口 <code>k</code> 步内拟合仿真转移，再在冻结的 <code>f_ψ</code> 上展开 <code>H</code> 步想象轨迹；策略梯度同时沿着“状态转移雅可比 <code>∂f_ψ/∂ŝ_t</code>”与“动作雅可比 <code>∂f_ψ/∂a_t</code>”完整回传多步：</p>
         <div class="math-box">
-          <div class="eq-label"><span>Learned Differentiable World Model + Short-Horizon BPTT</span><span>Gen 2A</span></div>
+          <div class="eq-label"><span>Learned Differentiable World Model + Exact Multi-Step BPTT Total Derivative</span><span>Gen 2A</span></div>
           <div class="eq-row">
             <span class="eq-tag">世界模型拟合</span>
             <math display="block">
               <msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub>
               <mo>=</mo>
-              <msub><mi>f</mi><mi>ψ</mi></msub><mo>(</mo><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo>
+              <msub><mi>f</mi><mi>ψ</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo>
               <mo>,</mo><mspace width="1.0em"/>
               <msub><mi>ℒ</mi><mtext>WM</mtext></msub><mo>(</mo><mi>ψ</mi><mo>)</mo>
               <mo>=</mo>
-              <mi>𝔼</mi><mrow><mo>[</mo><msup><mrow><mo>‖</mo><msub><mi>f</mi><mi>ψ</mi></msub><mo>(</mo><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo><mo>−</mo><msubsup><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow><mtext>sim</mtext></msubsup><mo>‖</mo></mrow><mn>2</mn></msup><mo>]</mo></mrow>
+              <mi>𝔼</mi><mrow><mo>[</mo><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>k</mi></munderover><msup><mrow><mo>‖</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>j</mi></msub><mo>−</mo><msub><mi>s</mi><mi>j</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup><mo>]</mo></mrow>
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">策略解析反传</span>
+            <span class="eq-tag">多步 BPTT 递推</span>
             <math display="block">
-              <msub><mo>∇</mo><mi>θ</mi></msub><msub><mi>J</mi><mtext>BPTT</mtext></msub><mo>(</mo><mi>θ</mi><mo>)</mo>
+              <msub><mi>J</mi><mtext>BPTT</mtext></msub><mo>(</mo><mi>θ</mi><mo>)</mo>
               <mo>=</mo>
-              <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>K</mi><mo>−</mo><mn>1</mn></mrow></munderover>
-              <mfrac><mrow><mo>∂</mo><msub><mi>r</mi><mi>t</mi></msub></mrow><mrow><mo>∂</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub></mrow></mfrac>
-              <mfrac><mrow><mo>∂</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub></mrow><mrow><mo>∂</mo><msub><mi>a</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow></mfrac>
-              <mfrac><mrow><mo>∂</mo><msub><mi>π</mi><mi>θ</mi></msub></mrow><mrow><mo>∂</mo><mi>θ</mi></mrow></mfrac>
-              <mspace width="0.6em"/><mtext>（低方差一阶梯度）</mtext>
+              <mi>𝔼</mi><mrow><mo>[</mo>
+                <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+                <msup><mi>γ</mi><mi>t</mi></msup><msub><mi>c</mi><mi>t</mi></msub><mspace width="0.15em"/><mi>r</mi><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo>
+                <mo>+</mo>
+                <msup><mi>γ</mi><mi>H</mi></msup><msub><mi>c</mi><mi>H</mi></msub><msub><mi>V</mi><mi>φ</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>H</mi></msub><mo>)</mo>
+              <mo>]</mo></mrow>
+              <mo>,</mo><mspace width="0.9em"/>
+              <mfrac><mrow><mi>d</mi><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow><mrow><mi>d</mi><mi>θ</mi></mrow></mfrac>
+              <mo>=</mo>
+              <mfrac><mrow><mo>∂</mo><msub><mi>f</mi><mi>ψ</mi></msub></mrow><mrow><mo>∂</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub></mrow></mfrac>
+              <mfrac><mrow><mi>d</mi><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub></mrow><mrow><mi>d</mi><mi>θ</mi></mrow></mfrac>
+              <mo>+</mo>
+              <mfrac><mrow><mo>∂</mo><msub><mi>f</mi><mi>ψ</mi></msub></mrow><mrow><mo>∂</mo><msub><mi>a</mi><mi>t</mi></msub></mrow></mfrac>
+              <mfrac><mrow><mi>d</mi><msub><mi>a</mi><mi>t</mi></msub></mrow><mrow><mi>d</mi><mi>θ</mi></mrow></mfrac>
             </math>
           </div>
         </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>物理含义与范式要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>s</mi><mi>j</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mi>t</mi></msub></math></td>
+                <td class="num">全身动力学状态 ; <math><msub><mi>a</mi><mi>t</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup></math></td>
+                <td>世界模型想象状态 <math><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub></math>、窗口第 <math><mi>j</mi></math> 步仿真真值状态 <math><msub><mi>s</mi><mi>j</mi></msub></math>（以 <math><msub><mover><mi>s</mi><mo>^</mo></mover><mn>0</mn></msub><mo>=</mo><msub><mi>s</mi><mn>0</mn></msub></math> 播种）及策略生成动作 <math><msub><mi>a</mi><mi>t</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>f</mi><mi>ψ</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>ψ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>ℒ</mi><mtext>WM</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>k</mi></math></td>
+                <td class="num">MLP / JAX 模型 ; <math><mi>k</mi><mo>≈</mo><mn>8</mn></math></td>
+                <td>确定性可微动力学网络 <math><msub><mi>f</mi><mi>ψ</mi></msub></math>（参数 <math><mi>ψ</mi></math>）、多步自回归状态拟合损失 <math><msub><mi>ℒ</mi><mtext>WM</mtext></msub></math> 与拟合展开窗口步长 <math><mi>k</mi></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>J</mi><mtext>BPTT</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>H</mi><mo>,</mo><mspace width="0.2em"/><mi>γ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>c</mi><mi>t</mi></msub></math></td>
+                <td class="num"><math><mi>H</mi><mo>≤</mo><mn>32</mn></math> ; <math><mi>γ</mi><mo>=</mo><mn>0.99</mn></math> ; <math><msub><mi>c</mi><mi>t</mi></msub><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math></td>
+                <td>短视界想象解析优化目标 <math><msub><mi>J</mi><mtext>BPTT</mtext></msub></math>、展开步长 <math><mi>H</mi></math>、折扣因子 <math><mi>γ</mi></math> 及累积软存活权重 <math><msub><mi>c</mi><mi>t</mi></msub></math>（在可微终止头下平滑衰减摔倒后回报）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>r</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>V</mi><mi>φ</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>φ</mi><mo>,</mo><mspace width="0.2em"/><mi>d</mi></math></td>
+                <td class="num">标量奖励 / 价值 ; 全微分 <math><mi>d</mi></math></td>
+                <td>可微单步奖励函数 <math><mi>r</mi><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo></math>、Critic 终端价值引导网络 <math><msub><mi>V</mi><mi>φ</mi></msub></math>（参数 <math><mi>φ</mi></math>；XSoma 可省略）及包含状态雅可比传递的全微分算子 <math><mi>d</mi></math>。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
         <h3>4.3 第二代演进（DynaMimic）：物理先验拉格朗日正动力学世界模型</h3>
+        <p class="eq-bridge">为根除纯黑盒世界模型在剧烈碰撞或分布外姿态下的质量/惯性违背，DynaMimic 仅让神经网络预测非光滑接触力旋量与残余力，刚体加速度严格经由闭式拉格朗日动力学方程解析求解：</p>
         <div class="math-box">
-          <div class="eq-label"><span>Physics-Informed World Model（只让网络预测接触与残余力，动力学走解析方程）</span><span>Gen 2B</span></div>
+          <div class="eq-label"><span>Physics-Informed World Model（接触与残余力由网络学习，刚体运动走解析拉格朗日方程）</span><span>Gen 2B</span></div>
           <math display="block">
             <mrow><mo>(</mo><msub><mover><mi mathvariant="bold">F</mi><mo>^</mo></mover><mi>c</mi></msub><mo>,</mo><msub><mover><mi mathvariant="bold">τ</mi><mo>^</mo></mover><mtext>res</mtext></msub><mo>)</mo></mrow>
             <mo>=</mo>
@@ -371,43 +468,77 @@
               <mo>+</mo>
               <msub><mover><mi mathvariant="bold">τ</mi><mo>^</mo></mover><mtext>res</mtext></msub>
               <mo>−</mo>
-              <mi mathvariant="bold">h</mi><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>t</mi></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>t</mi></msub><mo>)</mo>
+              <msub><mi mathvariant="bold">h</mi><mtext>bias</mtext></msub><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>t</mi></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>t</mi></msub><mo>)</mo>
             <mo>)</mo></mrow>
           </math>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>范式</th><th>梯度性质</th><th>主要优势</th><th>核心脆弱点</th></tr></thead>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>物理含义与范式要点</th></tr>
+            </thead>
             <tbody>
-              <tr><td><strong>Gen 1 (PPO)</strong></td><td>零阶似然比梯度</td><td>对不连续接触天然鲁棒，开源生态最成熟</td><td>方差极大，需要数亿步采样与繁琐奖励调参</td></tr>
-              <tr><td><strong>Gen 2A (黑盒 WM)</strong></td><td>一阶 BPTT 解析梯度</td><td>算力降 1000×，单卡分钟级收敛，可去 Critic</td><td>剧烈碰撞/OOD 姿态下神经网络易预测物理失真</td></tr>
-              <tr><td><strong>Gen 2B (物理先验 WM)</strong></td><td>一阶解析梯度 + 刚体动力学</td><td>保留质量惯性约束，高难动作 MPJPE 再降 18.6%</td><td>需准确 URDF/惯性参数与候选接触连杆建模</td></tr>
+              <tr>
+                <td><math><msub><mover><mi mathvariant="bold">F</mi><mo>^</mo></mover><mi>c</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi mathvariant="bold">τ</mi><mo>^</mo></mover><mtext>res</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>g</mi><mi>ψ</mi></msub></math></td>
+                <td class="num">接触力旋量 + 残余广义力</td>
+                <td>世界模型物理残差预测网络 <math><msub><mi>g</mi><mi>ψ</mi></msub></math> 输出的候选支撑连杆接触力旋量 <math><msub><mover><mi mathvariant="bold">F</mi><mo>^</mo></mover><mi>c</mi></msub></math> 与未建模摩擦/执行器残余力矩 <math><msub><mover><mi mathvariant="bold">τ</mi><mo>^</mo></mover><mtext>res</mtext></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi mathvariant="bold">q</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">a</mi><mi>t</mi></msub></math></td>
+                <td class="num">广义坐标 / 速度 / 加速度 / 动作</td>
+                <td>包含浮动基座 6-DoF 与全身关节的广义位姿 <math><msub><mi mathvariant="bold">q</mi><mi>t</mi></msub></math>、广义速度 <math><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>t</mi></msub></math>、解析加速度 <math><msub><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover><mi>t</mi></msub></math> 及策略动作 <math><msub><mi mathvariant="bold">a</mi><mi>t</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mi mathvariant="bold">M</mi><mo>,</mo><mspace width="0.2em"/><mi mathvariant="bold">S</mi><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">τ</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">J</mi><mi>c</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">h</mi><mtext>bias</mtext></msub></math></td>
+                <td class="num">对称正定惯量阵与雅可比矩阵</td>
+                <td>系统广义质量惯量矩阵 <math><mi mathvariant="bold">M</mi><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>t</mi></msub><mo>)</mo></math>、驱动选择矩阵 <math><mi mathvariant="bold">S</mi></math>、关节驱动力矩 <math><msub><mi mathvariant="bold">τ</mi><mi>t</mi></msub></math>、接触雅可比 <math><msub><mi mathvariant="bold">J</mi><mi>c</mi></msub></math> 与科氏/离心/重力偏置项 <math><msub><mi mathvariant="bold">h</mi><mtext>bias</mtext></msub></math>。</td>
+              </tr>
             </tbody>
           </table>
         </div>
       </section>
 
       <section class="card" id="sec-speed">
-        <h2>5. 40 段 LAFAN1 训练耗时对比与工程选型指南</h2>
-        <p>以 Unitree G1 跟踪全部 40 段 LAFAN1 动捕片段为共同标尺，第二代可微世界模型把迭代周期从“睡一觉”压进了“泡杯咖啡”：</p>
-        <div class="bar-row">
-          <div class="bar-head"><span>XMimic（4×H100 · JAX + MuJoCo Warp）</span><strong>0.86 分钟</strong></div>
-          <div class="bar-track"><div class="bar-fill" style="width:4%;background:var(--green);"></div></div>
-        </div>
-        <div class="bar-row">
-          <div class="bar-head"><span>BlinkMimic（单卡 RTX 4090 · GPU 图捕获 + BPTT）</span><strong>3.4 分钟</strong></div>
-          <div class="bar-track"><div class="bar-fill" style="width:16%;background:var(--accent);"></div></div>
-        </div>
-        <div class="bar-row">
-          <div class="bar-head"><span>传统无模型 PPO / FastSAC 基线（同量级任务典型开销）</span><strong>数十分钟 ～ 数小时</strong></div>
-          <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--amber);"></div></div>
+        <h2>5. 40 段 LAFAN1 训练效率对比与工程选型指南</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>范式</th><th>梯度性质</th><th>主要优势</th><th>核心脆弱点</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Gen 1 (PPO)</strong></td><td>零阶似然比梯度</td><td>对不连续接触天然鲁棒，开源生态最成熟</td><td>方差极大，需要数亿步采样与繁琐奖励调参</td></tr>
+              <tr><td><strong>Gen 2A (黑盒 WM)</strong></td><td>一阶 BPTT 解析梯度</td><td>算力降 1000×，单卡分钟级收敛（SuperMimic 用软存活 Critic，XSoma 可去 Critic）</td><td>剧烈碰撞/OOD 姿态下神经网络易预测物理失真</td></tr>
+              <tr><td><strong>Gen 2B (物理先验 WM)</strong></td><td>一阶解析梯度 + 刚体动力学</td><td>保留质量惯性约束，高难动作 MPJPE 再降 18.6%</td><td>需准确 URDF/惯性参数与候选接触连杆建模</td></tr>
+            </tbody>
+          </table>
         </div>
 
-        <details class="fold" open>
+        <p>以 Unitree G1 跟踪全部 40 段 LAFAN1 动捕片段为共同标尺（横轴统一按分钟级线性标度绘制），第二代可微世界模型把迭代周期从传统无模型 RL 的数小时级压进了分钟级：</p>
+        <div class="metric-bar-row">
+          <span>XSoma 4×H100 (无 Critic)</span>
+          <div class="bar-track"><div class="bar-fill" style="width:7.3%;background:var(--green);"></div></div>
+          <span class="num best">0.77 min</span>
+        </div>
+        <div class="metric-bar-row">
+          <span>XMimic 4×H100 (JAX+Warp)</span>
+          <div class="bar-track"><div class="bar-fill" style="width:8.2%;background:var(--green);"></div></div>
+          <span class="num best">0.86 min</span>
+        </div>
+        <div class="metric-bar-row">
+          <span>BlinkMimic 1×RTX 4090</span>
+          <div class="bar-track"><div class="bar-fill" style="width:32.4%;background:var(--accent);"></div></div>
+          <span class="num best">3.40 min</span>
+        </div>
+        <div class="metric-bar-row">
+          <span>FastSAC 对照 (12.3× 基准)</span>
+          <div class="bar-track"><div class="bar-fill" style="width:90.5%;background:var(--amber);"></div></div>
+          <span class="num">~9.5 min</span>
+        </div>
+        <p class="eq-note">注：传统多卡无模型 PPO（如早期 IsaacLab/Gym 全库跟踪基线）在同量级动捕库上通常需要数小时级墙钟时间（远超本图 10.5 min 线性坐标上限，故未混入同一比例条）。</p>
+
+        <details class="fold">
           <summary>工程落地选型建议（如果你今天要给 G1 搭动作跟踪栈）</summary>
           <ul>
             <li><strong>要最稳、立即可真机部署的开源基线</strong>：优先拉 <code>amazon-far/holosoma</code>（Holosoma-Tracker）或 <code>HybridRobotics/whole_body_tracking</code>（BeyondMimic），若真机爆发动作有物理失配再叠 <code>LeCAR-Lab/ASAP</code> 的 Delta Action Model。</li>
-            <li><strong>要极速实验迭代（单卡几分钟跑完消融）</strong>：直接看 <code>fuyichen0725/blinkmimic</code>（单卡 4090 友好）或 <code>nico-bohlinger/xmimic</code>（JAX + MuJoCo Warp 多卡），以及社区复现 <code>CuboiLeo/SuperMimic-Reproduced</code>。</li>
+            <li><strong>要极速实验迭代（单卡几分钟跑完消融）</strong>：直接看 <code>fuyichen0725/blinkmimic</code>（单卡 4090 友好）或 <code>nico-bohlinger/xmimic</code>（JAX + MuJoCo Warp 多卡），以及官方 <code>HybridRobotics/supermimic</code> 与社区复现 <code>CuboiLeo/SuperMimic-Reproduced</code>。</li>
             <li><strong>要做极限高难动作（侧手翻/跳箱/Parkour）或复杂地形</strong>：重点精读 <code>DynaMimic</code>（把拉格朗日动力学嵌进世界模型）与 <code>GigaBrain-WBC-0.5</code> / <code>Terrain-as-Mimic</code>。</li>
           </ul>
         </details>
@@ -434,7 +565,7 @@
           <summary>证据溯源与核验边界</summary>
           <ul>
             <li><strong>本地 RoboLibrary 来源（10 篇）</strong>：<code>2610.28480</code>、<code>2611.32944</code>、<code>2611.20452</code>、<code>2611.16422</code>、<code>2611.40248</code>、<code>2508.08241</code>、<code>2608.18234</code>、<code>2611.41517</code>、<code>2603.12686</code>、<code>2609.29850</code>（均经本地库聚合摘要与 <code>deepseek-1017</code> 核对）。</li>
-            <li><strong>外部联网补充（1 篇 + 开源仓库核验）</strong>：<code>ASAP (arXiv:2502.01143, LeCAR-Lab/ASAP)</code> 及 <code>BeyondMimic (HybridRobotics/whole_body_tracking)</code> 联网核实。</li>
+            <li><strong>外部联网补充（1 篇 + 开源仓库核验）</strong>：<code>ASAP (arXiv:2502.01143, LeCAR-Lab/ASAP)</code>、<code>SuperMimic (HybridRobotics/supermimic)</code> 及 <code>BeyondMimic (HybridRobotics/whole_body_tracking)</code> 联网核实。</li>
             <li><strong>未披露项边界</strong>：第 4 节数学公式为三代范式的统一抽象表达（非单一论文式号逐字抄录）；具体某篇论文的超参、奖励权重与硬件标定细节请待对应单篇 S 级精读页核验补齐。</li>
           </ul>
         </details>
