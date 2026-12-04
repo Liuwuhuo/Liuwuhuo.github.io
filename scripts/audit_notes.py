@@ -44,6 +44,26 @@ def audit_file(path: Path) -> list[str]:
     if "../../assets/note.css" not in txt or "../../assets/note.js" not in txt:
         errors.append(f"{rel}: missing shared ../../assets/note.css or ../../assets/note.js")
 
+    ext_cdns = re.findall(r'<(?:script|link)\b[^>]+(?:src|href)="(https?://[^"]+)"', txt, re.I)
+    if ext_cdns:
+        errors.append(f"{rel}: external CDN dependency forbidden: {ext_cdns[:3]}")
+
+    for img_m in re.finditer(r"<img\b([^>]*)>", txt, re.I):
+        attrs = img_m.group(1)
+        src_m = re.search(r'src="([^"]+)"', attrs)
+        if not src_m:
+            errors.append(f"{rel}: <img> missing src attribute")
+            continue
+        src = src_m.group(1)
+        if src.startswith(("/tmp/", "http://", "https://", "file://")):
+            errors.append(f"{rel}: <img> must use relative site asset path, got {src}")
+        elif not src.startswith("data:"):
+            img_path = (path.parent / src).resolve()
+            if not img_path.exists():
+                errors.append(f"{rel}: missing local image asset {src}")
+        if 'alt="' not in attrs:
+            errors.append(f"{rel}: <img> missing alt attribute ({src})")
+
     open_folds = re.findall(r"<details[^>]*\bopen\b[^>]*>", txt)
     if open_folds:
         errors.append(f"{rel}: found default-open <details> ({len(open_folds)}); keep closed for clean UI")

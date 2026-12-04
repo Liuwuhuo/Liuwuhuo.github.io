@@ -1,97 +1,104 @@
 ---
 name: paper-deep-dive
-description: 深度解析机器人/强化学习/具身智能/控制论文或开源项目：先查原始论文/源码核实公式与数据，再用浏览器原生 MathML 公式 + 内联 SVG 完整方案流程图 + 逐变量维度表 + 关键算力/实验对比，支持双模式输出——对话内 html_preview/html_render 紧凑卡片，以及独立自包含 github.io 精读 HTML 归档页（带 meta 标签、TOC 与按需展开细节），并附带红队边界点评。
+description: 深度解析机器人/强化学习/具身智能/控制/VLA/世界模型论文与开源项目：通过 fetch_paper.py 自动拉取 arXiv TeX 源码 + PDF + 开源仓库并裁剪高清原图（轻量 WebP），结合三遍精读法、前置坐标系契约、原生 MathML 公式 + 1:1 零悬空变量表、工程闭环 SVG、Paper-vs-Code 交叉审计与红队量化点评，支持对话内紧凑卡片（模式 A）及 Liuwuhuo.github.io「专家速查版 ↔ 零基础全栈精讲版」双版本归档（模式 B，可一键打包离线单文件）。
 ---
 
-# Paper Deep Dive（论文与方案可视化深度解析）
+# Paper Deep Dive（一手源 · 源码对账 · 可视化论文深度解析）
 
-当用户要求「解析 / 详细阐述 / 拆解 / 总结 / 精读某篇论文或算法方案」时，按本流程执行，确保内容有原文依据、逻辑链路直观、公式原生可读、变量无悬空，并支持一键沉淀到个人展示站（`Liuwuhuo.github.io`）与 `RoboLibrary`。
+当用户要求「解析 / 详细阐述 / 拆解 / 精读某篇论文或算法方案」时，严格按本五步流程执行，确保**一手 TeX/PDF/源码有据可查、逻辑链路闭环、公式符号 100% 零悬空、界面极简整洁**，并无缝沉淀至个人精读站（`Liuwuhuo.github.io`）与本地知识库（`RoboLibrary`）。
 
-## 1. 信息核实与硬核深度铁律（严禁二手短摘要凑数）
+按需查阅同目录配套领域透镜：
+- **[references/robotics-rl-lens.md](./references/robotics-rl-lens.md)**：五大具身子方向（Humanoid WBC / RL & Flow / MPC & QP / World Models / VLA）必查参数清单、**Paper-vs-Code 交叉审计表**与**四层证据边界规范**。
 
-1. **必须直读一手原文全文，严禁靠短摘要写综述**：
-   - 先检索本地 `RoboLibrary`（PDF/译稿）与 arXiv HTML（`https://arxiv.org/html/<id>`）/ PDF / 官方 GitHub 仓库；**禁止仅凭 2–3 句二手摘要拼凑单篇精读或横评**。
-   - **聚焦单篇，不强拉外部论文凑横评**：默认单篇精读只深挖该论文自身，**性能与消融对比直接提炼原论文实验表（Main Table + 核心 Ablation）中的同基准基线数据**，确保 Apple-to-Apple 公平可比；仅当用户显式点名对比 2–3 篇紧密关联工作（如前后代版本、同问题两条路线）时才制作双篇对决页，严禁 10+ 篇浅层点名式流水账。
-2. **五大硬核颗粒度指标（对标 SuperMimic / HoloMotion 标杆深度）**：
-   - **架构精确到张量与算子**：必须给清层数、总参数/激活参数、关键输入输出张量维度及**拼接算式拆解**（如 `93 = 29+29+3+3+29`，禁止抛无来由的魔术维度数字）、积分/求解步数；
-   - **公式必须为原文真实编号方程 + 前置坐标系契约 + 式间因果桥**：拒绝手编抽象示意公式；进公式前先给清系统自由度、控制频率层级与坐标系约定（世界系/航向系/骨盆局部系），逐式标注原文式号并用一句话串起式间数据/梯度流，消除同名异义/同义异名冲突；
-   - **原文同基准 SOTA 定量硬刚表**：用 `.two-col` 并排表给出**原论文自身实验设定下**同数据集、同指标方向（↑/↓）的真实数值对比（带 `.num` 等宽对齐与 `.best` 高亮）；条形图同一面板必须同量纲、真实比例，严禁不同量纲混排或手拍失真百分比宽度；
-   - **算力与端侧延迟量化**：精确到 `GPU-h`、单步毫秒、硬件平台（如 `Orin NX 6.4 ms`、`CPU 200–300 Hz`、`RTX 4090 3.4 min`）；
-   - **红方反证点评必须带数字与实证（联动 `PROMPT.md` 红方反证法则）**：不允许空泛写“仍有提升空间”，必须直接指出原文中逊于基线的真实指标、未开源代码缺口、物理饱和极限或失效场景。
-   - **未在原文公开的超参或指标一律显式标注“原文未披露”，严禁臆造**。
-3. **落盘前强制双核验门禁（Mandatory Audit Gate）**：
-   - **原文对照自查**：落盘后逐节回查原文 PDF/arXiv 全文，确认无遗漏的核心方程、无遗漏的关键实验/消融表、无用抽象概括替代真实数字；
-   - **红方反证自查**：站在审稿人/红方工程落地视角，至少找出 3 条带定量数据或明确边界条件的硬伤与适用前提。
+---
 
-## 2. 双模式输出规范
+## Step 1 · 自动获取全部一手源（`fetch_paper.py`）
 
-在 T3 Code 对话中**禁止直接输出原始 `$...$` / `$$...$$` LaTeX 源码**。根据用户诉求选择对应模式（默认模式 A；当用户要求“保存/归档/生成完整精读页/发到主页”时执行模式 B，并可同时在对话中用模式 A 预览核心内容）：
+严禁仅凭二手短摘要写作。先检索本地 `RoboLibrary` 缓存，并用内置工具一键拉取 **arXiv TeX 源码包（优先读 `merged_source.tex`，公式与附录表格 100% 零乱码）+ PDF + 项目主页 + 浅克隆官方 GitHub 仓库**：
+
+```bash
+python3 /home/liuhongji/workspace/RoboLibrary/.agents/skills/paper-deep-dive/scripts/fetch_paper.py fetch \
+  --input "<arxiv_id_or_url_or_homepage_or_local_pdf>" \
+  --out "/tmp/paper-read/<slug>" \
+  --clone-repo
+```
+
+- **阅读优先级**：① `merged_source.tex`（精确公式、符号、附录超参表） → ② `paper.pdf`（配合 `render-pages` + `read_file` 肉眼看原图坐标轴/图例） → ③ `<out>/repo`（核实真实张量维数与未写入论文的工程 Trick） → ④ 项目主页（真机演示任务与附加说明）。
+- **聚焦单篇，不强拉外部论文凑横评**：默认单篇精读只深挖本文，**性能与消融对比直接提炼原论文自身 Main + Ablation 表的同基准数据（Apple-to-Apple）**；仅当用户显式点名对比 2–3 篇紧密关联工作时才做双篇对决，严禁 10+ 篇浅层点名综述。
+
+---
+
+## Step 2 · 三遍精读与源码对账（Three-Pass Reading）
+
+结合 [references/robotics-rl-lens.md](./references/robotics-rl-lens.md) 对应子透镜完成三遍核查：
+1. **第一遍（核心矛盾与最小增量）**：抓准前人方法失效的具体物理/数学瓶颈与本文的最小核心破局设计；如需交代前作脉络，仅提炼 4–6 行前作机制定位小表放入闭合折叠块，禁止写文献综述流水账。
+2. **第二遍（方法、完整方程与张量拆解）**：通读正文与全部附录，提取所有真实编号方程；**所有组合张量必须写出精确加法算式**（如 `93 = 29 + 29 + 3 + 3 + 29`、`2,135 = 930 + 64 + 1,140 + 1`，严禁抛魔术数字）；量化训练算力（`GPU-h`）与端侧单步延迟（`ms` + 硬件型号）。
+3. **第三遍（实验拐点、红方反证与 Paper-vs-Code 审计）**：
+   - 提取同基准对比表（标明 `↑`/`↓`、`.num` 等宽对齐、`.best` 高亮）；
+   - 若 `<out>/repo` 存在，核查入口配置、环境观测/奖励与训练器，整理 **「源码走读地图」** 与 **「Paper vs. Code Diff & 隐藏工程 Trick 表」**（注明仓库 `@commit`）；未公开的超参或代码缺口一律显式标注“原文未披露 / 未开源”，严禁臆造。
+
+---
+
+## Step 3 · 精选并裁剪关键原论文真图（轻量 `.webp`）
+
+针对手绘 SVG 无法替代的原论文视觉证据（如连续训练收敛曲线、多维误差分布图、真机高动态动作连拍帧），按需精选 **2–4 张高信息量原图** 裁出并压缩为轻量 `.webp`（单张通常 `30–70 KB`，避免 Base64 撑爆 Git 仓库）：
+
+```bash
+# 1) 渲染候选 PDF 页为 PNG，用 read_file 肉眼确认原图精确位置
+python3 /home/liuhongji/workspace/RoboLibrary/.agents/skills/paper-deep-dive/scripts/fetch_paper.py render-pages \
+  --pdf "/tmp/paper-read/<slug>/paper.pdf" --pages "2,6,8" --dpi 150 --out "/tmp/paper-read/<slug>/pages"
+
+# 2) 按归一化坐标 x0,y0,x1,y1 裁剪并压成轻量 .webp 落盘至 github.io 静态资源目录
+python3 /home/liuhongji/workspace/RoboLibrary/.agents/skills/paper-deep-dive/scripts/fetch_paper.py crop-pdf \
+  --pdf "/tmp/paper-read/<slug>/paper.pdf" --page 6 --bbox "0.05,0.06,0.95,0.38" \
+  --dpi 240 --out "/home/liuhongji/workspace/Liuwuhuo.github.io/assets/figs/<slug>/fig3_scaling.webp"
+```
+
+- 裁剪后**必须用 `read_file` 打开 `.webp` 核查**：确认标题、坐标轴、图例完整无截断。
+- 在笔记中使用 `<figure class="paper-fig"><img src="../../assets/figs/<slug>/xxx.webp" alt="..." loading="lazy" /><figcaption>...</figcaption></figure>` 紧贴对应分析段落（速查版若为保持首屏极简，可将原图组收纳进默认闭合的 `<details class="fold">`，零基础全栈精讲版直接图文并茂展示）。
+
+---
+
+## Step 4 · 双模式与双版本输出规范
+
+对话文本中**严禁直接输出原始 `$...$` / `$$...$$` LaTeX 源码**；行内简单符号使用规范 Unicode（`τ`、`q̇`、`q̈`、`J_b(q)ᵀ F`、`≤`、`ℝ¹⁰`）。
 
 ### 模式 A · 对话内联紧凑卡片（`html_preview` → `html_render`）
-- 遵循 T3 Code `html_render` 约束：使用 `:root` 主题 CSS 变量（`--card`、`--foreground`、`--muted-foreground`、`--border`、`--primary`、`--accent`、`--chart-1..6`），**不设 `html`/`body` 背景色、外层边框、大横幅或 `vh`/`height:100%`**。
-- 结构紧凑、信息高密度，包含下述 4 个核心模块。
+默认用于对话快速答复：遵循 T3 Code `html_render` 约束（使用 `:root` 主题变量 `--card`、`--foreground`、`--muted-foreground`、`--border`、`--primary`、`--chart-1..6`，不设 `html`/`body` 背景色、外边框、横幅或 `vh`/`height:100%`），包含下述五大核心模块。
 
-### 模式 B · 独立 `github.io` 精读归档页（自包含 `.html`）
-- 独立页分「双版本配对体系」（保持默认界面极简整洁）：
-  - **专家速查版（`notes/<category>/<slug>.html`）**：面向快速查阅，主线紧凑高密度，延伸细节全部收入默认闭合的 `<details class="fold">`。
-  - **零基础全栈精讲版（`notes/<category>/<slug>-deep.html`，当用户要求超详细/小白可读/完整工程拆解时生成）**：在 `<head>` 增加 `<meta name="edition" content="deep" />` 与 `<meta name="parent-note" content="notes/<category>/<slug>.html" />`（`build_index.py` 自动挂载到主页同一张卡片而不重复建卡，并在两页顶栏提供一键互跳按钮）；包含第 0 章零基础前置概念与坐标系图解、具象物理类比（`.intuition-box`）、带真实数字的逐步手算算例（`.worked-box`）、张量内存布局条（`.mem-strip`）及源码逐文件走读地图。
-- 落盘路径：`/home/liuhongji/workspace/Liuwuhuo.github.io/notes/<category>/<slug>.html`
-  - 常用 `<category>`：`locomotion`、`control`、`rl`、`manipulation`、`motion`、`vla`、`world-model`、`notes`（见 `categories.json`）。
-- 必须在 `<head>` 中提供标准元数据标签（供 `build_index.py` 与 `RoboLibrary` 自动索引）：
-  ```html
-  <meta name="note-title" content="论文简称：一句话核心中文标题">
-  <meta name="description" content="100-150字高密度摘要，说明解决的矛盾、核心方法与关键实测结论">
-  <meta name="category" content="中文分类名（可选，留空按目录自动映射）">
-  <meta name="tags" content="Humanoid, MPC, RL, ...">
-  <meta name="date" content="YYYY-MM-DD">
-  <meta name="arxiv" content="XXXX.XXXXX">
-  <meta name="venue" content="ICRA 2026 / arXiv 2025 等（可选）">
-  ```
-- 独立页结构要求：
-  - 零外部 CDN 依赖，**统一复用站内共享样式与脚本**：`<link rel="stylesheet" href="../../assets/note.css" />` 与 `<script src="../../assets/note.js" defer></script>`（禁止每篇重复内联 300 行公共 CSS/JS，避免后期维护地狱与样式漂移）；
-  - 顶部返回主页链接（`../../index.html`）+ 论文信息条（arXiv 链接、分类、标签、深浅主题切换）；
-  - 桌面端左侧目录导航（TOC，移动端自动折叠至顶部）；
-  - **按需展开以保持主界面极简清爽（默认闭合 `<details class="fold">`）**：主线视口只保留核心矛盾、闭环架构图、1:1 公式/变量表、核心定量对比与红队点评；以下延伸细节一律收进默认闭合的 `<details class="fold">`，不挤占默认首屏与阅读流：
-    1. 第 1 节折叠块：**前作谱系与阶段策略定位小表**（4–6 行矩阵看清相对直接前身的改动，严禁写长篇文献综述流水账）；
-    2. 第 5 节折叠块：完整奖励函数表、网络与优化超参表，以及**开源源码黑盒核验补遗**（仅当官方/高保真复现已开源时，核实论文省略的状态拼接维数、坐标变换、软终止/归一化细节与逐关节 `K_p / K_d / α`，注明仓库 commit 与源码路径；未开源绝不臆测）；
-    3. 原文连续曲线与复杂分布图：严禁手绘失真示意曲线，仅在第 4 节面板底部用 1–2 句话浓缩**曲线拐点/稳定性与失效死角分布**，真机姿态引导读者点击顶部 `Project Page` 看原视频；
-  - **证据溯源与核验边界**：页尾必须附带 `<details class="fold"><summary>证据溯源与核验边界</summary>...</details>`，分清“论文原文结论”与“源码核验补遗”的边界；
-  - 写完文件后，必须依次运行 `python3 /home/liuhongji/workspace/Liuwuhuo.github.io/scripts/audit_notes.py`（零悬空符号与格式门禁）与 `python3 /home/liuhongji/workspace/Liuwuhuo.github.io/scripts/build_index.py` 更新 `manifest.json` 与 `manifest.js`。
+### 模式 B · `Liuwuhuo.github.io` 精读归档页（支持双版本配对 + 一键离线打包）
+统一复用 `../../assets/note.css` 与 `../../assets/note.js`（**禁止页内重复内联 `<style>`**），`<head>` 含防闪屏（anti-FOUC）主题初始化脚本与标准 `<meta>` 标签（`note-title`、`description`、`category`、`tags`、`date`、`arxiv`、`venue`）：
 
-## 3. 核心内容模块（模式 A 与模式 B 共用）
+1. **专家速查版（`notes/<category>/<slug>.html`）**：保持主界面极简清爽——主线仅放核心矛盾、工程闭环 SVG、前置契约 + 1:1 公式/变量表、同基准定量图表与红队点评；前作谱系表（`Table 1` 级 4–6 行）、完整奖励/超参表、Paper-vs-Code 补遗及附加原图一律收进**默认闭合**的 `<details class="fold">`。
+2. **零基础全栈精讲版（`notes/<category>/<slug>-deep.html`，当用户要求超详细/小白可读/完整工程拆解时配对生成）**：
+   - `<head>` 额外添加 `<meta name="edition" content="deep" />` 与 `<meta name="parent-note" content="notes/<category>/<slug>.html" />`（`build_index.py` 自动挂载至主页同一张卡片底部 `零基础精讲 →` 按钮，两页顶栏一键互跳，不污染主页卡片数）；
+   - 包含第 0 章零基础前置背景地图（欠驱动物理、PD 控制直觉、参考系 SVG 图解）、具象类比框（`.intuition-box`）、带真实数字的手算玩具算例（`.worked-box`）、张量内存布局条（`.mem-strip`）、嵌入裁剪原图（`.paper-fig`）与源码逐文件走读表。
+3. **一键打包单文件离线报告（按需导出）**：若用户需要单独发给他人一个 100% 自包含的单文件 `.html`（内联 CSS/JS 与全部图片 Base64），运行：
+   ```bash
+   python3 /home/liuhongji/workspace/RoboLibrary/.agents/skills/paper-deep-dive/scripts/fetch_paper.py pack-standalone \
+     --html "/home/liuhongji/workspace/Liuwuhuo.github.io/notes/<category>/<slug>.html" \
+     --out "/tmp/<slug>_standalone.html"
+   ```
 
-### 模块 A · 完整思路与方案流程图（内联 SVG）
-- 用清晰的工程级 SVG 框图画出端到端数据流与完整闭环回路（含下一帧状态反馈与仅训练期虚线梯度更新回路），区分不同功能支路（如物理先验/MPC 支路、学习策略支路、融合层、环境与训练更新）。
-- **视觉规范（模式 A 与模式 B 保持同等高水准，禁止在模式 B 中偷工减料为粗颗粒大框）**：
-  - 顶部配 3–4 色圆点图例（Legend），子系统流水线用虚线分组框（Dashed Zone）拆出真实计算阶段；
-  - 节点内采用**左对齐排版 + 顶部等宽大写 Eyebrow 标签**（如 `INPUT · 100 Hz`、`RESIDUAL POLICY`、`TRAINING ONLY`），填充用柔和 `color-mix(in srgb, <accent> 12%, var(--surface-2))` 配合清晰描边；
-  - 在连线和节点上标明**控制频率、关键张量维度、单步耗时与核心算子/工具**，让人一眼看懂整篇论文的技术路线。
+### 五大核心内容模块要求（模式 A 与模式 B 共用）
+- **模块 1 · 工程级闭环架构图（内联 SVG）**：顶部配 3–4 色 `.diag-legend` 图例，虚线框划分子阶段，节点采用左对齐 + 大写等宽 Eyebrow 标签（`.t-k` / `.t-h` / `.t-s`），标明控制频率、张量维数、单步耗时，并画出完整状态反馈/训练梯度闭环（箭头严禁穿框穿字）。
+- **模块 2 · 前置坐标系与状态契约（`.contract-box`）**：在 `#sec-math` 首个公式前标明自由度、控制频率层级、参考坐标系（世界系 / 航向系 / 骨盆局部系）、组合张量加法拆解及参数符号分工。
+- **模块 3 · 原文真实编号 MathML 公式 + 1:1 紧邻三列变量表（零悬空铁律）**：`#sec-math` 内每个 `.math-box` 前配一句话式间因果衔接（`.eq-bridge`），下方**必须立即紧跟**一张 `.table-wrap` 三列变量表（`变量 MathML | 维度 / 取值 | 物理含义与设计要点`），100% 覆盖该块全部符号，递归式写明初值/终端边界；正文、SVG 与表格严禁残留 `$...$`、`_{...}`、`^{...}`。
+- **模块 4 · 原文同基准定量表与同量纲真实比例条形图**：同一面板条形图必须同单位、真实线性比例，严禁混排不同量纲或手绘假曲线。
+- **模块 5 · 红队量化反证与四层证据边界（联动 `PROMPT.md` P6）**：至少 3 条带真实数字或明确失效边界的硬伤，并在页尾闭合折叠块按「论文实证 / 作者宣称 / 源码实证 / 审稿推论」交代核验边界。
 
-### 模块 B · 核心数学公式（浏览器原生 MathML `<math>`）
-- 使用标准 MathML（`<math display="block">` / `<math>`），零外部 CDN 依赖、离线即可清晰渲染。
-- **完整核心覆盖（严禁在模式 B 中偷减核心方程）**：必须完整呈现论文的全部关键数学支柱（如动力学方程 + 优化目标/约束 + 求解器线性系统/迭代 + 策略观测/融合/损失函数），逐一标注原论文式号；表格与公式块分别用 `.table-wrap` 与 `.math-box` 包裹确保移动端横向可滚。
+---
 
-### 模块 C · 前置状态契约 + 1:1 逐变量定义表（紧跟每个公式块）
-- **前置坐标系与状态契约**：在第 3 节首个公式前，先用紧凑说明框标明机器人平台自由度、控制频率/子步周期、各物理量所在参考系（世界系 / 航向系 / 局部系）、高维张量的逐分量加法构成，以及全局参数符号分工（如固定区分动力学参数、策略参数、Critic 参数与环境随机化上下文）。
-- **1:1 紧邻配对，绝不让任何符号悬空**：**每一个 `.math-box` 下方必须立即紧跟一张 `.table-wrap` 三列变量表**（严禁把 3–4 个公式块连排后只在末尾塞一张 4 行缩水摘要表）。三列固定为：`变量（MathML）` | `维度 / 取值` | `物理含义与设计要点`，覆盖该公式块内出现的全部符号、函数头、分布与超参；若存在递归公式，必须写明初值/终端边界条件。
-- 正文、SVG 与表格中**严禁残留原始 LaTeX 下标/上标语法**（如 `a_{t-1}`、`ŝ_{t+1}`），统一使用原生 `<math>`、HTML `<sub>`/`<sup>` 或规范 Unicode。
+## Step 5 · 强制静态门禁与双视口视觉核验（Mandatory QA Gate）
 
-### 模块 D · 关键性能、算力瓶颈或消融可视化
-- 用横向进度条（耗时占比）或对比表格/柱状条呈现论文最核心的定量结果（如单步耗时拆解、不同融合策略/消融对比、关键机理指标）。
+每次新增或修改页面后，必须依次通过以下全部门禁方可交付或推送：
 
-### 模块 E · 红队边界点评（参考 `PROMPT.md` P6）
-- 显式指出真实短板：真机验证范围、Sim2Real 差距、显存/编译/推理开销、未公开代码或协议限制、适用边界与失效场景。
-
-## 4. 文字回复规范（补充卡片之外的洞察）
-
-- 遵循 `html_render` 规则：**不要在文字里重复复述卡片已展示的内容**。
-- 文字部分保持简明高密度，重点给出：文件路径链接、核心工程启发与关键风险点。
-- 正文行内如涉及简单符号，一律用 Unicode/纯文本（如 `τ`、`q̇`、`q̈`、`J_b(q)ᵀ F`、`≤`、`ℝ¹⁰`）。
-
-## 5. 视觉与排版自检清单
-
-在调用 `html_render` 或完成独立精读页落盘后，必须先用 `html_preview` 生成截图并用 `read_file` 肉眼核查：
-- [ ] SVG 节点内文字无越界、无重叠，箭头清晰不穿字；
-- [ ] MathML 矩阵、分式、上下标显示完整，无原始 Markdown 反引号或 LaTeX 源码残留；
-- [ ] 对话内联模式 `height` 严格使用 `html_preview` 返回的 `contentHeight`；
-- [ ] 独立精读页必须完成**双视口预览**（桌面 `1040px` + 手机 `390px`），确认深浅主题对比度清晰、长公式/表格不撑破窄屏、`<meta>` 标签齐全且 `build_index.py` 正常解析关键词索引。
+1. **全站零悬空符号与静态门禁 + 索引更新**：
+   ```bash
+   python3 /home/liuhongji/workspace/Liuwuhuo.github.io/scripts/audit_notes.py
+   python3 /home/liuhongji/workspace/Liuwuhuo.github.io/scripts/build_index.py
+   git -C /home/liuhongji/workspace/Liuwuhuo.github.io diff --check
+   ```
+2. **双视口渲染截图肉眼核查（`html_preview` + `read_file`）**：
+   - 独立页必须完成桌面（`1040px`）与手机（`390px`）双视口预览并用 `read_file` 检查截图：确认控制台零报错、SVG 无越界穿字、MathML 矩阵/分式完整、嵌入 `.webp` 原图清晰无裁切、窄屏顶栏与宽表横向滚动正常；
+   - 对话内联卡片（模式 A）严格使用 `html_preview` 返回的 `contentHeight` 调用 `html_render`，且不在聊天文字中重复复述卡片内容。

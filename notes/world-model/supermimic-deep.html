@@ -692,6 +692,11 @@
             <p style="margin:0;font-size:12.3px;">训练时世界模型/解码器按<strong>时间帧优先（frame-major）</strong>读取过去 10 帧历史 <code>(B, 10, 93)</code>；而真机部署框架 <code>mjlab</code> 输出的观测缓冲区是<strong>词条优先（term-major）</strong>：先把 10 帧 <code>q−q₀</code> 拼完，再拼 10 帧 <code>q̇</code>……。为此，<code>runners/exporter.py</code> 导出 ONNX 时会在模型入口内嵌 <code>term_major_to_temporal</code> 重排层，并把参考动作查找表直接打进 ONNX buffer，确保仿真训练与真机 G1（跳跃步、侧滚翻、90° 与原地 360° 空翻）<code>50 Hz</code> 零样本无缝对齐。</p>
           </div>
         </div>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/supermimic/fig6_real_g1.webp" alt="SuperMimic Fig. 6 Unitree G1 真机零样本跳跃步、侧滚翻、90度空翻与原地360度空翻连拍" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 6 · 单一通用权重零样本部署 Unitree G1 真机连拍：</strong>重点观察 (b) 侧滚翻时躯干/肩部与地面的大面积富接触滚动，以及 (d) 原地 360° 空翻落地瞬间膝踝在 <code>10 Hz</code> 过阻尼低增益 PD 下的顺应缓冲（全程无逐动作奖励重调）。</figcaption>
+        </figure>
       </section>
 
       <!-- SECTION 5 -->
@@ -749,6 +754,22 @@
             <li><strong>为什么把想象步数拉长到 <code>H = 128</code> 反而达标耗时暴涨 <code>3×</code> 且最终得分下降？</strong> ① 单步前推和反向传播计算量线性翻了 4 倍（占满 80 GB 显存）；② 在刚体接触这类高度非光滑动力学上连乘 <code>128</code> 次雅可比矩阵，会产生类似 RNN 的<strong>梯度爆炸/混沌震荡</strong>，反而把优化搞乱。<code>H = 32</code> 配 Critic 恰好落在黄金甜蜜点。</li>
           </ul>
         </div>
+
+        <div class="fig-grid">
+          <figure class="paper-fig">
+            <img src="../../assets/figs/supermimic/fig3_scaling.webp" alt="SuperMimic Fig. 3 算力缩减1000倍与数据集扩展下8步预测误差稳定曲线" loading="lazy" />
+            <figcaption><strong>原论文 Fig. 3 · 算力缩放与动力学摊销实证：</strong>(a) 单/双卡 H100 在 3h 内平滑越过 SONIC 128×L40 虚线且全程无训练塌陷；(b–c) 数据从 1h 扩至 264h 时，世界模型 8 步归一化状态误差始终锁在 <code>7–11 × 10⁻³</code>。</figcaption>
+          </figure>
+          <figure class="paper-fig">
+            <img src="../../assets/figs/supermimic/fig4_ablation.webp" alt="SuperMimic Fig. 4 LAFAN1受控对比PPO-Sim与想象步长H及Critic消融" loading="lazy" />
+            <figcaption><strong>原论文 Fig. 4 · 受控对比与 Critic 消融读图：</strong>(a) 棕色 <code>PPO-Sim</code> 从 4 卡加到 8 卡几乎重合（方差瓶颈）；(c) 注意左上方 <code>× not reached</code> 标记——无 Critic 在 <code>H ≤ 16</code> 无法达标，而 <code>H = 32</code> 阴影带达标最快、<code>H = 128</code> 耗时陡增。</figcaption>
+          </figure>
+        </div>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/supermimic/fig7_velocity.webp" alt="SuperMimic Fig. 7 672个速度阶跃响应误差圆环对比" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 7 · 下游速度接口 672 组阶跃响应误差圆环图：</strong>外圈面积代表较差策略稳态误差、内孔面积代表较优策略误差（蓝圈 = RL 编码器胜出，占 650/672）；注意 (b)(c) 右下角浅白色背景（参考动捕数据稀疏区，<code>|ω_z| ≥ 2.8 rad/s</code> 急转叠加平移）里的<strong>粗黑圈（Distillation fell）</strong>——纯参考蒸馏一旦离开动捕数据分布即连续摔倒，而通过世界模型直接优化任务奖励的 RL 编码器全程 0 摔倒。</figcaption>
+        </figure>
       </section>
 
       <!-- SECTION 6 -->

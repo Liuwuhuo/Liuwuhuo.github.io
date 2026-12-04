@@ -695,6 +695,28 @@
             </p>
           </div>
         </div>
+
+        <details class="fold">
+          <summary>原论文关键实验曲线与 Unitree G1 真机 360° 空翻连拍图（Fig. 3 · Fig. 4 · Fig. 6 · Fig. 7）</summary>
+          <div class="fig-grid">
+            <figure class="paper-fig">
+              <img src="../../assets/figs/supermimic/fig3_scaling.webp" alt="SuperMimic Fig. 3 算力缩减与8步预测误差曲线" loading="lazy" />
+              <figcaption><strong>Fig. 3：</strong>(a) 1/2×H100 3h 超越 128×L40 SONIC；(b–c) 1→264h 数据扩展下算力缓增、8 步状态误差稳在 0.007–0.011。</figcaption>
+            </figure>
+            <figure class="paper-fig">
+              <img src="../../assets/figs/supermimic/fig4_ablation.webp" alt="SuperMimic Fig. 4 LAFAN1受控对比与视界H消融" loading="lazy" />
+              <figcaption><strong>Fig. 4：</strong>(a) LAFAN1 受控对比 PPO-Sim 1/4/8 卡；(b–c) Critic 解锁 H=16–32 短视界，H=128 耗时增 3×。</figcaption>
+            </figure>
+          </div>
+          <figure class="paper-fig">
+            <img src="../../assets/figs/supermimic/fig6_real_g1.webp" alt="SuperMimic Fig. 6 Unitree G1 真机零样本连拍" loading="lazy" />
+            <figcaption><strong>Fig. 6：</strong>单权重零样本部署 Unitree G1 真机：(a) 跳跃步、(b) 侧滚翻、(c) 90° 空翻、(d) 原地 360° 空翻。</figcaption>
+          </figure>
+          <figure class="paper-fig">
+            <img src="../../assets/figs/supermimic/fig7_velocity.webp" alt="SuperMimic Fig. 7 速度编码器672阶跃误差圆环" loading="lazy" />
+            <figcaption><strong>Fig. 7：</strong>672 组速度阶跃稳态误差圆环（蓝 = RL 胜 650/672；右下空白区粗黑圈 = 蒸馏基线在 ≥2.8 rad/s 急转全摔）。</figcaption>
+          </figure>
+        </details>
       </section>
 
       <section class="card" id="sec-details">

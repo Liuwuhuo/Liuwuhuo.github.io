@@ -1,5 +1,5 @@
 window.__NOTES_MANIFEST__ = {
-  "generatedAt": "2026-12-04T09:34:18Z",
+  "generatedAt": "2026-12-04T10:08:02Z",
   "count": 4,
   "categories": {
     "surveys": "专题横评",
@@ -106,7 +106,7 @@ window.__NOTES_MANIFEST__ = {
       ],
       "venue": "CoRL 2026 (Oral · Best Paper) · UC Berkeley",
       "date": "2026-12-04",
-      "readMinutes": 17,
+      "readMinutes": 18,
       "headings": [
         "1. 核心矛盾、第一性原理与算力账本",
         "2. Dyna 式三阶段闭环与多接口部署架构图（Fig. 2 & Alg. A.1）",
@@ -158,7 +158,7 @@ window.__NOTES_MANIFEST__ = {
         "注意避免符号混淆"
       ],
       "deepPath": "notes/world-model/supermimic-deep.html",
-      "deepReadMinutes": 28
+      "deepReadMinutes": 30
     },
     {
       "title": "Residual MPC：RL 与 GPU 并行 MPC 融合的人形运动控制",
