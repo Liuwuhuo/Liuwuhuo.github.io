@@ -1,5 +1,5 @@
 window.__NOTES_MANIFEST__ = {
-  "generatedAt": "2026-12-04T02:04:20Z",
+  "generatedAt": "2026-12-04T04:04:02Z",
   "count": 1,
   "categories": {
     "locomotion": "人形运动控制",
@@ -32,7 +32,7 @@ window.__NOTES_MANIFEST__ = {
       "readMinutes": 6,
       "headings": [
         "1. 核心矛盾与第一性原理",
-        "2. 完整方案流程图（训练期闭环 vs 真机部署）",
+        "2. 完整方案流程图（100 Hz 闭环：训练期 vs 真机部署）",
         "3. 核心数学公式与逐变量维度表",
         "4. GPU 并行化与单步耗时拆解（Table II）",
         "5. 奖励设计与实现/消融细节（按需展开）",
