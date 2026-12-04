@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Residual MPC：RL 与 GPU 并行 MPC 融合的人形运动控制</title>
+  <meta name="note-title" content="Residual MPC：RL 与 GPU 并行 MPC 融合的人形运动控制" />
+  <meta name="description" content="通过 CusADi + cuDSS 将全动力学非线性 MPC 并行化进 IsaacGym 训练闭环，以 MPC 作为物理先验、PPO 学习 10 维腿部残差动作，在极简奖励下实现抗冲击、盲走与 MIT Humanoid 真机部署。" />
+  <meta name="category" content="MPC 与现代控制" />
+  <meta name="tags" content="Humanoid, MPC, RL, Residual Policy, CusADi, Sim2Real" />
+  <meta name="date" content="2026-12-04" />
+  <meta name="arxiv" content="2510.12717" />
+  <meta name="venue" content="arXiv 2025 · MIT Biomimetic Robotics Lab" />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.10);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.10);
+      --purple: #7c3aed;
+      --purple-soft: rgba(124, 58, 237, 0.10);
+      --code-bg: #f1f5f9;
+      --radius: 12px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #263244;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.14);
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.14);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.14);
+      --code-bg: #1e293b;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .topbar a {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .btn {
+      padding: 5px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12.5px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    .layout {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 26px 20px 72px;
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      gap: 28px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+      .toc { position: static !important; }
+    }
+    .toc {
+      position: sticky;
+      top: 66px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      font-size: 13px;
+    }
+    .toc-title {
+      font-weight: 700;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .toc ul { list-style: none; margin: 0; padding: 0; }
+    .toc li { margin: 5px 0; }
+    .toc a {
+      color: var(--muted);
+      text-decoration: none;
+      display: block;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .toc a:hover { color: var(--accent); background: var(--accent-soft); }
+
+    article {
+      min-width: 0;
+    }
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      margin-bottom: 20px;
+    }
+    .hero-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-size: 12px;
+    }
+    .badge {
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .badge-blue { background: var(--accent-soft); color: var(--accent); }
+    .badge-green { background: var(--green-soft); color: var(--green); }
+    .badge-muted { background: var(--surface-2); color: var(--muted); }
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      line-height: 1.35;
+      letter-spacing: -0.015em;
+    }
+    .subtitle {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .spec-item {
+      background: var(--surface-2);
+      border-radius: 8px;
+      padding: 9px 12px;
+    }
+    .spec-k { font-size: 11.5px; color: var(--muted); }
+    .spec-v { font-size: 14px; font-weight: 700; margin-top: 2px; }
+
+    section.card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      margin-bottom: 18px;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 18px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    h3 {
+      margin: 18px 0 8px;
+      font-size: 15px;
+      color: var(--accent);
+    }
+    p { margin: 0 0 12px; font-size: 14.5px; }
+    code {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      background: var(--code-bg);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .svg-wrap {
+      width: 100%;
+      overflow-x: auto;
+      padding: 8px 0;
+    }
+    .math-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin: 10px 0 12px;
+      overflow-x: auto;
+    }
+    .eq-label {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+    math { font-size: 15px; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      margin: 8px 0 16px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-2);
+      font-weight: 600;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .bar-row {
+      margin: 10px 0;
+    }
+    .bar-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+    .bar-track {
+      height: 10px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+
+    details.fold {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin: 10px 0;
+      background: var(--surface-2);
+    }
+    details.fold summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+      user-select: none;
+    }
+    details.fold[open] summary {
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px dashed var(--border);
+    }
+
+    .callout {
+      border-radius: 10px;
+      padding: 12px 15px;
+      margin: 10px 0;
+      font-size: 13.8px;
+      border: 1px solid var(--border);
+    }
+    .callout-red { background: var(--red-soft); border-color: rgba(220, 38, 38, 0.25); }
+    .callout-amber { background: var(--amber-soft); border-color: rgba(217, 119, 6, 0.25); }
+    .callout-green { background: var(--green-soft); border-color: rgba(5, 150, 105, 0.25); }
+    .callout ul { margin: 6px 0 0; padding-left: 18px; }
+    .callout li { margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <nav class="topbar">
+    <a href="../../index.html">← 返回精读库主页</a>
+    <div class="topbar-right">
+      <a class="btn" href="https://arxiv.org/abs/2510.12717" target="_blank" rel="noopener">arXiv:2510.12717</a>
+      <button class="btn" id="themeToggle" type="button">切换主题</button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">目录导航</div>
+      <ul>
+        <li><a href="#sec-overview">1. 核心矛盾与平台规格</a></li>
+        <li><a href="#sec-arch">2. 完整方案流程图</a></li>
+        <li><a href="#sec-math">3. 核心公式与变量维度表</a></li>
+        <li><a href="#sec-perf">4. GPU 并行化与耗时拆解</a></li>
+        <li><a href="#sec-details">5. 奖励设计与消融细节</a></li>
+        <li><a href="#sec-redteam">6. 红队边界点评</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">MPC 与现代控制</span>
+          <span class="badge badge-green">MIT Biomimetic Robotics Lab</span>
+          <span class="badge badge-muted">arXiv:2510.12717</span>
+          <span class="badge badge-muted">2026-12-04</span>
+        </div>
+        <h1>Residual MPC: Blending Reinforcement Learning with GPU-Parallelized Model Predictive Control</h1>
+        <p class="subtitle">用 CusADi + cuDSS 将非线性 MPC 塞进 GPU 并行 RL 训练闭环，以 MPC 作物理先验、PPO 学习腿部残差动作，在极简奖励下同时保留模型预测规划能力与 RL 的盲走/抗冲击鲁棒性。</p>
+        <div class="spec-grid">
+          <div class="spec-item">
+            <div class="spec-k">验证平台</div>
+            <div class="spec-v">MIT Humanoid (~25 kg)</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">执行器配置</div>
+            <div class="spec-v">10 腿 + 8 臂 (n_j = 18)</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">接触与感知</div>
+            <div class="spec-v">n_c = 4 · 纯本体 IMU+编码器</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">残差策略维度</div>
+            <div class="spec-v">Obs ∈ ℝ⁵⁴ · Act ∈ ℝ¹⁰ (仅腿)</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">真机 CPU 频率</div>
+            <div class="spec-v">200–300 Hz (单线程)</div>
+          </div>
+        </div>
+      </header>
+
+      <section class="card" id="sec-overview">
+        <h2>1. 核心矛盾与第一性原理</h2>
+        <p><strong>经典两难</strong>：传统全动力学非线性 MPC 物理可解释性强、能在线规划多步接触力，但对模型误差、未建模碰撞（如自碰撞）、非光滑接触时序与盲走地形极度脆弱；而端到端 RL 虽抗扰动强，却高度依赖繁琐的奖励整形（foot guidance、air time、接触相位奖励等），且缺乏显式物理先验。</p>
+        <p><strong>核心破局</strong>：过去很难把 MPC 直接放进大规模并行 RL 训练闭环，因为 CPU 求解几千个环境的非线性优化会被 PCIe 拷贝与串行计算拖垮。本文利用 <strong>CusADi（GPU 符号代码生成）+ NVIDIA cuDSS（批量稀疏线性求解）</strong>，以 <code>1 次 SQP + N_QP = 25 次 ADMM</code> 在 GPU 上并行运行 MPC，再叠加零初始化的 PPO 残差策略，仅用极简 10 项稀疏/跟踪奖励即可学出超越纯 MPC 与纯 RL 的运动控制能力。</p>
+      </section>
+
+      <section class="card" id="sec-arch">
+        <h2>2. 完整方案流程图（训练期闭环 vs 真机部署）</h2>
+        <div class="svg-wrap">
+          <svg viewBox="0 0 820 390" width="100%" style="max-width:820px;display:block;margin:0 auto;" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="arr-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+              <marker id="arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+            </defs>
+
+            <!-- Left Input Node -->
+            <rect x="16" y="138" width="146" height="86" rx="10" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1.5"/>
+            <text x="89" y="162" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">本体观测 + 指令</text>
+            <text x="89" y="182" text-anchor="middle" font-size="11" fill="var(--muted)">IMU · 关节 q, q̇</text>
+            <text x="89" y="199" text-anchor="middle" font-size="11" fill="var(--muted)">速度指令 c · 相位 φ</text>
+            <text x="89" y="216" text-anchor="middle" font-size="10.5" fill="var(--accent)">无视觉 / 无足底接触传感器</text>
+
+            <!-- Top Branch: GPU-Parallel MPC -->
+            <rect x="206" y="24" width="320" height="122" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+            <text x="366" y="46" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent)">物理先验支路：GPU 并行非线性 MPC</text>
+            <text x="366" y="66" text-anchor="middle" font-size="11.5" fill="var(--text)">单次 SQP (RTI) → Ruiz 预条件 → N_QP = 25 步 ADMM</text>
+            <rect x="222" y="78" width="136" height="54" rx="7" fill="var(--surface)" stroke="var(--border)"/>
+            <text x="290" y="98" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">CusADi GPU 核</text>
+            <text x="290" y="116" text-anchor="middle" font-size="10.5" fill="var(--muted)">f_KKT · f_Ruiz · f_ADMM</text>
+            <rect x="374" y="78" width="136" height="54" rx="7" fill="var(--surface)" stroke="var(--border)"/>
+            <text x="442" y="98" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">NVIDIA cuDSS</text>
+            <text x="442" y="116" text-anchor="middle" font-size="10.5" fill="var(--muted)">批量稀疏 LDL 分解/求解</text>
+
+            <!-- Bottom Branch: Residual RL Policy -->
+            <rect x="206" y="206" width="320" height="106" rx="10" fill="var(--purple-soft)" stroke="var(--purple)" stroke-width="1.5"/>
+            <text x="366" y="229" text-anchor="middle" font-size="13" font-weight="700" fill="var(--purple)">残差学习支路：PPO 残差策略 π_θ</text>
+            <text x="366" y="250" text-anchor="middle" font-size="11.5" fill="var(--text)">输入 o ∈ ℝ⁵⁴（含 MPC 价值函数 V_MPC）</text>
+            <text x="366" y="269" text-anchor="middle" font-size="11.5" fill="var(--text)">输出腿部残差 a ∈ ℝ¹⁰（零初始化，初期不破坏 MPC）</text>
+            <text x="366" y="292" text-anchor="middle" font-size="10.5" fill="var(--muted)">上肢 8 DoF 保持 MPC + 盒约束防自碰撞</text>
+
+            <!-- Blending Box -->
+            <rect x="568" y="118" width="112" height="114" rx="10" fill="var(--amber-soft)" stroke="var(--amber)" stroke-width="1.5"/>
+            <text x="624" y="144" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--amber)">融合层 (λ)</text>
+            <text x="624" y="166" text-anchor="middle" font-size="11" fill="var(--text)">τ_MPC + λ τ_res</text>
+            <text x="624" y="186" text-anchor="middle" font-size="10.5" fill="var(--muted)">支持关节/力矩</text>
+            <text x="624" y="202" text-anchor="middle" font-size="10.5" fill="var(--muted)">三种融合策略</text>
+            <text x="624" y="220" text-anchor="middle" font-size="10.5" fill="var(--amber)">输出 τ ∈ ℝ¹⁸</text>
+
+            <!-- Robot / Sim Box -->
+            <rect x="706" y="118" width="100" height="114" rx="10" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.5"/>
+            <text x="756" y="144" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--green)">执行闭环</text>
+            <text x="756" y="166" text-anchor="middle" font-size="11" fill="var(--text)">训练: IsaacGym</text>
+            <text x="756" y="184" text-anchor="middle" font-size="10.5" fill="var(--muted)">GPU 并行环境</text>
+            <text x="756" y="204" text-anchor="middle" font-size="11" fill="var(--text)">真机: CPU</text>
+            <text x="756" y="221" text-anchor="middle" font-size="10.5" fill="var(--green)">200–300 Hz</text>
+
+            <!-- Training-only PPO update bar -->
+            <rect x="206" y="334" width="600" height="42" rx="8" fill="var(--surface-2)" stroke="var(--purple)" stroke-dasharray="5,4" stroke-width="1.2"/>
+            <text x="506" y="359" text-anchor="middle" font-size="11.5" fill="var(--purple)">仅训练期回路：极简 10 项奖励（速度/朝向/高度 + 自碰撞/终止惩罚）→ PPO 梯度更新 π_θ（MPC 权重冻结）</text>
+
+            <!-- Arrows -->
+            <path d="M 162 162 L 184 162 L 184 85 L 204 85" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arr-b)"/>
+            <path d="M 162 198 L 184 198 L 184 258 L 204 258" fill="none" stroke="var(--purple)" stroke-width="1.8" marker-end="url(#arr-p)"/>
+            <path d="M 366 146 L 366 204" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-b)"/>
+            <text x="415" y="180" font-size="10.5" fill="var(--accent)">V_MPC (标量先验)</text>
+            <path d="M 526 85 L 548 85 L 548 152 L 566 152" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arr-b)"/>
+            <text x="537" y="76" font-size="10.5" fill="var(--accent)">τ_MPC</text>
+            <path d="M 526 258 L 548 258 L 548 202 L 566 202" fill="none" stroke="var(--purple)" stroke-width="1.8" marker-end="url(#arr-p)"/>
+            <text x="541" y="274" font-size="10.5" fill="var(--purple)">a</text>
+            <path d="M 680 175 L 704 175" fill="none" stroke="var(--amber)" stroke-width="2" marker-end="url(#arr-a)"/>
+            <path d="M 756 232 L 756 332" fill="none" stroke="var(--purple)" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arr-p)"/>
+            <path d="M 366 334 L 366 314" fill="none" stroke="var(--purple)" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arr-p)"/>
+          </svg>
+        </div>
+      </section>
+
+      <section class="card" id="sec-math">
+        <h2>3. 核心数学公式与逐变量维度表</h2>
+
+        <h3>3.1 全动力学方程（原文 Eq. 3）</h3>
+        <div class="math-box">
+          <div class="eq-label"><span>Rigid-Body Dynamics</span><span>Eq. (3)</span></div>
+          <math display="block">
+            <mrow>
+              <mi mathvariant="bold">M</mi><mo>(</mo><mi mathvariant="bold">q</mi><mo>)</mo><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover>
+              <mo>+</mo>
+              <mi mathvariant="bold">h</mi><mo>(</mo><mi mathvariant="bold">q</mi><mo>,</mo><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mo>)</mo>
+              <mo>=</mo>
+              <mi mathvariant="bold">J</mi><msup><mrow><mo>(</mo><mi mathvariant="bold">q</mi><mo>)</mo></mrow><mo>⊤</mo></msup><mi mathvariant="bold">F</mi>
+              <mo>+</mo>
+              <msup><mi mathvariant="bold">S</mi><mo>⊤</mo></msup><mi mathvariant="bold">τ</mi>
+            </mrow>
+          </math>
+        </div>
+        <table>
+          <thead><tr><th>变量</th><th>维度 / 取值</th><th>物理含义与设计要点</th></tr></thead>
+          <tbody>
+            <tr><td><math><mi mathvariant="bold">q</mi><mo>,</mo><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mo>,</mo><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover></math></td><td><math><msup><mi>ℝ</mi><mi>n</mi></msup></math>（浮动基 + 18 关节）</td><td>广义坐标、广义速度与广义加速度</td></tr>
+            <tr><td><math><mi mathvariant="bold">M</mi><mo>(</mo><mi mathvariant="bold">q</mi><mo>)</mo></math></td><td><math><msup><mi>ℝ</mi><mrow><mi>n</mi><mo>×</mo><mi>n</mi></mrow></msup></math></td><td>广义质量惯性矩阵</td></tr>
+            <tr><td><math><mi mathvariant="bold">h</mi><mo>(</mo><mi mathvariant="bold">q</mi><mo>,</mo><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mo>)</mo></math></td><td><math><msup><mi>ℝ</mi><mi>n</mi></msup></math></td><td>科氏力、离心力与重力合项</td></tr>
+            <tr><td><math><mi mathvariant="bold">J</mi><mo>(</mo><mi mathvariant="bold">q</mi><mo>)</mo></math></td><td><math><msup><mi>ℝ</mi><mrow><mn>3</mn><msub><mi>n</mi><mi>c</mi></msub><mo>×</mo><mi>n</mi></mrow></msup></math>，<math><msub><mi>n</mi><mi>c</mi></msub><mo>=</mo><mn>4</mn></math></td><td>接触雅可比矩阵（左/右脚的脚尖与脚跟 4 点）</td></tr>
+            <tr><td><math><mi mathvariant="bold">F</mi></math></td><td><math><msup><mi>ℝ</mi><mn>12</mn></msup></math></td><td>4 个接触点的三维地面反作用力向量</td></tr>
+            <tr><td><math><mi mathvariant="bold">S</mi><mo>,</mo><mi mathvariant="bold">τ</mi></math></td><td><math><mi mathvariant="bold">S</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><mn>18</mn><mo>×</mo><mi>n</mi></mrow></msup><mo>,</mo><mi mathvariant="bold">τ</mi><mo>∈</mo><msup><mi>ℝ</mi><mn>18</mn></msup></math></td><td>驱动选择矩阵与 18 个驱动关节（10 腿 + 8 臂）力矩</td></tr>
+          </tbody>
+        </table>
+
+        <h3>3.2 三种动作融合策略（原文 Eq. 22–25）</h3>
+        <div class="math-box">
+          <div class="eq-label"><span>(1) Joint action, joint blending</span><span>Eq. (22)</span></div>
+          <math display="block">
+            <mrow>
+              <mi mathvariant="bold">τ</mi><mo>=</mo>
+              <msub><mi mathvariant="bold">K</mi><mi>p</mi></msub><mo>(</mo><msub><mi mathvariant="bold">q</mi><mtext>cmd</mtext></msub><mo>+</mo><mi>λ</mi><mi mathvariant="bold">a</mi><mo>−</mo><mi mathvariant="bold">q</mi><mo>)</mo>
+              <mo>+</mo>
+              <msub><mi mathvariant="bold">K</mi><mi>d</mi></msub><mo>(</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mtext>cmd</mtext></msub><mo>−</mo><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mo>)</mo>
+              <mo>+</mo>
+              <msub><mi mathvariant="bold">τ</mi><mtext>cmd</mtext></msub>
+            </mrow>
+          </math>
+        </div>
+        <div class="math-box">
+          <div class="eq-label"><span>(2) Joint action, torque blending</span><span>Eq. (23)–(24)</span></div>
+          <math display="block">
+            <mrow>
+              <msub><mi mathvariant="bold">τ</mi><mtext>residual</mtext></msub><mo>=</mo>
+              <msub><mi mathvariant="bold">K</mi><mi>p</mi></msub><mo>(</mo><mi mathvariant="bold">a</mi><mo>+</mo><mover><mi mathvariant="bold">q</mi><mo>^</mo></mover><mo>−</mo><mi mathvariant="bold">q</mi><mo>)</mo>
+              <mo>−</mo>
+              <msub><mi mathvariant="bold">K</mi><mi>d</mi></msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover>
+              <mo>,</mo><mspace width="1.2em"/>
+              <mi mathvariant="bold">τ</mi><mo>=</mo><msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub><mo>+</mo><mi>λ</mi><msub><mi mathvariant="bold">τ</mi><mtext>residual</mtext></msub>
+            </mrow>
+          </math>
+        </div>
+        <div class="math-box">
+          <div class="eq-label"><span>(3) Torque action, torque blending</span><span>Eq. (25)</span></div>
+          <math display="block">
+            <mrow>
+              <mi mathvariant="bold">τ</mi><mo>=</mo><msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub><mo>+</mo><mi>λ</mi><mi mathvariant="bold">a</mi>
+            </mrow>
+          </math>
+        </div>
+        <table>
+          <thead><tr><th>变量</th><th>维度 / 取值</th><th>物理含义与设计要点</th></tr></thead>
+          <tbody>
+            <tr><td><math><mi mathvariant="bold">a</mi></math></td><td><math><msup><mi>ℝ</mi><mn>10</mn></msup></math></td><td>PPO 残差策略输出（仅作用于双腿 10 关节，零初始化保证训练起点紧贴 MPC）</td></tr>
+            <tr><td><math><mi>λ</mi></math></td><td>标量超参</td><td>残差融合权重，用于控制策略对 MPC 先验的修正幅度</td></tr>
+            <tr><td><math><msub><mi mathvariant="bold">q</mi><mtext>cmd</mtext></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mtext>cmd</mtext></msub><mo>,</mo><msub><mi mathvariant="bold">τ</mi><mtext>cmd</mtext></msub></math></td><td><math><msup><mi>ℝ</mi><mn>10</mn></msup></math></td><td>MPC 求解输出的目标关节位置、速度与前馈力矩；合并后构成 <math><msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub></math></td></tr>
+            <tr><td><math><mover><mi mathvariant="bold">q</mi><mo>^</mo></mover></math></td><td><math><msup><mi>ℝ</mi><mn>10</mn></msup></math></td><td>默认名义站立关节角</td></tr>
+            <tr><td><math><msub><mi mathvariant="bold">K</mi><mi>p</mi></msub><mo>,</mo><msub><mi mathvariant="bold">K</mi><mi>d</mi></msub></math></td><td>对角增益矩阵</td><td>低层 PD 刚度与阻尼增益</td></tr>
+          </tbody>
+        </table>
+
+        <h3>3.3 残差对抗度指标（原文 Eq. 27）</h3>
+        <div class="math-box">
+          <div class="eq-label"><span>Cosine Similarity / Antagonism</span><span>Eq. (27)</span></div>
+          <math display="block">
+            <mrow>
+              <mi>cos</mi><mo>(</mo><mi>θ</mi><mo>)</mo><mo>=</mo>
+              <mfrac>
+                <mrow><msub><mi mathvariant="bold">τ</mi><mtext>residual</mtext></msub><mo>·</mo><msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub></mrow>
+                <mrow><mo>‖</mo><msub><mi mathvariant="bold">τ</mi><mtext>residual</mtext></msub><mo>‖</mo><mspace width="0.25em"/><mo>‖</mo><msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub><mo>‖</mo></mrow>
+              </mfrac>
+            </mrow>
+          </math>
+        </div>
+        <p>用于量化残差网络在不同步态相位下是“顺应增强”（接近 +1）还是“反向抵消”（接近 -1）MPC 力矩，揭示残差网络如何在接触时序偏差与不平地形时动态纠偏。</p>
+      </section>
+
+      <section class="card" id="sec-perf">
+        <h2>4. GPU 并行化与单步耗时拆解（Table II）</h2>
+        <p>在 <code>N_QP = 25</code>、批量并行环境下，总单步评估耗时 <strong>492.82 ± 2.8 ms</strong>（其中 <strong>70.7%</strong> 花在 25 次 ADMM 迭代中，即 <code>25 × (f_ADMM + cuDSS solve)</code>）。相比 10 核 i9-10900K CPU 的理想并行估算（尚不含 CPU↔GPU 拷贝瓶颈），1,000 环境下 GPU 评估快约 <strong>2.5×</strong>。</p>
+
+        <div class="bar-row">
+          <div class="bar-head"><span>25 步 ADMM 迭代（f_ADMM + cuDSS solve）</span><strong>~348.5 ms (70.7%)</strong></div>
+          <div class="bar-track"><div class="bar-fill" style="width:70.7%;background:var(--accent);"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>cuDSS 稀疏 LDL 分解（cuDSS fac）</span><strong>81.75 ms (16.6%)</strong></div>
+          <div class="bar-track"><div class="bar-fill" style="width:16.6%;background:var(--purple);"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>KKT 矩阵构建 + Ruiz 预条件（f_KKT + f_Ruiz）</span><strong>51.11 ms (10.4%)</strong></div>
+          <div class="bar-track"><div class="bar-fill" style="width:10.4%;background:var(--amber);"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>初始化 + 参数更新 + RNEA（f_init + f_param + f_RNEA）</span><strong>10.65 ms (2.2%)</strong></div>
+          <div class="bar-track"><div class="bar-fill" style="width:2.2%;background:var(--green);"></div></div>
+        </div>
+
+        <details class="fold">
+          <summary>展开查看 Table II 完整内核指令数、编译耗时与单步评估耗时</summary>
+          <table>
+            <thead><tr><th>内核函数</th><th>指令数</th><th>编译耗时 (s)</th><th>评估耗时 (ms)</th></tr></thead>
+            <tbody>
+              <tr><td><code>f_init</code></td><td>9.64e2</td><td>36.6</td><td>2.35 ± 0.1</td></tr>
+              <tr><td><code>f_param</code></td><td>9.19e2</td><td>38.5</td><td>8.03 ± 0.4</td></tr>
+              <tr><td><code>f_KKT</code></td><td>1.05e6</td><td>1,910 (31.8 min)</td><td>27.46 ± 0.9</td></tr>
+              <tr><td><code>f_Ruiz</code></td><td>3.72e5</td><td>1,530 (25.5 min)</td><td>23.65 ± 0.8</td></tr>
+              <tr><td><code>f_ADMM</code> (单次)</td><td>2.45e4</td><td>133.1</td><td>3.11 ± 0.2</td></tr>
+              <tr><td><code>f_RNEA</code></td><td>7.34e3</td><td>39.2</td><td>0.27 ± 0.1</td></tr>
+              <tr><td><code>cuDSS fac</code></td><td>—</td><td>—</td><td>81.75 ± 1.7</td></tr>
+              <tr><td><code>cuDSS solve</code> (单次)</td><td>—</td><td>—</td><td>12.72 ± 0.4</td></tr>
+              <tr><td><strong>Total (N_QP = 25)</strong></td><td>—</td><td>—</td><td><strong>492.82 ± 2.8</strong></td></tr>
+            </tbody>
+          </table>
+        </details>
+      </section>
+
+      <section class="card" id="sec-details">
+        <h2>5. 奖励设计与实现/消融细节（按需展开）</h2>
+        <p>本文刻意放弃步态/抬脚高度/滞空时间等复杂奖励整形，只保留 10 项极简奖励，用来检验“MPC 能否作为物理先验自然把 RL 引导到合理步态流形”。</p>
+
+        <details class="fold">
+          <summary>Table I · 极简 10 项奖励函数与权重</summary>
+          <table>
+            <thead><tr><th>奖励项</th><th>权重</th><th>形式（简写）</th></tr></thead>
+            <tbody>
+              <tr><td>线速度跟踪 (Lin. vel. tracking)</td><td>+10.0</td><td>exp(−‖(c_{x,y} − v_{x,y}) / (1 + |c_{x,y}|)‖² / σ)</td></tr>
+              <tr><td>角速度跟踪 (Ang. vel. tracking)</td><td>+5.0</td><td>exp(−‖c_ω − ω_z‖² / σ)</td></tr>
+              <tr><td>姿态朝向 (Orientation)</td><td>+1.0</td><td>exp(−‖g_{x,y}‖² / σ)</td></tr>
+              <tr><td>机身高度 (Height)</td><td>+1.0</td><td>exp(−‖c_z − p_z‖² / σ)</td></tr>
+              <tr><td>关节正则 (Joint regularization)</td><td>+1.0</td><td>(1 / n_j) Σ ‖q_j − q̂_j‖²</td></tr>
+              <tr><td>一阶动作变化率</td><td>−1e-3</td><td>‖(a_t − a_{t-1}) / Δt‖²</td></tr>
+              <tr><td>二阶动作变化率</td><td>−1e-4</td><td>‖(a_t − 2a_{t-1} + a_{t-2}) / Δt‖²</td></tr>
+              <tr><td>关节力矩惩罚</td><td>−1e-4</td><td>‖τ‖²</td></tr>
+              <tr><td>自碰撞惩罚 (Self-collision)</td><td>−1.0</td><td>𝟙_collision</td></tr>
+              <tr><td>终止惩罚 (Termination)</td><td>−100.0</td><td>𝟙_terminate</td></tr>
+            </tbody>
+          </table>
+        </details>
+
+        <details class="fold">
+          <summary>实现与消融要点（硬件配置 · 观测空间 · 动作范围）</summary>
+          <ul>
+            <li><strong>算力平台</strong>：常规训练在单张 RTX 3090 + i9-10900K 上完成；消融与超参扫描在 A100 上完成。</li>
+            <li><strong>观测空间</strong>：<code>o ∈ ℝ⁵⁴</code>，除常规本体感知与相位 <code>φ</code> 外，额外拼接了 MPC 目标价值函数标量 <code>V_MPC</code>。</li>
+            <li><strong>为何只做腿部 10 DoF 残差</strong>：作者曾测试加入手臂残差，但发现网络对手臂 MPC 预测偏离极小，且简单的关节盒约束已足以在 MPC 视界内避免手臂自碰撞，因此将残差限定在双腿以降低调参复杂度。</li>
+            <li><strong>对比基线</strong>：固定 <code>MPC</code> vs <code>Residual</code> vs <code>End-to-End RL</code>；结果表明 Residual 在保持自然步态与高速度跟踪的同时，显著提升了抗推搡、不平盲走地形存活率，并成功零样本迁移到 MIT Humanoid 真机。</li>
+          </ul>
+        </details>
+      </section>
+
+      <section class="card" id="sec-redteam">
+        <h2>6. 红队边界点评（工程落地视角）</h2>
+        <div class="callout callout-red">
+          <strong>高昂的编译与训练吞吐门槛</strong>
+          <ul>
+            <li><code>f_KKT</code>（105 万条指令，编译 ~31.8 min）与 <code>f_Ruiz</code>（~25.5 min）一次性编译成本高，且每个仿真步仍需 ~492 ms，相比纯 RL（毫秒级/步）训练吞吐低 1–2 个数量级，不利于快速迭代超参或做超大规模多任务预训练。</li>
+          </ul>
+        </div>
+        <div class="callout callout-amber">
+          <strong>架构与任务边界</strong>
+          <ul>
+            <li><strong>固定接触相位先验</strong>：MPC 仍依赖预定义步态相位与固定 4 接触点模型，遇到大台阶、非周期跃障或复杂全身多接触（手扶墙、搬运）时，固定 MPC 先验反而可能成为残差策略需要强力“对抗”的阻力。</li>
+            <li><strong>未覆盖上肢与视觉感知</strong>：目前仅验证纯本体盲走 + 10 DoF 腿部残差；若扩展到全身操作（Whole-Body Loco-Manipulation）或高程图/视觉感知，MPC 建模复杂度与 cuDSS KKT 矩阵规模会急剧膨胀。</li>
+          </ul>
+        </div>
+        <div class="callout callout-green">
+          <strong>可直接复用的工程启发</strong>
+          <ul>
+            <li>若团队已有成熟 C++/CasADi MPC 控制器，不必推倒重来——用 <strong>CusADi + cuDSS</strong> 并行化进仿真闭环、把 <code>V_MPC</code> 喂给零初始化残差策略，是一条“保下限、提上限、省奖励调参”的清晰路线。</li>
+          </ul>
+        </div>
+      </section>
+    </article>
+  </div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const saved = localStorage.getItem("theme");
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      function apply(t) {
+        root.setAttribute("data-theme", t);
+        document.getElementById("themeToggle").textContent = t === "dark" ? "浅色模式" : "深色模式";
+      }
+      apply(saved || (prefersDark ? "dark" : "light"));
+      document.getElementById("themeToggle").addEventListener("click", () => {
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        localStorage.setItem("theme", next);
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>

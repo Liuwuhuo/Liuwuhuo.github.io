@@ -1,0 +1,10 @@
+{
+  "locomotion": "人形运动控制",
+  "control": "MPC 与现代控制",
+  "rl": "强化学习与 Sim2Real",
+  "motion": "动作先验与重定向",
+  "manipulation": "操作与全身协同",
+  "vla": "VLA 视觉语言动作",
+  "world-model": "世界模型与 WAM",
+  "notes": "方法论与随笔"
+}

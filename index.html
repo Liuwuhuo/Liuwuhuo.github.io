@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Liuwuhuo · 具身智能与机器人控制精读库</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --tag-bg: #eef2ff;
+      --tag-fg: #3730a3;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+      --radius: 12px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #263244;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.14);
+      --tag-bg: rgba(96, 165, 250, 0.12);
+      --tag-fg: #93c5fd;
+      --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+    header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 22px;
+    }
+    .brand h1 {
+      margin: 0 0 6px;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    .controls {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .search-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .search-box {
+      flex: 1;
+      min-width: 240px;
+      position: relative;
+    }
+    .search-box input {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+    .search-box input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .stats {
+      font-size: 13px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .pill {
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .pill:hover { border-color: var(--accent); color: var(--text); }
+    .pill.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .pill .cnt {
+      margin-left: 5px;
+      opacity: 0.8;
+      font-size: 12px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .card:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .card-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .cat-badge {
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .card-title {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.4;
+    }
+    .card-title a {
+      color: var(--text);
+      text-decoration: none;
+    }
+    .card-title a:hover { color: var(--accent); }
+    .card-summary {
+      margin: 0 0 12px;
+      font-size: 13.5px;
+      color: var(--muted);
+      flex: 1;
+    }
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .tag {
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--tag-bg);
+      color: var(--tag-fg);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      font-size: 12.5px;
+    }
+    .card-links {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .card-links a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 500;
+    }
+    .card-links a:hover { text-decoration: underline; }
+    .arxiv-code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    details.toc-preview {
+      margin-bottom: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    details.toc-preview summary {
+      cursor: pointer;
+      user-select: none;
+      color: var(--muted);
+    }
+    details.toc-preview ul {
+      margin: 6px 0 0;
+      padding-left: 16px;
+    }
+    details.toc-preview li { margin: 2px 0; }
+
+    .empty {
+      text-align: center;
+      padding: 48px 16px;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+    }
+    footer {
+      margin-top: 40px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <h1>Liuwuhuo · 论文精读与技术笔记</h1>
+        <p>人形机器人控制 · RL / MPC · 动作先验 · 具身智能 — 原生 MathML 公式 + SVG 架构图 + 红队点评</p>
+      </div>
+      <div class="header-actions">
+        <a class="btn" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">RoboLibrary</a>
+        <button class="btn" id="themeToggle" type="button">切换主题</button>
+      </div>
+    </header>
+
+    <section class="controls">
+      <div class="search-row">
+        <div class="search-box">
+          <input id="searchInput" type="search" placeholder="搜索论文标题、摘要、标签、arXiv ID 或章节目录…" />
+        </div>
+        <div class="stats" id="statsText">加载中…</div>
+      </div>
+      <div class="pills" id="categoryPills"></div>
+    </section>
+
+    <main id="notesContainer" class="grid"></main>
+
+    <footer>
+      <span>由纯静态 HTML + Python stdlib 索引构建，零外部 CDN 依赖</span>
+      <span id="updatedText"></span>
+    </footer>
+  </div>
+
+  <script src="manifest.js"></script>
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const savedTheme = localStorage.getItem("theme");
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      function applyTheme(t) {
+        root.setAttribute("data-theme", t);
+        document.getElementById("themeToggle").textContent = t === "dark" ? "浅色模式" : "深色模式";
+      }
+      applyTheme(savedTheme || (prefersDark ? "dark" : "light"));
+      document.getElementById("themeToggle").addEventListener("click", () => {
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        localStorage.setItem("theme", next);
+        applyTheme(next);
+      });
+
+      let allNotes = [];
+      let activeCat = "all";
+      let query = "";
+
+      const pillsEl = document.getElementById("categoryPills");
+      const containerEl = document.getElementById("notesContainer");
+      const statsEl = document.getElementById("statsText");
+      const updatedEl = document.getElementById("updatedText");
+      const searchEl = document.getElementById("searchInput");
+
+      function esc(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function renderPills() {
+        const counts = new Map();
+        for (const n of allNotes) {
+          counts.set(n.category, (counts.get(n.category) || 0) + 1);
+        }
+        const items = [["all", "全部", allNotes.length]];
+        for (const [cat, cnt] of counts.entries()) {
+          items.push([cat, cat, cnt]);
+        }
+        pillsEl.innerHTML = items.map(([val, label, cnt]) => `
+          <button class="pill ${activeCat === val ? "active" : ""}" data-cat="${esc(val)}">
+            ${esc(label)}<span class="cnt">${cnt}</span>
+          </button>
+        `).join("");
+        pillsEl.querySelectorAll(".pill").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            activeCat = btn.getAttribute("data-cat");
+            renderPills();
+            renderNotes();
+          });
+        });
+      }
+
+      function renderNotes() {
+        const q = query.trim().toLowerCase();
+        const filtered = allNotes.filter((n) => {
+          if (activeCat !== "all" && n.category !== activeCat) return false;
+          if (!q) return true;
+          const hay = [
+            n.title, n.summary, n.category, n.arxiv, n.venue,
+            ...(n.tags || []), ...(n.headings || [])
+          ].join(" ").toLowerCase();
+          return hay.includes(q);
+        });
+
+        statsEl.textContent = `显示 ${filtered.length} / 共 ${allNotes.length} 篇精读`;
+
+        if (!filtered.length) {
+          containerEl.innerHTML = `<div class="empty">没有匹配的精读笔记，试试清空筛选条件或更换关键词。</div>`;
+          return;
+        }
+
+        containerEl.innerHTML = filtered.map((n) => {
+          const tagsHtml = (n.tags || []).map((t) =>
+            `<span class="tag" data-tag="${esc(t)}">${esc(t)}</span>`
+          ).join("");
+          const tocHtml = (n.headings && n.headings.length) ? `
+            <details class="toc-preview">
+              <summary>章节大纲（${n.headings.length} 节）</summary>
+              <ul>${n.headings.slice(0, 8).map((h) => `<li>${esc(h)}</li>`).join("")}</ul>
+            </details>` : "";
+          const arxivHtml = n.arxiv
+            ? `<a class="arxiv-code" href="https://arxiv.org/abs/${esc(n.arxiv)}" target="_blank" rel="noopener">arXiv:${esc(n.arxiv)}</a>`
+            : "";
+          return `
+            <article class="card">
+              <div class="card-meta">
+                <span class="cat-badge">${esc(n.category)}</span>
+                <span>${esc(n.date)} · ${n.readMinutes || 5} min</span>
+              </div>
+              <h2 class="card-title"><a href="${esc(n.path)}">${esc(n.title)}</a></h2>
+              <p class="card-summary">${esc(n.summary)}</p>
+              ${tocHtml}
+              <div class="tags">${tagsHtml}</div>
+              <div class="card-footer">
+                <div class="card-links">
+                  <a href="${esc(n.path)}">阅读精读 →</a>
+                  ${arxivHtml}
+                </div>
+                ${n.venue ? `<span class="arxiv-code">${esc(n.venue)}</span>` : ""}
+              </div>
+            </article>`;
+        }).join("");
+
+        containerEl.querySelectorAll(".tag").forEach((el) => {
+          el.addEventListener("click", () => {
+            searchEl.value = el.getAttribute("data-tag");
+            query = searchEl.value;
+            renderNotes();
+          });
+        });
+      }
+
+      function init(data) {
+        allNotes = (data && data.notes) || [];
+        if (data && data.generatedAt) {
+          updatedEl.textContent = `索引更新于 ${data.generatedAt}`;
+        }
+        renderPills();
+        renderNotes();
+      }
+
+      searchEl.addEventListener("input", (e) => {
+        query = e.target.value || "";
+        renderNotes();
+      });
+
+      if (window.__NOTES_MANIFEST__) {
+        init(window.__NOTES_MANIFEST__);
+      } else {
+        fetch("manifest.json")
+          .then((r) => r.json())
+          .then(init)
+          .catch(() => {
+            statsEl.textContent = "未能加载 manifest.json";
+          });
+      }
+    })();
+  </script>
+</body>
+</html>
