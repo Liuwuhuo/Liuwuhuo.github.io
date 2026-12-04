@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HoloMotion v1.5 &amp; v2.1：三阶段 MoE 解耦与可微世界模型生成式全身控制</title>
+  <meta name="note-title" content="HoloMotion v1.5 &amp; v2.1：83 GPU-h 万小时动作跟踪与可微世界模型闭环 RL" />
+  <meta name="description" content="深度拆解地平线机器人实验室 HoloMotion-1.5（0.4B MoE 仅激活 4.23M、83 GPU-h 训完 10,103.5h 数据、HT 90.36%）与 HoloMotion-2 v2.1（稀疏先验 + Latent-Routed MoE Flow + 可微世界模型闭环 RL 提分 +56.9%、Orin NX 6.4 ms）。" />
+  <meta name="category" content="motion" />
+  <meta name="tags" content="Humanoid, HoloMotion, MoE, Flow Matching, World Model, Unitree G1, HoloDeploy" />
+  <meta name="date" content="2026-12-04" />
+  <meta name="arxiv" content="2611.41643" />
+  <meta name="venue" content="Horizon Robotics · 2026.11–12" />
+  <link rel="stylesheet" href="../../assets/note.css" />
+  <style>
+    .hm-kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+    .hm-kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    .hm-kpi-val { font-size: 16px; font-weight: 700; color: var(--accent); font-family: var(--font-mono); font-variant-numeric: tabular-nums; line-height: 1.2; }
+    .hm-kpi-lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .hm-bar-row { display: grid; grid-template-columns: 145px 1fr 72px; align-items: center; gap: 8px; font-size: 11.5px; margin-bottom: 6px; }
+    .hm-bar-row:last-child { margin-bottom: 0; }
+    .risk-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 5px; font-size: 12.8px; }
+    .risk-list li strong { color: var(--amber); }
+    @media (max-width: 640px) {
+      .hm-kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .hm-bar-row { grid-template-columns: 118px 1fr 64px; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn" href="https://arxiv.org/abs/2611.39976" target="_blank" rel="noopener">HM-1.5: 2611.39976</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2611.41643" target="_blank" rel="noopener">HM-2: 2611.41643</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">目录导航</div>
+      <ul>
+        <li><a href="#sec-overview">1. 双版本全景演进总览</a></li>
+        <li><a href="#sec-arch">2. 双路线核心方案流程图</a></li>
+        <li><a href="#sec-math">3. 核心数学公式与变量表</a></li>
+        <li><a href="#sec-bench">4. 核心定量评测与延迟</a></li>
+        <li><a href="#sec-redteam">5. 红队反证点评与溯源</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero" id="sec-overview">
+        <div class="hero-badges">
+          <span class="badge badge-blue">动作先验与重定向</span>
+          <span class="badge badge-green">地平线机器人实验室 · 2026.11–12</span>
+          <span class="badge badge-muted">Unitree G1 · 29-DoF · 50 Hz</span>
+        </div>
+        <h1>HoloMotion 最新双版本深度精读（v1.5 &amp; v2.1）</h1>
+        <p class="subtitle">两条路线并行演进：<strong>HM-1.5</strong> 用「通才冻结 + 32 组并行残差专家 + 参考条件门控」在 83 GPU-h 训完 10,103.5 h 混合动作库（406.1M 参数仅激活 4.23M）；<strong>HM-2 (v2.1)</strong> 用「稀疏先验 + Latent-Routed MoE Flow (K=5) + 可微世界模型闭环 RL」将小脑升级为支持 1/3/5/14 点任意稀疏指令的生成式 System 0 控制器。</p>
+
+        <div class="hm-kpi-grid">
+          <div class="hm-kpi">
+            <div class="hm-kpi-val">83 GPU-h</div>
+            <div class="hm-kpi-lbl">HM-1.5 算力（较 v1 降 &gt;99%）</div>
+          </div>
+          <div class="hm-kpi">
+            <div class="hm-kpi-val">10,103 h</div>
+            <div class="hm-kpi-lbl">HM-1.5 混合动作库（7 大源）</div>
+          </div>
+          <div class="hm-kpi">
+            <div class="hm-kpi-val">+56.9%</div>
+            <div class="hm-kpi-lbl">HM-2 世界模型 RL 提分（48.9→76.8%）</div>
+          </div>
+          <div class="hm-kpi">
+            <div class="hm-kpi-val">6.4 ms</div>
+            <div class="hm-kpi-lbl">HM-2 Orin 延迟（HoloDeploy v1.4.1 为 1.25 ms）</div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>版本</th>
+                <th>发布日期 / 定位</th>
+                <th>核心架构与规模</th>
+                <th>训练数据 / 算力</th>
+                <th>关键指标（G1 29-DoF）</th>
+                <th>开源状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>HM-1</strong> <span style="color:var(--muted)">2605.15336</span></td>
+                <td>2026.05 · Any Pose</td>
+                <td>0.4B 稀疏 MoE Transformer + KV-Cache</td>
+                <td class="num">2,000+ h / ~9,200 h</td>
+                <td>v1.4.0 HT 82.24% · BONES 43.22 mm</td>
+                <td style="white-space:nowrap">✅ 已开源</td>
+              </tr>
+              <tr>
+                <td><strong class="best">HM-1.5</strong> <span style="color:var(--muted)">2611.39976</span></td>
+                <td>2026.11.30 · 极致提效</td>
+                <td>406.1M / <strong>4.23M</strong> 激活；三阶段解耦 + 门控 g(r)</td>
+                <td class="num"><strong>10,103.5 h</strong> / <strong>83 h</strong></td>
+                <td>HT <strong class="best">90.36%</strong> · LAFAN <strong class="best">25.88</strong> · BONES <strong class="best">17.66</strong></td>
+                <td style="white-space:nowrap">✅ 权重+代码</td>
+              </tr>
+              <tr>
+                <td><strong class="best">HM-2</strong> <span style="color:var(--muted)">2611.41643</span></td>
+                <td>2026.12.01 · Any Cmd</td>
+                <td>6L 稀疏先验 + Latent-Routed MoE Flow (K=5)</td>
+                <td class="num">2,970.8 h / 979 h</td>
+                <td>HT Avg <strong class="best">76.78%</strong> · 5-pt <strong class="best">75.92%</strong> · W <strong class="best">104.6</strong></td>
+                <td style="white-space:nowrap">🟡 v2.0 已开</td>
+              </tr>
+              <tr>
+                <td><strong>v3 / v4</strong></td>
+                <td>规划中</td>
+                <td>Any Embodiment（跨构型）/ Any Terrain（地形）</td>
+                <td style="color:var(--muted)">—</td>
+                <td style="color:var(--muted)">—</td>
+                <td style="white-space:nowrap">🧭 规划中</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </header>
+
+      <section class="card" id="sec-arch">
+        <div class="sec-head">
+          <h2>2. 双路线核心方案流程图</h2>
+          <span class="badge badge-muted">HM-2 生成式闭环 RL + HM-1.5 三阶段专家解耦</span>
+        </div>
+
+        <div class="svg-wrap">
+          <svg class="diag-svg" viewBox="0 0 700 415" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="arr-w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+              <marker id="arr-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/>
+              </marker>
+            </defs>
+
+            <!-- 上半区：HoloMotion-2 -->
+            <rect x="6" y="6" width="688" height="258" rx="8" fill="none" stroke="var(--border)" stroke-dasharray="4 3"/>
+            <text x="16" y="23" font-size="11.5" font-weight="700" fill="var(--accent)">① HoloMotion-2 (v2.1)：稀疏先验 + Latent-Routed MoE 状态-动作流 + 可微世界模型闭环 RL</text>
+
+            <rect x="16" y="38" width="122" height="58" rx="6" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.3"/>
+            <text x="77" y="55" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">外部输入 (50 Hz)</text>
+            <text x="77" y="70" text-anchor="middle" font-size="9.5" fill="var(--muted)">本体历史 hₜ: 10×93</text>
+            <text x="77" y="84" text-anchor="middle" font-size="9.5" fill="var(--muted)">时空稀疏指令 Cₜ: 5×142</text>
+
+            <rect x="162" y="34" width="136" height="66" rx="6" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/>
+            <text x="230" y="51" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">Sparse Prior p_φ</text>
+            <text x="230" y="66" text-anchor="middle" font-size="9.5" fill="var(--muted)">6L Transformer (w=512)</text>
+            <text x="230" y="80" text-anchor="middle" font-size="9.5" fill="var(--muted)">16 tokens → 64d L2 归一 ẑ</text>
+            <text x="230" y="93" text-anchor="middle" font-size="8.5" fill="var(--accent)">推理仅用确定性均值 μ̂_φ</text>
+
+            <rect x="322" y="34" width="188" height="66" rx="6" fill="var(--surface)" stroke="var(--green)" stroke-width="1.5"/>
+            <text x="416" y="51" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">Latent-Routed MoE Flow v_θ</text>
+            <text x="416" y="66" text-anchor="middle" font-size="9.5" fill="var(--muted)">1 Shared + Top-2/1024 专家 (由 ẑ 路由)</text>
+            <text x="416" y="80" text-anchor="middle" font-size="9.5" fill="var(--muted)">K=5 步 Euler 积分（路由跨步复用）</text>
+            <text x="416" y="93" text-anchor="middle" font-size="8.5" fill="var(--green)">输入 2,135d → 输出 5×228 (状态199+动作29)</text>
+
+            <rect x="534" y="38" width="148" height="58" rx="6" fill="var(--surface)" stroke="var(--green)" stroke-width="1.3"/>
+            <text x="608" y="55" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">滚动时域执行 (20 ms)</text>
+            <text x="608" y="70" text-anchor="middle" font-size="9.5" fill="var(--muted)">取首步动作 aₜ ∈ ℝ²⁹</text>
+            <text x="608" y="84" text-anchor="middle" font-size="9.5" fill="var(--muted)">Orin NX: 6.4 ms (P99 7.8 ms)</text>
+
+            <line x1="138" y1="67" x2="160" y2="67" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arr)"/>
+            <line x1="298" y1="67" x2="320" y2="67" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arr)"/>
+            <line x1="510" y1="67" x2="532" y2="67" stroke="var(--green)" stroke-width="1.5" marker-end="url(#arr-g)"/>
+
+            <rect x="16" y="122" width="282" height="60" rx="6" fill="var(--surface-2)" stroke="var(--border)" stroke-width="1.2"/>
+            <text x="26" y="139" font-size="10.5" font-weight="700" fill="var(--text)">Stage 1 · 稠密→稀疏流蒸馏 (153 GPU-h)</text>
+            <text x="26" y="154" font-size="9.5" fill="var(--muted)">• 特权后验 q_ψ 读稠密目标，KL 对齐可部署先验 p_φ</text>
+            <text x="26" y="168" font-size="9.5" fill="var(--muted)">• BC (20.2M 帧) + 4 轮 DAgger (+4.0M 帧) · 14/5/3/1 点掩码</text>
+
+            <rect x="322" y="122" width="360" height="128" rx="6" fill="var(--surface-2)" stroke="var(--amber)" stroke-width="1.4"/>
+            <text x="334" y="139" font-size="10.5" font-weight="700" fill="var(--amber)">Stage 2 · 可微世界模型闭环 RL (826 GPU-h · 50k 更新)</text>
+            <rect x="334" y="148" width="154" height="44" rx="5" fill="var(--surface)" stroke="var(--border)"/>
+            <text x="411" y="164" text-anchor="middle" font-size="10" font-weight="600" fill="var(--text)">冻结动力学模型 f_ξ</text>
+            <text x="411" y="179" text-anchor="middle" font-size="9" fill="var(--muted)">16,384 环境拟合 · 预测 ŝ_{t+k+1}</text>
+
+            <rect x="514" y="148" width="156" height="44" rx="5" fill="var(--surface)" stroke="var(--border)"/>
+            <text x="592" y="164" text-anchor="middle" font-size="10" font-weight="600" fill="var(--text)">L≤32 步想象回报 + V_ω</text>
+            <text x="592" y="179" text-anchor="middle" font-size="9" fill="var(--muted)">全量参考跟踪 + 动作平滑/限位</text>
+
+            <line x1="488" y1="170" x2="512" y2="170" stroke="var(--amber)" stroke-width="1.4" marker-end="url(#arr-w)"/>
+            <text x="334" y="210" font-size="9.5" fill="var(--text)">⚡ 端到端解析梯度回传（无需估计流动作似然）：</text>
+            <text x="334" y="224" font-size="9.5" fill="var(--muted)">∇R → 穿过 f_ξ → 穿过全部 K=5 步 Euler 求解器 → 穿过 μ̂_φ → 更新 θ 与 φ</text>
+            <text x="334" y="239" font-size="9.5" fill="var(--amber)">结果：HT Avg SR 48.94% → 76.78%，Jerk 1,777 → 340.5 rad/s³</text>
+
+            <path d="M 230 122 L 230 102" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arr-m)"/>
+            <path d="M 416 122 L 416 102" stroke="var(--amber)" stroke-width="1.4" stroke-dasharray="3 2" marker-end="url(#arr-w)"/>
+            <path d="M 608 96 L 608 112 L 411 112 L 411 146" fill="none" stroke="var(--green)" stroke-width="1.2" marker-end="url(#arr-g)"/>
+
+            <rect x="16" y="194" width="282" height="56" rx="6" fill="var(--surface)" stroke="var(--border)"/>
+            <text x="26" y="211" font-size="10" font-weight="700" fill="var(--text)">统一多模上游接口（同一权重）</text>
+            <text x="26" y="226" font-size="9.5" fill="var(--muted)">• 稠密 14-pt：HoloBrain-0.5 自主移动操作</text>
+            <text x="26" y="240" font-size="9.5" fill="var(--muted)">• 稀疏 5-pt/1-pt：HoloBoxing / VR 遥操 / 乒乓球扩展</text>
+
+            <!-- 下半区：HoloMotion-1.5 -->
+            <rect x="6" y="274" width="688" height="135" rx="8" fill="none" stroke="var(--border)" stroke-dasharray="4 3"/>
+            <text x="16" y="291" font-size="11.5" font-weight="700" fill="var(--purple)">② HoloMotion-1.5：三阶段解耦训练（83 GPU-h 训完 10,103 h 数据 · 0.4B MoE 仅激活 4.23M）</text>
+
+            <rect x="16" y="304" width="148" height="92" rx="6" fill="var(--surface)" stroke="var(--purple)" stroke-width="1.3"/>
+            <text x="90" y="321" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text)">Stage 1 · 共享通才</text>
+            <text x="90" y="336" text-anchor="middle" font-size="9.5" fill="var(--accent)">1 GPU × 16 h</text>
+            <text x="90" y="352" text-anchor="middle" font-size="9" fill="var(--muted)">6 大动作库 (3,282 h)</text>
+            <text x="90" y="366" text-anchor="middle" font-size="9" fill="var(--muted)">24 步想象更新 + KV 复用</text>
+            <text x="90" y="382" text-anchor="middle" font-size="9" fill="var(--purple)">训后永久冻结 (3.30M)</text>
+
+            <rect x="188" y="304" width="176" height="92" rx="6" fill="var(--surface)" stroke="var(--purple)" stroke-width="1.3"/>
+            <text x="276" y="321" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text)">Stage 2 · 32 组并行残差专家</text>
+            <text x="276" y="336" text-anchor="middle" font-size="9.5" fill="var(--accent)">32 GPUs × 2 h = 64 GPU-h</text>
+            <text x="276" y="352" text-anchor="middle" font-size="9" fill="var(--muted)">加 OmniHuMo → 10,103 h 分 32 组</text>
+            <text x="276" y="366" text-anchor="middle" font-size="9" fill="var(--muted)">每组 32 专家 (共 1,024) 退火 Top-2</text>
+            <text x="276" y="382" text-anchor="middle" font-size="9" fill="var(--purple)">异步紧凑页表 (284 B/帧)</text>
+
+            <rect x="388" y="304" width="154" height="92" rx="6" fill="var(--surface)" stroke="var(--purple)" stroke-width="1.3"/>
+            <text x="465" y="321" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text)">Stage 3 · 全局路由+门控</text>
+            <text x="465" y="336" text-anchor="middle" font-size="9.5" fill="var(--accent)">1 h 路由 + 2 h 门控</text>
+            <text x="465" y="352" text-anchor="middle" font-size="9" fill="var(--muted)">冻结通才与 1,024 专家</text>
+            <text x="465" y="366" text-anchor="middle" font-size="9" fill="var(--muted)">仅读参考动作 r 选 Top-2</text>
+            <text x="465" y="382" text-anchor="middle" font-size="9" fill="var(--purple)">学标量门控 g(r) ∈ [0,1]</text>
+
+            <rect x="564" y="304" width="120" height="92" rx="6" fill="var(--surface-2)" stroke="var(--border)"/>
+            <text x="624" y="321" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text)">HoloDeploy</text>
+            <text x="624" y="337" text-anchor="middle" font-size="9.5" fill="var(--accent)">Rust 控制环</text>
+            <text x="624" y="353" text-anchor="middle" font-size="9" fill="var(--muted)">v1.4.1 中位 1.25 ms</text>
+            <text x="624" y="367" text-anchor="middle" font-size="9" fill="var(--muted)">IK p99 0.038 ms</text>
+            <text x="624" y="383" text-anchor="middle" font-size="9" fill="var(--muted)">4.23M 激活/步</text>
+
+            <line x1="164" y1="350" x2="186" y2="350" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arr)"/>
+            <line x1="364" y1="350" x2="386" y2="350" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arr)"/>
+            <line x1="542" y1="350" x2="562" y2="350" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#arr)"/>
+          </svg>
+        </div>
+      </section>
+
+      <section class="card" id="sec-math">
+        <div class="sec-head">
+          <h2>3. 核心数学公式（MathML）与逐变量维度表</h2>
+          <span class="badge badge-muted">HM-2 Eq.(1)(4)(5)(7)(8) · HM-1.5 Eq.(2)(3)</span>
+        </div>
+
+        <div class="math-box">
+          <div class="eq-label"><span>1) HM-2 时空稀疏指令与联合状态-动作流生成</span><span>HM-2 Eq. (1)(2)</span></div>
+          <math display="block">
+            <msub><mi>C</mi><mi>t</mi></msub><mo>=</mo>
+            <mo>{</mo><mo>(</mo><mi>ℓ</mi><mo>,</mo><mi>τ</mi><mo>−</mo><mi>t</mi><mo>,</mo>
+            <msub><mover><mi>T</mi><mo>^</mo></mover><mrow><mi>ℓ</mi><mo>,</mo><mi>τ</mi></mrow></msub>
+            <mo>)</mo><mo>∣</mo><mi>τ</mi><mo>∈</mo><msub><mi mathvariant="script">T</mi><mi>t</mi></msub><mo>,</mo>
+            <mi>ℓ</mi><mo>∈</mo><msub><mi>M</mi><mi>τ</mi></msub><mo>}</mo>
+            <mo>,</mo><mspace width="1.2em"/>
+            <msub><mi mathvariant="bold">X</mi><mi>t</mi></msub><mo>=</mo>
+            <msubsup><mrow><mo>{</mo><mo>(</mo><msub><mover><mi>s</mi><mo>~</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>i</mi></mrow></msub><mo>,</mo><msub><mi>a</mi><mrow><mi>t</mi><mo>+</mo><mi>i</mi></mrow></msub><mo>)</mo><mo>}</mo></mrow><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></msubsup>
+            <mo>∼</mo><mi>π</mi><mo>(</mo><mo>·</mo><mo>∣</mo><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><msub><mi>C</mi><mi>t</mi></msub><mo>)</mo>
+          </math>
+        </div>
+
+        <div class="math-box">
+          <div class="eq-label"><span>2) HM-2 潜变量路由 MoE 流解码器与 K 步 Euler 积分</span><span>HM-2 Eq. (4)(5)</span></div>
+          <math display="block">
+            <mi>MoE</mi><mo>(</mo><mi>y</mi><mo>;</mo><mover><mi>z</mi><mo>^</mo></mover><mo>)</mo><mo>=</mo>
+            <msub><mi>F</mi><mi>shared</mi></msub><mo>(</mo><mi>y</mi><mo>)</mo><mo>+</mo>
+            <munder><mo>∑</mo><mrow><mi>e</mi><mo>∈</mo><msub><mi>Top</mi><mn>2</mn></msub><mo>(</mo><mi>g</mi><mo>(</mo><mover><mi>z</mi><mo>^</mo></mover><mo>)</mo><mo>)</mo></mrow></munder>
+            <msub><mi>α</mi><mi>e</mi></msub><mo>(</mo><mover><mi>z</mi><mo>^</mo></mover><mo>)</mo><msub><mi>F</mi><mi>e</mi></msub><mo>(</mo><mi>y</mi><mo>)</mo>
+            <mo>,</mo><mspace width="1em"/>
+            <msup><mi>x</mi><mrow><mo>(</mo><mi>j</mi><mo>+</mo><mn>1</mn><mo>)</mo></mrow></msup><mo>=</mo>
+            <msup><mi>x</mi><mrow><mo>(</mo><mi>j</mi><mo>)</mo></mrow></msup><mo>+</mo>
+            <mfrac><mn>1</mn><mi>K</mi></mfrac>
+            <msub><mi>v</mi><mi>θ</mi></msub><mo>(</mo><msup><mi>x</mi><mrow><mo>(</mo><mi>j</mi><mo>)</mo></mrow></msup><mo>,</mo><msub><mi>u</mi><mi>j</mi></msub><mo>,</mo><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><mover><mi>z</mi><mo>^</mo></mover><mo>)</mo>
+          </math>
+        </div>
+
+        <div class="math-box">
+          <div class="eq-label"><span>3) HM-2 可微世界模型闭环 RL 目标（直接反向传播穿过 f_ξ 与 K 步流求解器）</span><span>HM-2 Eq. (7)(8)</span></div>
+          <math display="block">
+            <munder><mi>max</mi><mrow><mi>ϕ</mi><mo>,</mo><mi>θ</mi></mrow></munder><mspace width="0.3em"/>
+            <mi mathvariant="double-struck">E</mi><mo>[</mo>
+            <munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>L</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+            <msub><mi>w</mi><mi>k</mi></msub><msub><mi>r</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>+</mo>
+            <msub><mi>w</mi><mi>L</mi></msub><msub><mi>V</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>L</mi></mrow></msub><mo>,</mo><msub><mover><mi>C</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>L</mi></mrow></msub><mo>)</mo><mo>]</mo>
+            <mo>,</mo><mspace width="0.8em"/>
+            <msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo>
+            <msub><mi>f</mi><mi>ξ</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>a</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>c</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>)</mo>
+          </math>
+        </div>
+
+        <div class="math-box">
+          <div class="eq-label"><span>4) HM-1.5 退火 Top-K 路由与参考条件残差门控</span><span>HM-1.5 Eq. (2)(3)</span></div>
+          <math display="block">
+            <mi>w</mi><mo>(</mo><mi>z</mi><mo>,</mo><mi>s</mi><mo>)</mo><mo>=</mo>
+            <mo>(</mo><mn>1</mn><mo>−</mo><mi>s</mi><mo>)</mo><msub><mi>entmax</mi><mrow><mn>1</mn><mo>+</mo><mi>s</mi></mrow></msub><mo>(</mo><mi>z</mi><mo>)</mo><mo>+</mo>
+            <mi>s</mi><mspace width="0.15em"/><msub><mi>q</mi><mi>K</mi></msub><mo>(</mo><mi>z</mi><mo>)</mo>
+            <mo>,</mo><mspace width="0.9em"/>
+            <mi>h</mi><mo>(</mo><mi>x</mi><mo>,</mo><mi>r</mi><mo>)</mo><mo>=</mo>
+            <msub><mi>f</mi><mi>shared</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>+</mo>
+            <mi>g</mi><mo>(</mo><mi>r</mi><mo>)</mo>
+            <munder><mo>∑</mo><mrow><mi>i</mi><mo>∈</mo><msub><mi>T</mi><mi>K</mi></msub><mo>(</mo><mi>r</mi><mo>)</mo></mrow></munder>
+            <msub><mi>w</mi><mi>i</mi></msub><mo>(</mo><mi>r</mi><mo>)</mo><msub><mi>f</mi><mi>i</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo>
+          </math>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:18%">变量</th>
+                <th style="width:24%">维度 / 取值</th>
+                <th>物理含义与设计要点</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>C</mi><mi>t</mi></msub></math></td>
+                <td class="num">10×93 ; 5×142</td>
+                <td>HM-2 输入：10 帧本体历史（重力+角速度+29 关节位/速/上步动作）；5 个目标槽（14 link 3D+6D 位姿、掩码、倒计时 τ−t、有效位）。</td>
+              </tr>
+              <tr>
+                <td><math><mover><mi>z</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">X</mi><mi>t</mi></msub></math></td>
+                <td class="num">ℝ⁶⁴ ; 5×228 (H=5)</td>
+                <td>L2 归一化指令潜变量（推理用确定性均值 μ̂_φ）；流解码器联合生成的 5 步未来全身状态 (199d) + 关节动作 (29d)，仅执行首步 aₜ。</td>
+              </tr>
+              <tr>
+                <td><math><mi>K</mi><mo>,</mo><mspace width="0.2em"/><mi>L</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>f</mi><mi>ξ</mi></msub></math></td>
+                <td class="num">K=5 ; L≤32</td>
+                <td>流积分步数（K=5 在精度/显存/延迟间最优）；想象展开步长；广义坐标动力学模型，输入特权物理参数 cₜ（对 Actor 隐藏）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>r</mi><mo>,</mo><mspace width="0.2em"/><mi>s</mi><mo>,</mo><mspace width="0.2em"/><mi>g</mi><mo>(</mo><mi>r</mi><mo>)</mo></math></td>
+                <td class="num">144d ; s∈[0,1] ; g∈[0,1]</td>
+                <td>HM-1.5 未来 4 帧参考特征（36×4）；退火进度 s 从 0（稠密 softmax）过渡到 1（硬 Top-2）；线性裁剪门控，参考未知时自动退回通才。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" id="sec-bench">
+        <div class="sec-head">
+          <h2>4. 核心定量评测、算力与端侧延迟对比</h2>
+          <span class="badge badge-muted">HumanTracker · MotionChallenge · 稀疏指令</span>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">HumanTracker 零样本泛化（2,500 条未见动作）</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>方法</th><th>Overall SR ↑</th><th>Avg SR ↑</th><th>MPJPE ↓</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>HM-1.5</strong> (Dense)</td><td class="num best">90.36%</td><td class="num">75.61%</td><td class="num">0.0606</td></tr>
+                  <tr><td><strong>HM-2</strong> (Dense)</td><td class="num">90.04%</td><td class="num best">76.78%</td><td class="num best">0.0580</td></tr>
+                  <tr><td>SONIC 1.1</td><td class="num">89.56%</td><td class="num">72.58%</td><td class="num">0.1094</td></tr>
+                  <tr><td>HEFT</td><td class="num">88.16%</td><td class="num">70.58%</td><td class="num">0.0621</td></tr>
+                  <tr><td>ScaleBFM-M</td><td class="num">86.52%</td><td class="num">69.35%</td><td class="num">0.0933</td></tr>
+                  <tr><td>HM v1.4.0</td><td class="num">82.24%</td><td class="num">65.15%</td><td class="num">0.0962</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">MotionChallenge BONES-SEED（129,561 条）</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>方法</th><th>XY ↓(mm)</th><th>World ↓(mm)</th><th>SR ↑</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>HM-1.5</strong></td><td class="num best">17.66</td><td class="num best">76.64</td><td class="num">99.2%</td></tr>
+                  <tr><td><strong>HM-2</strong></td><td class="num">19.66</td><td class="num">104.57</td><td class="num">99.3%</td></tr>
+                  <tr><td>HEFT PMG</td><td class="num">27.41</td><td class="num">123.24</td><td class="num">99.2%</td></tr>
+                  <tr><td>ScaleBFM-M</td><td class="num">30.81</td><td class="num">183.01</td><td class="num best">99.8%</td></tr>
+                  <tr><td>SONIC Orig.</td><td class="num">33.48</td><td class="num">111.65</td><td class="num">99.8%</td></tr>
+                  <tr><td>HM v1.4.0</td><td class="num">43.22</td><td class="num">173.10</td><td class="num">98.1%</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">HM-2 稀疏指令 SOTA 对比（Mixed 时间稀疏 / 5-pt）</div>
+            <div class="hm-bar-row">
+              <span>HM-2 14-pt Global</span>
+              <div class="bar-track"><div class="bar-fill" style="width:50.4%;background:var(--green)"></div></div>
+              <span class="num best">6.05 cm</span>
+            </div>
+            <div class="hm-bar-row">
+              <span>HM-2 5-pt Global</span>
+              <div class="bar-track"><div class="bar-fill" style="width:52.3%;background:var(--accent)"></div></div>
+              <span class="num best">6.28 cm</span>
+            </div>
+            <div class="hm-bar-row">
+              <span>METATRON G1 5-pt</span>
+              <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--muted)"></div></div>
+              <span class="num">12.00 cm</span>
+            </div>
+            <div class="hm-bar-row">
+              <span>HM-2 5-pt HT Avg SR</span>
+              <div class="bar-track"><div class="bar-fill" style="width:75.9%;background:var(--green)"></div></div>
+              <span class="num best">75.92%</span>
+            </div>
+            <div class="hm-bar-row">
+              <span>ScaleBFM-M 5-pt SR</span>
+              <div class="bar-track"><div class="bar-fill" style="width:69.3%;background:var(--muted)"></div></div>
+              <span class="num">69.29%</span>
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">训练算力（对数感知）与 Orin NX 端侧延迟（20 ms 预算）</div>
+            <div class="hm-bar-row">
+              <span>HM-1 训练算力</span>
+              <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--muted)"></div></div>
+              <span class="num">9,200 h</span>
+            </div>
+            <div class="hm-bar-row">
+              <span>HM-2 训练算力</span>
+              <div class="bar-track"><div class="bar-fill" style="width:24%;background:var(--amber)"></div></div>
+              <span class="num">979 h</span>
+            </div>
+            <div class="hm-bar-row">
+              <span>HM-1.5 训练算力</span>
+              <div class="bar-track"><div class="bar-fill" style="width:6%;background:var(--green)"></div></div>
+              <span class="num best">83 h</span>
+            </div>
+            <div class="hm-bar-row">
+              <span>HoloDeploy v1.4.1</span>
+              <div class="bar-track"><div class="bar-fill" style="width:6.3%;background:var(--green)"></div></div>
+              <span class="num best">1.25 ms</span>
+            </div>
+            <div class="hm-bar-row">
+              <span>HM-2 Orin 推理 (K=5)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:32%;background:var(--accent)"></div></div>
+              <span class="num">6.40 ms</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="sec-redteam">
+        <div class="sec-head">
+          <h2>5. 红队反证点评与证据溯源</h2>
+          <span class="badge badge-muted">定量短板与适用边界</span>
+        </div>
+        <div class="callout callout-amber">
+          <ul class="risk-list">
+            <li><strong>开源进度差：</strong>HM-1.5 权重与完整代码已开源；但 HM-2 目前仅放出 <code>v2.0.0</code> 权重，论文主推的 <code>v2.1</code>（含 SuperMimic 世界模型闭环 RL 训练代码）尚在准备中。</li>
+            <li><strong>Jerk 与自然度短板：</strong>HM-2 因流解码器每步独立采样初始噪声，关节 Jerk 仍达 <code>340.5 rad/s³</code>（高于 ScaleBFM-M 的 <code>220.1</code>）；HM-1.5 在 HumanTracker 上 HumanScore 仅 <code>38.80</code>，低于 SONIC (<code>50.07</code>) 和 HEFT (<code>47.25</code>)。</li>
+            <li><strong>接触与地形边界：</strong>两代世界模型均只建模<strong>平地刚体动力学</strong>，不显式建模物体动力学与复杂非结构化地形（跨构型 v3 与复杂地形 v4 仍在规划中）；碰撞剧烈切换时，学习到的世界模型梯度与真实物理引擎存在偏差。</li>
+            <li><strong>“Any Command”仍处早期：</strong>HM-2 尚未原生集成自然语言/音乐等多模态适配器（仅验证了 1/3/5/14 点位姿 + 乒乓球落点 token 扩展），单点高速指令受物理极限饱和在 <code>~2 m/s</code>；Ground 类起身/倒地动作成功率仍仅 <code>~29%</code>。</li>
+          </ul>
+        </div>
+
+        <details class="fold">
+          <summary>证据溯源与核验边界</summary>
+          <ul>
+            <li><strong>一手来源</strong>：<code>arXiv:2611.39976</code>（HoloMotion-1.5）、<code>arXiv:2611.41643</code>（HoloMotion-2 Technical Report）、<code>arXiv:2605.15336</code>（HoloMotion-1）及官方开源部署栈 HoloDeploy v1.4.1。</li>
+            <li><strong>工程选型边界</strong>：纯动作跟踪/小集群微调优先 HM-1.5（Stage 1 消融表明 1 卡 16h 优于 16 卡 1h）；对接 VLA/VR 稀疏遥操关注 HM-2（当前可直接拉取 HuggingFace <code>v2.0.0</code> 权重）。</li>
+          </ul>
+        </details>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js" defer></script>
+</body>
+</html>

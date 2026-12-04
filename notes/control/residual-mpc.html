@@ -449,8 +449,44 @@
       </section>
 
       <section class="card" id="sec-details">
-        <h2>5. 奖励设计与实现/消融细节（按需展开）</h2>
-        <p>本文刻意放弃步态/抬脚高度/滞空时间等复杂奖励整形，只保留 10 项极简奖励，用来检验“MPC 能否作为物理先验自然把 RL 引导到合理步态流形”。</p>
+        <div class="sec-head">
+          <h2>5. 定量实验对比、奖励设计与消融细节</h2>
+          <span class="badge badge-muted">Section V-B / V-C · Fig. 6–17 · Table I</span>
+        </div>
+        <p>本文刻意放弃步态/抬脚高度/滞空时间等复杂奖励整形，只保留 10 项极简奖励，用来检验“MPC 能否作为物理先验自然把 RL 引导到合理步态流形”。以下为原文 Section V 的核心定量实测对比：</p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">三种控制器同奖励对比（Table I · 1,000 PPO iters）</div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>指标</th><th>MPC-only</th><th>Residual MPC</th><th>End-to-End RL</th></tr></thead>
+                <tbody>
+                  <tr><td>训练墙钟时间</td><td class="num">—</td><td class="num">3–4 h (8×慢)</td><td class="num best">~30 min</td></tr>
+                  <tr><td>收敛步态形态</td><td>正常但易倒</td><td class="best">自然迈步+足跟触地</td><td>踝部高频抖动“滑行”</td></tr>
+                  <tr><td>2.5 rad/s 转向自碰撞</td><td>膝盖持续碰撞</td><td class="best">惩罚降至 ≈ 0</td><td>依赖仿真接触漏洞</td></tr>
+                  <tr><td>OOD 步态/起伏地形</td><td>立即失效</td><td class="best">零样本通过</td><td>无法安全迁移真机</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">相对纯 MPC 的定量性能增益（Fig. 10–14）</div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>评测维度</th><th>基准设定</th><th>Residual 实测增益</th></tr></thead>
+                <tbody>
+                  <tr><td>前向速度可行域 <code>v_x</code></td><td>95% KDE, 误差 &lt; 0.25 m/s</td><td class="num best">+78%</td></tr>
+                  <tr><td>侧向速度可行域 <code>v_y</code></td><td>95% KDE, 误差 &lt; 0.25 m/s</td><td class="num best">+12%</td></tr>
+                  <tr><td>偏航角速度可行域 <code>ω_z</code></td><td>95% KDE, 误差 &lt; 0.25 m/s</td><td class="num best">+9%</td></tr>
+                  <tr><td>MPC 融合方式消融</td><td>Joint-Joint / Joint-Torque / Torque</td><td><strong>Joint-Torque</strong> 最稳；纯 Torque 显著最差</td></tr>
+                  <tr><td>MIT Humanoid 真机</td><td>CPU 单线程 200–300 Hz</td><td>前走 / 侧走 / 转向零样本部署</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
 
         <details class="fold">
           <summary>Table I · 极简 10 项奖励函数与权重</summary>
@@ -485,18 +521,22 @@
       </section>
 
       <section class="card" id="sec-redteam">
-        <h2>6. 红队边界点评与证据溯源</h2>
+        <div class="sec-head">
+          <h2>6. 红队反证点评与证据溯源</h2>
+          <span class="badge badge-muted">原文定量短板与工程边界</span>
+        </div>
         <div class="callout callout-red">
-          <div class="callout-title">高昂的编译与训练吞吐门槛</div>
+          <div class="callout-title">高昂的编译与 8× 训练墙钟门槛（Table II &amp; Sec. V-B）</div>
           <ul>
-            <li><code>f_KKT</code>（105 万条指令，编译 ~31.8 min）与 <code>f_Ruiz</code>（~25.5 min）一次性编译成本高，且每个仿真步仍需 ~492 ms，相比纯 RL（毫秒级/步）训练吞吐低 1–2 个数量级，不利于快速迭代超参或做超大规模多任务预训练。</li>
+            <li><code>f_KKT</code>（105 万条指令，编译 <code>31.8 min</code>）+ <code>f_Ruiz</code>（<code>25.5 min</code>）一次性编译合计近 <strong>1 小时</strong>；且 1,000 环境单步评估仍需 <code>492.82 ± 2.8 ms</code>，导致 1,000 次 PPO 迭代需 <strong>3–4 小时</strong>（比同机 End-to-End RL 的 <code>~30 min</code> <strong>慢约 8×</strong>），不利于快速超参搜索或大规模多任务预训练。</li>
           </ul>
         </div>
         <div class="callout callout-amber">
-          <div class="callout-title">架构与任务边界</div>
+          <div class="callout-title">红方反证：评测边界与盲走失效场景（Sec. V &amp; Fig. 13）</div>
           <ul>
-            <li><strong>固定接触相位先验</strong>：MPC 仍依赖预定义步态相位（0.8s 周期）与固定 4 接触点模型，遇到大台阶、非周期跃障或复杂全身多接触（手扶墙、搬运）时，固定 MPC 先验反而可能成为残差策略需要强力“对抗”的阻力。</li>
-            <li><strong>未覆盖上肢与视觉感知</strong>：目前仅验证纯本体盲走 + 10 DoF 腿部残差；若扩展到全身操作（Whole-Body Loco-Manipulation）或高程图/视觉感知，MPC 建模复杂度与 cuDSS KKT 矩阵规模会急剧膨胀。</li>
+            <li><strong>未与外部 SOTA 人形 RL 横向对打</strong>：作者在 Section V 明确说明本文仅隔离对比了“纯 MPC”与“同极简 10 项奖励的 End-to-End RL”，<strong>并未给出与成熟调参 SOTA RL 人形控制器的绝对性能对比</strong>（例如抗大冲量推搡上限、最高奔跑速度）。</li>
+            <li><strong>离散大台阶仍会绊脚</strong>：原文 Fig. 13 明确承认，在无视觉/高程图输入下，面对高差明显的离散台阶地形，残差策略的足端仍会出现偶发绊脚（feet occasionally caught）。</li>
+            <li><strong>固定 4 接触点相位先验与仅腿部 10 DoF</strong>：MPC 依赖预定义 0.8s 步态相位；若扩展到全身多接触操作（手扶墙、搬运）或视觉感知，MPC 建模与 cuDSS KKT 矩阵规模会急剧膨胀。</li>
           </ul>
         </div>
         <div class="callout callout-green">
@@ -509,8 +549,8 @@
         <details class="fold">
           <summary>证据溯源与核验边界</summary>
           <ul>
-            <li><strong>核验来源</strong>：arXiv:2510.12717 原始论文全文（Eq. 3 / 4–5 / 16–19 / 20–21 / 22–25 / 27、Table I、Table II）。</li>
-            <li><strong>未披露/待源码确认项</strong>：具体 PD 增益矩阵 <code>K_p, K_d</code> 逐关节数值与部分域随机化范围以开源代码实现为准；本页未做任何外推补全。</li>
+            <li><strong>核验来源</strong>：arXiv:2510.12717 原始论文全文（Eq. 3 / 4–5 / 16–19 / 20–21 / 22–25 / 27、Table I、Table II、Section V-A/B/C 及 Fig. 4–17）。</li>
+            <li><strong>未披露/待源码确认项</strong>：具体 PD 增益矩阵 <code>K_p, K_d</code> 逐关节数值与完整域随机化范围以开源代码实现为准；本页未做任何外推补全。</li>
           </ul>
         </details>
       </section>
