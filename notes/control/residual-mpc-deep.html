@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Residual MPC 零基础全栈精讲：从浮基动力学与 ADMM 到 GPU 并行残差强化学习</title>
+  <meta name="note-title" content="Residual MPC 零基础全栈精讲：从浮基动力学与 ADMM 到 GPU 并行残差强化学习" />
+  <meta name="description" content="面向零基础读者的 Residual MPC (MIT Biomimetic Robotics Lab, arXiv:2510.12717) 教科书级精讲：从欠驱动浮基刚体动力学、为什么传统 MPC 塞不进 RL、SQP/KKT/ADMM 与 cuDSS 一次分解 25 次回代手算算例，到三种力矩融合安全性证明与触地前负向对抗吸收冲击机理。" />
+  <meta name="category" content="control" />
+  <meta name="tags" content="Tutorial, Residual MPC, Humanoid, ADMM, cuDSS, CusADi, Sim2Real" />
+  <meta name="date" content="2026-12-04" />
+  <meta name="arxiv" content="2510.12717" />
+  <meta name="venue" content="零基础全栈精讲版 · MIT Humanoid" />
+  <meta name="edition" content="deep" />
+  <meta name="parent-note" content="notes/control/residual-mpc.html" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="residual-mpc.html">← 切换至专家速查版</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2510.12717" target="_blank" rel="noopener">arXiv:2510.12717</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">精讲目录</div>
+      <ul>
+        <li><a href="#sec-prereq">0. 零基础前置概念地图</a></li>
+        <li><a href="#sec-why">1. 核心死结与 GPU 破局</a></li>
+        <li><a href="#sec-loop">2. 100 Hz 全系统闭环流水线</a></li>
+        <li><a href="#sec-math">3. 张量布局与公式手算推导</a></li>
+        <li><a href="#sec-eng">4. 极简奖励与触地前对抗机理</a></li>
+        <li><a href="#sec-exp">5. 读懂速度边界与真机实验</a></li>
+        <li><a href="#sec-code">6. 复现与跨平台迁移蓝图</a></li>
+        <li><a href="#sec-redteam">7. 四层边界与延伸阅读</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">零基础全栈精讲版</span>
+          <span class="badge badge-green">MIT Biomimetic Robotics Lab · arXiv:2510.12717</span>
+          <span class="badge badge-muted">MIT Humanoid · 24-DoF · 100 Hz</span>
+        </div>
+        <h1>Residual MPC 零基础全栈精讲：从浮基动力学与 ADMM 到 GPU 并行残差强化学习</h1>
+        <p class="subtitle">这是一份写给聪明但零 MPC/QP/KKT/ADMM/人形控制背景读者的教科书级精讲。我们将从“为什么人形机器人躯干没人推也能走、为什么以前没人把 MPC 塞进 GPU 强化学习”讲起，用 1 维手算算例拆解 ADMM 与稀疏 <code>LDLᵀ</code> 分解复用，再逐符号打通 Eq. (3)–(27)、三种力矩融合的数学安全性证明，以及足底触地前“负向对抗缓冲”的物理本质。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">24-DoF (6+18)</div>
+            <div class="kpi-lbl">6 维无人推的浮基 + 10 腿 + 8 臂电机（4 足底接触点）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">1× Fac + 25× Solve</div>
+            <div class="kpi-lbl">cuDSS 稀疏 LDLᵀ 分解一次，ADMM 复用回代 25 轮（T=12 视界）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">100 Hz / 200–300 Hz</div>
+            <div class="kpi-lbl">GPU 训练闭环频率 vs 机载单线程 CPU OSQP 最高吞吐</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">v_x +78%</div>
+            <div class="kpi-lbl">极简 10 项奖励下相对纯 MPC 的 95% KDE 前向速度可行域扩张</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 0 -->
+      <section class="card" id="sec-prereq">
+        <div class="sec-head">
+          <h2>0. 零基础前置概念地图（5 分钟补齐控制论 + 强化学习背景）</h2>
+          <span class="badge badge-muted">浮基物理 · 摩擦锥 · MPC vs PPO · SQP/KKT/ADMM</span>
+        </div>
+
+        <h3>0.1 什么是欠驱动浮基动力学与地面摩擦锥？</h3>
+        <p>想象一台约 <code>25 kg</code> 重的双足人形机器人（<strong>MIT Humanoid</strong>）。描述它此刻的全身姿态需要多少个数字？共有 <code>24</code> 个广义坐标 <code>q ∈ ℝ²⁴</code>：</p>
+        <ul>
+          <li><strong>前 <code>6</code> 维是“浮基”（Floating Base）</strong>：躯干在三维空间里的位置 <code>(x, y, z)</code> 和朝向 <code>(roll, pitch, yaw)</code>。这 6 个自由度上<strong>没有任何电机、喷气背包或“上帝之手”直接推它</strong>，因此称为<strong>欠驱动（Underactuated）</strong>。</li>
+          <li><strong>后 <code>18</code> 维是“驱动关节”</strong>：双腿 <code>10</code> 个电机 + 双臂 <code>8</code> 个电机（<code>n_j = 18</code>）。机器人唯一能移动躯干的办法，是用这 18 个电机蹬地，让脚底的 <code>n_c = 4</code> 个接触点（左右脚的脚尖、脚跟）受到地面反作用力 <code>F ∈ ℝ¹²</code>。</li>
+          <li><strong>地面摩擦锥约束 <code>‖F_xy‖ ≤ μ F_z</code></strong>：地板只能向上顶（法向力 <code>F_z ≥ 0</code>），不能像强力胶一样把脚往下吸（不能拉）；同时水平蹬地的切向力 <code>‖F_xy‖</code> 不能超过静摩擦上限 <code>μ F_z</code>，否则一脚蹬滑直接劈叉摔倒。</li>
+        </ul>
+
+        <h3>0.2 控制界两大门派：象棋大师 MPC vs 散打选手 PPO</h3>
+        <div class="intuition-box">
+          <div class="intuition-title">门派直觉对比：为什么两个高手的缺点正好互补？</div>
+          <ul style="margin:4px 0 0;">
+            <li><strong>模型预测控制（MPC）= 拿着物理课本往前算 12 步棋的象棋大师</strong>：每 <code>10 ms</code>（<code>100 Hz</code>）看一眼当前身体状态，用牛顿力学公式求解一次最优化问题，规划未来 <code>T = 12</code> 步（约零点几秒）身体该怎么倾、脚底该踩出多大反力才能既不打滑又能跟上目标速度，然后取第 1 步指令下发执行。<strong>优点</strong>：物理可解释极强、天然尊重摩擦锥、不用“摔一万次”也能迈出标准步态；<strong>缺点</strong>：一遇到未知坑洼地面（踏空或提前磕脚）、高转速下自己膝盖撞膝盖（碰撞未写进公式），或者建模稍有误差，预测轨迹立刻崩盘摔倒。</li>
+            <li><strong>无模型强化学习（End-to-End PPO）= 蒙眼摔一万次练出肌肉反射的散打选手</strong>：不背物理课本，直接在仿真器里靠试错拿奖励。<strong>优点</strong>：经过随机扰动锤炼后抗撞击、盲走崎岖地面极强；<strong>缺点</strong>：极其依赖工程师写几十条复杂“保姆级奖励”（抬脚多高、滞空多久、左右脚怎么轮流落地）。如果只给“往前走”的极简奖励，PPO 经常钻仿真器的物理漏洞——学出“双脚不离地、靠脚踝每秒抖动几十次像滑冰一样往前蹭”的畸形步态（根本不敢部署到真机上）。</li>
+            <li><strong>Residual MPC 的绝妙融合</strong>：让象棋大师 MPC 先输出一套规矩、物理可行的基准关节力矩 <code>τ_MPC</code>（充当强力先验 / Warm Start），旁边站一个<strong>零初始化</strong>的轻量小神经网络 <code>π_ψ</code> 只输出腿部微调修正量！刚起步时网络输出为 <code>0</code>，机器人稳稳按 MPC 迈步；训练过程中网络只花很少力气学会“在 MPC 算不准的地方轻轻修一把”（比如把重心抬高躲开膝盖碰撞、踩空时用脚踝卸力）。</li>
+          </ul>
+        </div>
+
+        <h3>0.3 三分钟听懂 SQP、QP、KKT 矩阵与 ADMM</h3>
+        <p>为什么以前没人敢把非线性 MPC 直接放进 GPU 并行 RL 训练？因为解一次非线性优化要经过四道关卡，其中最慢的一步往往让人望而却步：</p>
+        <ol style="margin:4px 0 10px;padding-left:18px;font-size:13px;">
+          <li><strong>NLP → SQP（序列二次规划）</strong>：刚体旋转和碰撞是非线性的（非线性规划 NLP）。在真实机器人 <code>100 Hz</code> 控制下没有时间迭代几十轮，因此采用 <strong>Real-Time Iteration（实时迭代）</strong>：每控制步只做 <strong>1 次线性化</strong>（单步 SQP），把弯曲的问题变成一个标准的凸二次规划（<strong>QP</strong>）子问题。</li>
+          <li><strong>为什么 QP 还不能直接写成一个矩阵求逆？</strong> 如果只有等式约束（比如牛顿方程），直接解一个大型线性方程组（<strong>KKT 矩阵</strong>）一步就能得出答案。但 MPC 里有大量<strong>不等式约束</strong>（摩擦锥 <code>‖F_xy‖ ≤ μ F_z</code>、关节限位 <code>q_min ≤ q ≤ q_max</code>），不能直接靠矩阵求逆一步解决。</li>
+          <li><strong>ADMM（交替方向乘子法，OSQP 的核心）如何破局？</strong> 像内点法（Interior-Point）每迭代一步都要改写矩阵并重新做昂贵的矩阵分解；而 ADMM 巧妙地把问题拆成两半交替做：<strong>一半只解等式线性系统（矩阵 <code>A_K</code> 全程固定不变！）</strong>，另一半只做极便宜的逐元素裁剪投影（把超出的力按摩擦锥/限位截断）。</li>
+        </ol>
+
+        <div class="worked-box">
+          <div class="worked-title">1 维约束 QP 手算算例：为什么“矩阵 A_K 只分解一次、回代复用 25 轮”就能解出不等式约束？</div>
+          <p style="margin:0 0 5px;">考虑一个极简 1 维带限制的二次规划：最小化 <code>f(x) = 0.5 x² − 3x</code>，约束为 <code>0 ≤ x ≤ 1.2</code>。不加约束时抛物线最低点在 <code>x = 3</code>；加上限后真正的最优解显然死死卡在右边界 <code>x* = 1.2</code>。</p>
+          <p style="margin:0 0 5px;">ADMM 引入一个辅助复制变量 <code>z</code>（专门负责被裁剪进 <code>[0, 1.2]</code>）和惩罚/对偶记忆变量 <code>y</code>（记录“<code>x</code> 想冲出边界多远”，设罚因子 <code>ρ = 1</code>）：每轮迭代永远只做三步：</p>
+          <ul style="margin:0;">
+            <li><strong>步骤 A（解固定线性方程）</strong>：解 <code>(1 + ρ) x_next = 3 + ρ z − y</code>，即 <code>2 x_next = 3 + z − y</code>。注意<strong>左边的系数矩阵 <code>2</code> 永远不变</strong>！</li>
+            <li><strong>步骤 B（简单裁剪投影）</strong>：<code>z_next = clip(x_next + y, 0, 1.2)</code>（相当于对摩擦锥/限位截断）。</li>
+            <li><strong>步骤 C（更新记忆对偶项）</strong>：<code>y_next = y + (x_next − z_next)</code>。</li>
+            <li><strong>代入数字手算（从 <code>z_0 = 1.2, y_0 = 0</code> 出发）</strong>：<br/>
+              第 1 轮：<code>2 x_1 = 3 + 1.2 − 0 = 4.2 ⇒ x_1 = 2.1</code>（无约束想往外冲）→ 裁剪 <code>z_1 = clip(2.1, 0, 1.2) = 1.2</code> → 记账 <code>y_1 = 0 + (2.1 − 1.2) = +0.9</code>。<br/>
+              第 2 轮：<code>2 x_2 = 3 + 1.2 − 0.9 = 3.3 ⇒ x_2 = 1.65</code> → 裁剪 <code>z_2 = 1.2</code> → 记账 <code>y_2 = 0.9 + (1.65 − 1.2) = +1.35</code>。<br/>
+              第 3 轮：<code>2 x_3 = 3 + 1.2 − 1.35 = 2.85 ⇒ x_3 = 1.425</code> → …… 连续跑 25 轮，左边系数 <code>2</code> 从未重算，<code>x</code> 几何级数收敛到 <code>1.2</code>，<code>y</code> 收敛到真实拉格朗日乘子 <code>1.8</code>！</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-why">
+        <div class="sec-head">
+          <h2>1. 核心工程死结与破局：为什么以前没人能把非线性 MPC 塞进 GPU 并行 RL？</h2>
+          <span class="badge badge-muted">原文 §I &amp; §III-C · CusADi + Ruiz + NVIDIA cuDSS</span>
+        </div>
+        <p>做过传统控制的人都知道 MPC 好，做过强化学习的人都知道 GPU 上千环境并行快。但要把两者拧成一股绳——在 <strong>IsaacGym 的 <code>2,048</code> 个并行机器人环境里，以 <code>100 Hz</code> 同步运行全动力学 MPC</strong>——到底卡在哪里？</p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">传统 CPU 方案的双重死穴（以 DTC 为例）</div>
+            <p style="margin:0;font-size:12.4px;"><code>2,048</code> 个环境 × <code>100 Hz</code> = <strong>每秒必须求解 204,800 次非线性 MPC 优化</strong>！如果用 CPU 求解（哪怕是 10 核 i9-10900K 并行），不仅算力远远不够，而且每 10 毫秒还要把 2,048 个机器人的状态从 GPU 显存拷到 CPU 内存、算完再拷回 GPU——PCIe 传输延迟直接拖垮吞吐。例如先驱工作 DTC（Jenelten et al.）只能动用大型 CPU 集群，且被迫把训练期 MPC 降频到 <code>2–3 Hz</code>，依然耗费数周才收敛。</p>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">MIT 破局组合拳：CusADi + Ruiz + cuDSS</div>
+            <ul style="margin:4px 0 0;font-size:12.3px;">
+              <li><strong>1. CusADi 消除 PCIe 拷贝与分支</strong>：把 CasADi 符号计算图直接编译成无条件分支的 GPU CUDA C 内核（<code>f_init</code>, <code>f_param</code>, <code>f_KKT</code>, <code>f_Ruiz</code>, <code>f_ADMM</code>, <code>f_RNEA</code>），数千个环境全程在显存内原地并行。</li>
+              <li><strong>2. Ruiz 矩阵平衡预条件</strong>：把尺度相差几个数量级的矩阵行/列缩放均衡，防止病态条件数让 GPU 浮点求解炸裂。</li>
+              <li><strong>3. NVIDIA cuDSS 批量稀疏 <code>LDLᵀ</code></strong>：CasADi 原生符号分解 KKT 矩阵会展开成数百万条指令导致编译爆内存；作者把最难的矩阵分解交给 GPU 稀疏直接求解库 <code>cuDSS</code>，每步只分解 <strong>1 次</strong>（<code>81.75 ms</code> / 1k envs），然后 <code>25</code> 轮 ADMM 全程复用三角因子做极快回代（单次 <code>12.72 ms</code>）！</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-loop">
+        <div class="sec-head">
+          <h2>2. 100 Hz 全系统闭环流水线（训练期 GPU vs 真机 CPU 部署）</h2>
+          <span class="badge badge-muted">原文 Fig. 2 &amp; Alg. 1–2 · 双支路力矩层耦合</span>
+        </div>
+        <p>整个控制系统在<strong>训练期和真机部署期都严格运行在 <code>100 Hz</code></strong>（每 <code>10 ms</code> 一拍）。但求解 MPC 的硬件引擎做到了“无缝同构切换”：训练时在 GPU 上用 <code>CusADi + cuDSS</code> 并发跑 <code>2,048</code> 个环境；真机上只有 <code>1</code> 台机器人，直接切换成单线程 CPU 跑成熟 C++ 库 <code>OSQP</code>（单线程算力上限达 <code>200–300 Hz</code>，留足 2–3 倍计算余量）。</p>
+
+        <div class="diag-head">
+          <div class="diag-legend">
+            <span class="leg-item"><span class="leg-dot" style="background:var(--accent);"></span>物理先验 MPC 支路</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--green);"></span>残差 RL 支路（仅腿部 10 DoF）</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--amber);"></span>力矩融合节点</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--purple);"></span>仅训练期 PPO 更新闭环</span>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <svg class="diag-svg" viewBox="0 0 720 412" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="ar-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/>
+              </marker>
+              <marker id="ar-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="ar-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="ar-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+            </defs>
+
+            <!-- Top MPC Zone -->
+            <rect x="148" y="10" width="420" height="122" class="zone"/>
+            <text x="160" y="25" class="t-lbl">STEP 1 · MPC 物理先验支路（训练: GPU CusADi+cuDSS · 真机: CPU OSQP 200–300 Hz 能力）</text>
+
+            <!-- Input Node -->
+            <rect x="10" y="100" width="118" height="122" class="box"/>
+            <text x="20" y="119" class="t-k">INPUT · 100 Hz</text>
+            <text x="20" y="137" class="t-h">本体状态 &amp; 指令</text>
+            <text x="20" y="155" class="t-s">q, q̇ ∈ ℝ²⁴ (IMU+编码器)</text>
+            <text x="20" y="170" class="t-s">速度/高度指令 c ∈ ℝ⁴</text>
+            <text x="20" y="185" class="t-s">步态相位 ϕ ∈ {0,1}⁴</text>
+            <text x="20" y="201" class="t-s">无视觉/无足底力传感器</text>
+
+            <!-- MPC 1: KKT + Ruiz -->
+            <rect x="160" y="36" width="122" height="84" class="box-mpc"/>
+            <text x="170" y="53" class="t-k" style="fill:var(--accent);">CusADi CUDA</text>
+            <text x="170" y="70" class="t-h">浮基 KKT 组装</text>
+            <text x="170" y="86" class="t-s">T=12, 仅取前 6 行动力学</text>
+            <text x="170" y="101" class="t-s">f_KKT + f_Ruiz</text>
+            <text x="170" y="114" class="t-s">(51.11 ms / 1k envs)</text>
+
+            <!-- MPC 2: cuDSS + ADMM -->
+            <rect x="300" y="36" width="130" height="84" class="box-mpc"/>
+            <text x="310" y="53" class="t-k" style="fill:var(--accent);">cuDSS + ADMM</text>
+            <text x="310" y="70" class="t-h">单步 SQP 求解</text>
+            <text x="310" y="86" class="t-s">LDLᵀ 1× (81.75 ms)</text>
+            <text x="310" y="101" class="t-s">回代+投影 25× (70.7%)</text>
+            <text x="310" y="114" class="t-s">输出 q*, q̇*, F*, V_MPC</text>
+
+            <!-- MPC 3: RNEA + PD -->
+            <rect x="448" y="36" width="108" height="84" class="box-mpc"/>
+            <text x="458" y="53" class="t-k" style="fill:var(--accent);">逆动力学</text>
+            <text x="458" y="70" class="t-h">RNEA + PD</text>
+            <text x="458" y="86" class="t-s">首步最优解转力矩</text>
+            <text x="458" y="101" class="t-s">τ_MPC ∈ ℝ¹⁸</text>
+            <text x="458" y="114" class="t-s">(f_RNEA: 0.27 ms)</text>
+
+            <!-- RL Zone: Residual Policy -->
+            <rect x="195" y="176" width="184" height="90" class="box-rl"/>
+            <text x="206" y="193" class="t-k" style="fill:var(--green);">STEP 2A · 残差策略 π_ψ</text>
+            <text x="206" y="211" class="t-h">零初始化 MLP (3×256 ELU)</text>
+            <text x="206" y="227" class="t-s">观测 o ∈ ℝ⁵⁴（只喂标量 V_MPC）</text>
+            <text x="206" y="242" class="t-s">刻意屏蔽 MPC 轨迹/力矩防过拟合</text>
+            <text x="206" y="257" class="t-s">输出腿部位置偏移 a ∈ ℝ¹⁰</text>
+
+            <!-- RL Torque Mapping -->
+            <rect x="404" y="176" width="152" height="90" class="box-rl"/>
+            <text x="415" y="193" class="t-k" style="fill:var(--green);">STEP 2B · 安全 PD（式 23）</text>
+            <text x="415" y="211" class="t-h">锚定固定站立角 q̂_leg</text>
+            <text x="415" y="227" class="t-s">τ_res = K_p(a+q̂−q)−K_d q̇</text>
+            <text x="415" y="242" class="t-s">不依赖 q_MPC！即使 MPC</text>
+            <text x="415" y="257" class="t-s">算炸仍保物理弹簧安全回拉</text>
+
+            <!-- Blending -->
+            <rect x="586" y="98" width="122" height="122" class="box-blend"/>
+            <text x="596" y="117" class="t-k" style="fill:var(--amber);">STEP 3 · BLENDING</text>
+            <text x="596" y="135" class="t-h">力矩层融合 (式 24)</text>
+            <text x="596" y="153" class="t-s">τ = τ_MPC + λ S_legᵀ τ_res</text>
+            <text x="596" y="169" class="t-s">λ = 0.1（仅修正双腿 10 轴）</text>
+            <text x="596" y="185" class="t-s">双臂 8 轴纯沿用 MPC</text>
+            <text x="596" y="203" class="t-s">触地前呈负向对抗吸能</text>
+
+            <!-- PPO Update (Bottom-Left, directly below STEP 2A) -->
+            <rect x="195" y="298" width="242" height="78" class="box-env"/>
+            <text x="206" y="316" class="t-k" style="fill:var(--purple);">TRAINING ONLY · PPO + GAE</text>
+            <text x="206" y="334" class="t-h">仅更新残差网络 ψ（MPC 冻结）</text>
+            <text x="206" y="350" class="t-s">每 24 步更新 1 次（~12s/iter, RTX 3090）</text>
+            <text x="206" y="365" class="t-s">MPC 提供 Warm Start 避免踝部滑行作弊</text>
+
+            <!-- Env (Bottom-Right, directly below STEP 3) -->
+            <rect x="466" y="298" width="242" height="78" class="box-env"/>
+            <text x="477" y="316" class="t-k" style="fill:var(--purple);">ENVIRONMENT · SIM / REAL</text>
+            <text x="477" y="334" class="t-h">IsaacGym (2,048 Envs) / 真机</text>
+            <text x="477" y="350" class="t-s">执行合成力矩 τ → 步进下一帧状态</text>
+            <text x="477" y="365" class="t-s">极简 10 项奖励（速度 / 碰撞-1 / 摔倒-100）</text>
+
+            <!-- Arrows routed with zero crossings -->
+            <path d="M 128 135 L 140 135 L 140 78 L 158 78" class="arr-mpc" marker-end="url(#ar-blue)"/>
+            <path d="M 128 192 L 140 192 L 140 221 L 193 221" class="arr-rl" marker-end="url(#ar-green)"/>
+            <path d="M 282 78 L 298 78" class="arr-mpc" marker-end="url(#ar-blue)"/>
+            <path d="M 430 78 L 446 78" class="arr-mpc" marker-end="url(#ar-blue)"/>
+            <path d="M 365 120 L 365 148 L 287 148 L 287 174" class="arr-mpc" marker-end="url(#ar-blue)"/>
+            <text x="294" y="143" class="t-lbl" style="fill:var(--accent);">仅传入 1 维标量 V_MPC</text>
+            <path d="M 556 78 L 647 78 L 647 96" class="arr-mpc" marker-end="url(#ar-blue)"/>
+            <text x="568" y="72" class="t-lbl" style="fill:var(--accent);">τ_MPC (18D)</text>
+            <path d="M 379 221 L 402 221" class="arr-rl" marker-end="url(#ar-green)"/>
+            <path d="M 556 221 L 571 221 L 571 174 L 584 174" class="arr-rl" marker-end="url(#ar-green)"/>
+            <text x="558" y="236" class="t-lbl" style="fill:var(--green);">τ_res</text>
+            <path d="M 647 220 L 647 296" class="arr" marker-end="url(#ar-gray)"/>
+            <text x="654" y="262" class="t-lbl">τ ∈ ℝ¹⁸</text>
+            <path d="M 466 337 L 439 337" class="arr-dash" marker-end="url(#ar-purple)"/>
+            <path d="M 287 298 L 287 268" class="arr-dash" marker-end="url(#ar-purple)"/>
+            <text x="295" y="286" class="t-lbl" style="fill:var(--purple);">PPO 梯度更新 ψ</text>
+            <path d="M 587 376 L 587 398 L 69 398 L 69 224" class="arr" marker-end="url(#ar-gray)"/>
+            <text x="80" y="392" class="t-lbl">下一拍本体状态反馈 (100 Hz)</text>
+          </svg>
+        </div>
+
+        <p><span class="step-badge">STEP 1</span><strong>GPU 批量 MPC 基准规划</strong>：读取当前本体状态 <code>q, q̇</code>、用户指令 <code>c</code> 和步态接触相位 <code>ϕ</code>，通过单步 SQP + 25 轮 ADMM 解出未来 <code>T = 12</code> 步最优轨迹，用 RNEA 逆动力学算出力矩 <code>τ_MPC ∈ ℝ¹⁸</code> 与代价标量 <code>V_MPC ∈ ℝ</code>。</p>
+        <p><span class="step-badge">STEP 2</span><strong>为什么残差网络只看标量 <code>V_MPC</code>，而不看 MPC 预测轨迹或 <code>τ_MPC</code>？</strong> 这是作者在 §IV 踩坑后总结出的核心经验：最初团队也曾把 MPC 的预测轨迹和输出力矩直接喂给神经网络，结果发现<strong>一做 Sim2Sim 或 Sim2Real 迁移就严重掉点</strong>！因为 <code>τ_MPC</code> 和轨迹的数值分布对 IsaacGym 的刚体接触解算器极其敏感。只传 1 个标量 <code>V_MPC</code>（它就像 MPC 的“焦虑指数表”：地形不对或受大扰动时 <code>V_MPC</code> 瞬间飙高），既能提醒网络“MPC 快扛不住了、该加大修正”，又彻底杜绝了策略对特定仿真器 MPC 数值分布的过拟合！</p>
+        <p><span class="step-badge">STEP 3</span><strong>力矩层融合与局部 PPO 更新</strong>：只对双腿 <code>10</code> 个自由度叠加 <code>λ = 0.1</code> 缩放的残差力矩（双臂 <code>8</code> 个自由度实测在 MPC 盒约束下几乎无需修改，直接沿用 <code>τ_MPC</code>），送入仿真器或真机执行。</p>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-math">
+        <div class="sec-head">
+          <h2>3. 张量内存布局与核心数学公式手把手精讲（含安全性数值证明）</h2>
+          <span class="badge badge-muted">arXiv:2510.12717v1 · Eq. (3)–(5), (16)–(27)</span>
+        </div>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>阅读公式前的全局张量与符号契约（MIT Humanoid · n = 24）</span>
+            <span class="badge badge-muted">100% 对齐论文符号与维度</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item">
+              <strong>1) 全广义坐标 vs 驱动关节切片：</strong>全身自由度 <code>n = 24</code>，记全坐标为 <code>q ∈ ℝ²⁴</code>（前 <code>n_b = 6</code> 浮基 + 后 <code>n_j = 18</code> 关节）；驱动关节子向量记为 <code>q_j ∈ ℝ¹⁸</code>（双腿 <code>q_leg ∈ ℝ¹⁰</code> + 双臂 <code>8</code>）。
+            </div>
+            <div class="contract-item">
+              <strong>2) 两种“选择矩阵”与接触数 <code>n_c</code> 消歧：</strong><code>S ∈ ℝ¹⁸ˣ²⁴</code> 把 18 个驱动力矩放进 24 维动力学方程；<code>S_leg ∈ ℝ¹⁰ˣ¹⁸</code> 把 10 维腿部残差放进 18 维关节空间。3.1–3.2 中 <code>n_c = 4</code> 指足底接触点数；3.3 中 <code>n_c</code> 指 QP 线性不等式/等式约束总行数。
+            </div>
+            <div class="contract-item">
+              <strong>3) 两种控制律参数记号区分：</strong>在 <code>V_MPC</code> 代价中下标 <code>des</code> 表示 MPC 参考目标；在 <code>τ_residual</code> 中 <code>q̂_leg</code> 是固定站立姿态角；<code>θ</code> 在观测向量中表示基座四元数，因此力矩夹角余弦写作 <code>cos(ϑ)</code> 避免符号冲突。
+            </div>
+            <div class="contract-item">
+              <strong>4) 策略参数与传感器条件：</strong><code>ψ</code> 为残差 PPO 网络参数（<code>3×256 ELU</code>），训练期完全冻结 MPC 参数与权矩阵；全系统仅依赖本体 IMU 与关节编码器，<strong>无外部视觉/深度图/足底力传感器</strong>。
+            </div>
+          </div>
+        </div>
+
+        <p style="font-size:12.4px;color:var(--muted);margin-bottom:4px;"><strong>直观内存条图解</strong>：一眼看清本论文里三个最核心的一维张量是怎么按内存偏移拼接起来的：</p>
+        <div class="mem-strip">
+          <div class="mem-seg" style="border-top-color:var(--accent);">
+            <div class="mem-seg-k">q ∈ ℝ²⁴（全广义坐标）</div>
+            <div class="mem-seg-v">浮基位姿 <code>q_base</code>(6) | 双腿关节 <code>q_leg</code>(10) | 双臂关节 <code>q_arm</code>(8)</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--purple);">
+            <div class="mem-seg-k">z_i ∈ ℝ⁶⁰（MPC 单步决策向量 × 13 步 = 780 维）</div>
+            <div class="mem-seg-v">全坐标 <code>q_i</code>(24) | 全速度 <code>q̇_i</code>(24) | 4 点三维足底力 <code>F_i</code>(12)</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--green);">
+            <div class="mem-seg-k">o ∈ ℝ⁵⁴（残差策略单帧观测向量）</div>
+            <div class="mem-seg-v"><code>p</code>(3) | <code>θ</code>(4) | <code>q_j</code>(18) | <code>ω</code>(3) | <code>v</code>(3) | <code>q̇_j</code>(18) | 相位 <code>ϕ</code>(4) | <code>V_MPC</code>(1)</div>
+          </div>
+        </div>
+
+        <h3>3.1 公式 (3)：全刚体动力学方程——所有控制的牛顿力学母式</h3>
+        <p class="eq-bridge">无论后续 MPC 怎么做简化、RL 怎么加残差，整个 24 自由度机器人物理世界都严格服从下面这条拉格朗日刚体动力学方程：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Full-Body Floating-Base Rigid-Body Dynamics</span><span>Eq. (3)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">牛顿-欧拉方程</span>
+            <math display="block">
+              <mrow>
+                <mi mathvariant="bold">M</mi><mo>(</mo><mi mathvariant="bold">q</mi><mo>)</mo><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover>
+                <mo>+</mo>
+                <mi mathvariant="bold">h</mi><mo>(</mo><mi mathvariant="bold">q</mi><mo>,</mo><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mo>)</mo>
+                <mo>=</mo>
+                <mi mathvariant="bold">J</mi><msup><mrow><mo>(</mo><mi mathvariant="bold">q</mi><mo>)</mo></mrow><mo>⊤</mo></msup><mi mathvariant="bold">F</mi>
+                <mo>+</mo>
+                <msup><mi mathvariant="bold">S</mi><mo>⊤</mo></msup><mi mathvariant="bold">τ</mi>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><mi mathvariant="bold">q</mi><mo>,</mo><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mo>,</mo><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>24</mn></msup></math>（6 + 18）</td><td>全身广义位置、广义速度与广义加速度向量（浮基 6 维 + 双腿 10 维 + 双臂 8 维）。</td></tr>
+              <tr><td><math><mi mathvariant="bold">M</mi><mo>(</mo><mi mathvariant="bold">q</mi><mo>)</mo></math></td><td class="num"><math><msup><mi>ℝ</mi><mrow><mn>24</mn><mo>×</mo><mn>24</mn></mrow></msup></math></td><td>广义质量惯性矩阵；等同于牛顿第二定律 <math><mi>F</mi><mo>=</mo><mi>m</mi><mi>a</mi></math> 里的“质量 <math><mi>m</mi></math>”，完整记录摆腿/摆臂对躯干产生的惯性耦合。</td></tr>
+              <tr><td><math><mi mathvariant="bold">h</mi><mo>(</mo><mi mathvariant="bold">q</mi><mo>,</mo><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mo>)</mo></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>24</mn></msup></math></td><td>非线性偏置力项（重力 + 旋转产生的科氏力与离心力）。</td></tr>
+              <tr><td><math><mi mathvariant="bold">J</mi><mo>(</mo><mi mathvariant="bold">q</mi><mo>)</mo><mo>,</mo><mspace width="0.2em"/><mi mathvariant="bold">F</mi></math></td><td class="num"><math><msup><mi>ℝ</mi><mrow><mn>12</mn><mo>×</mo><mn>24</mn></mrow></msup><mo>,</mo><mspace width="0.2em"/><msup><mi>ℝ</mi><mn>12</mn></msup></math></td><td>4 个足底接触点（左右脚尖与脚跟）的接触雅可比矩阵与地面反作用力 <math><mi mathvariant="bold">F</mi></math>；<math><msup><mi mathvariant="bold">J</mi><mo>⊤</mo></msup><mi mathvariant="bold">F</mi></math> 把足底推力翻译成全身关节感受到的等效外力矩。</td></tr>
+              <tr><td><math><mi mathvariant="bold">S</mi><mo>,</mo><mspace width="0.2em"/><mi mathvariant="bold">τ</mi></math></td><td class="num"><math><msup><mi>ℝ</mi><mrow><mn>18</mn><mo>×</mo><mn>24</mn></mrow></msup><mo>,</mo><mspace width="0.2em"/><msup><mi>ℝ</mi><mn>18</mn></msup></math></td><td>选择矩阵 <math><mi mathvariant="bold">S</mi><mo>=</mo><mo>[</mo><msub><mn>0</mn><mrow><mn>18</mn><mo>×</mo><mn>6</mn></mrow></msub><mo>,</mo><msub><mi>I</mi><mrow><mn>18</mn><mo>×</mo><mn>18</mn></mrow></msub><mo>]</mo></math> 与 18 个驱动电机力矩 <math><mi mathvariant="bold">τ</mi></math>；前 6 行对应零块，正式宣告“浮基没有外力直推”。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.2 公式 (4–5, 20–21)：浮基 6 行运动动力学 MPC 与 RNEA 逆动力学</h3>
+        <p class="eq-bridge">MPC 需要向前规划 <code>T = 12</code> 步轨迹。如果在每一步里都把 24 行动力学方程和电机力矩全塞进去，优化变量太大太慢；作者的妙招是<strong>只把前 6 行浮基动力学放进优化约束，解出理想轨迹后，再用 RNEA 逆动力学一键反推 18 个电机的力矩</strong>：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Floating-Base Kinodynamic MPC (T = 12) &amp; RNEA + PD Torque</span><span>Eq. (4–5, 20–21)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">MPC 跟踪代价</span>
+            <math display="block">
+              <msub><mi>V</mi><mtext>MPC</mtext></msub><mo>=</mo>
+              <munder><mo>min</mo><mrow><mi mathvariant="bold">q</mi><mo>[</mo><mo>⋅</mo><mo>]</mo><mo>,</mo><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mo>[</mo><mo>⋅</mo><mo>]</mo><mo>,</mo><mi mathvariant="bold">F</mi><mo>[</mo><mo>⋅</mo><mo>]</mo></mrow></munder>
+              <munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><mi>T</mi></munderover>
+              <msup><mrow><mo>(</mo><msub><mi>z</mi><mi>i</mi></msub><mo>−</mo><msub><mi>z</mi><mrow><mi>i</mi><mo>,</mo><mtext>des</mtext></mrow></msub><mo>)</mo></mrow><mo>⊤</mo></msup>
+              <msub><mi>Q</mi><mi>z</mi></msub>
+              <mrow><mo>(</mo><msub><mi>z</mi><mi>i</mi></msub><mo>−</mo><msub><mi>z</mi><mrow><mi>i</mi><mo>,</mo><mtext>des</mtext></mrow></msub><mo>)</mo></mrow>
+              <mi>Δ</mi><msub><mi>t</mi><mi>i</mi></msub>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">仅前 6 行动力学</span>
+            <math display="block">
+              <msub><mi mathvariant="bold">M</mi><mi>b</mi></msub><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>i</mi></msub><mo>)</mo><msub><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover><mi>i</mi></msub>
+              <mo>+</mo>
+              <msub><mi mathvariant="bold">h</mi><mi>b</mi></msub><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>i</mi></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>i</mi></msub><mo>)</mo>
+              <mo>=</mo>
+              <msub><mi mathvariant="bold">J</mi><mi>b</mi></msub><msup><mrow><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>i</mi></msub><mo>)</mo></mrow><mo>⊤</mo></msup><msub><mi mathvariant="bold">F</mi><mi>i</mi></msub>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>i</mi></msub><mo>+</mo><mi>Δ</mi><msub><mi>t</mi><mi>i</mi></msub><msub><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover><mi>i</mi></msub>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mi mathvariant="bold">q</mi><mn>0</mn></msub><mo>=</mo><msub><mover><mi mathvariant="bold">q</mi><mo>¯</mo></mover><mn>0</mn></msub><mo>,</mo><mspace width="0.3em"/>
+              <msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mn>0</mn></msub><mo>=</mo><msub><mover><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mo>¯</mo></mover><mn>0</mn></msub>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">接触与摆腿 (c=1..4)</span>
+            <math display="block">
+              <mo>‖</mo><msub><mi mathvariant="bold">F</mi><mrow><mi>i</mi><mo>,</mo><mi>c</mi><mo>,</mo><mtext>xy</mtext></mrow></msub><mo>‖</mo><mo>≤</mo><mi>μ</mi><msub><mi>F</mi><mrow><mi>i</mi><mo>,</mo><mi>c</mi><mo>,</mo><mi>z</mi></mrow></msub><msub><mi>ϕ</mi><mrow><mi>i</mi><mo>,</mo><mi>c</mi></mrow></msub>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mi mathvariant="bold">J</mi><mi>c</mi></msub><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>i</mi></msub><mo>)</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>i</mi></msub><msub><mi>ϕ</mi><mrow><mi>i</mi><mo>,</mo><mi>c</mi></mrow></msub><mo>=</mo><mn>0</mn>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mi>p</mi><mrow><mi>z</mi><mo>,</mo><mi>c</mi></mrow></msub><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>i</mi></msub><mo>)</mo><mo>=</mo><msub><mi>h</mi><mrow><mi>i</mi><mo>,</mo><mi>c</mi><mo>,</mo><mtext>des</mtext></mrow></msub>
+              <mspace width="0.3em"/><mtext>（</mtext><msub><mi>ϕ</mi><mrow><mi>i</mi><mo>,</mo><mi>c</mi></mrow></msub><mo>=</mo><mn>0</mn><mtext>）</mtext>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">RNEA 逆动力学</span>
+            <math display="block">
+              <mtable columnalign="left">
+                <mtr><mtd>
+                  <msub><mi mathvariant="bold">τ</mi><mtext>RNEA</mtext></msub><mo>=</mo>
+                  <mi mathvariant="bold">S</mi><mrow><mo>(</mo>
+                    <mi mathvariant="bold">M</mi><mo>(</mo><msub><mi mathvariant="bold">q</mi><mtext>MPC</mtext></msub><mo>)</mo><msub><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover><mtext>MPC</mtext></msub>
+                    <mo>+</mo><mi mathvariant="bold">h</mi><mo>(</mo><msub><mi mathvariant="bold">q</mi><mtext>MPC</mtext></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mtext>MPC</mtext></msub><mo>)</mo>
+                    <mo>−</mo><mi mathvariant="bold">J</mi><msup><mrow><mo>(</mo><msub><mi mathvariant="bold">q</mi><mtext>MPC</mtext></msub><mo>)</mo></mrow><mo>⊤</mo></msup><msub><mi mathvariant="bold">F</mi><mtext>MPC</mtext></msub>
+                  <mo>)</mo></mrow>
+                </mtd></mtr>
+                <mtr><mtd>
+                  <msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub><mo>=</mo>
+                  <msub><mi mathvariant="bold">K</mi><mi>p</mi></msub><mo>(</mo><msub><mi mathvariant="bold">q</mi><mrow><mi>j</mi><mo>,</mo><mtext>MPC</mtext></mrow></msub><mo>−</mo><msub><mi mathvariant="bold">q</mi><mi>j</mi></msub><mo>)</mo>
+                  <mo>+</mo><msub><mi mathvariant="bold">K</mi><mi>d</mi></msub><mo>(</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mrow><mi>j</mi><mo>,</mo><mtext>MPC</mtext></mrow></msub><mo>−</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>j</mi></msub><mo>)</mo>
+                  <mo>+</mo><msub><mi mathvariant="bold">τ</mi><mtext>RNEA</mtext></msub>
+                </mtd></mtr>
+              </mtable>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><msub><mi>V</mi><mtext>MPC</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>T</mi><mo>,</mo><mspace width="0.2em"/><mi>Δ</mi><msub><mi>t</mi><mi>i</mi></msub></math></td><td class="num"><math><msub><mi>V</mi><mtext>MPC</mtext></msub><mo>∈</mo><msub><mi>ℝ</mi><mrow><mo>≥</mo><mn>0</mn></mrow></msub><mo>,</mo><mspace width="0.2em"/><mi>T</mi><mo>=</mo><mn>12</mn></math></td><td>MPC 最优目标代价标量（也是喂给残差网络的关键信号）、规划视界 <code>12</code> 步与第 <math><mi>i</mi></math> 步时间间隔。</td></tr>
+              <tr><td><math><msub><mi>z</mi><mi>i</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mrow><mi>i</mi><mo>,</mo><mtext>des</mtext></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>Q</mi><mi>z</mi></msub></math></td><td class="num"><math><msub><mi>z</mi><mi>i</mi></msub><mo>,</mo><msub><mi>z</mi><mrow><mi>i</mi><mo>,</mo><mtext>des</mtext></mrow></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>60</mn></msup><mo>,</mo><mspace width="0.2em"/><msub><mi>Q</mi><mi>z</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mrow><mn>60</mn><mo>×</mo><mn>60</mn></mrow></msup></math></td><td>单步决策向量（位置 24 + 速度 24 + 足底力 12 = 60 维）、由速度指令外推的参考目标、以及对角权重阵（对水平位置 <math><mi>x</mi><mo>,</mo><mi>y</mi></math> 权重置零避免漂移）。</td></tr>
+              <tr><td><math><msub><mi mathvariant="bold">q</mi><mi>i</mi></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>i</mi></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover><mi>i</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi mathvariant="bold">q</mi><mo>¯</mo></mover><mn>0</mn></msub><mo>,</mo><msub><mover><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mo>¯</mo></mover><mn>0</mn></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>24</mn></msup></math></td><td>第 <math><mi>i</mi></math> 步计划广义坐标/速度/加速度，以及当前控制拍传感器实测初值；<math><msub><mi mathvariant="bold">F</mi><mi>i</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>12</mn></msup></math> 为对应足底力。</td></tr>
+              <tr><td><math><msub><mi mathvariant="bold">M</mi><mi>b</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">h</mi><mi>b</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">J</mi><mi>b</mi></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mrow><mn>6</mn><mo>×</mo><mn>24</mn></mrow></msup><mo>,</mo><mspace width="0.2em"/><msup><mi>ℝ</mi><mn>6</mn></msup><mo>,</mo><mspace width="0.2em"/><msup><mi>ℝ</mi><mrow><mn>12</mn><mo>×</mo><mn>6</mn></mrow></msup></math></td><td>全身动力学前 6 行浮基欠驱动约束块（不含电机力矩变量 <math><mi mathvariant="bold">τ</mi></math>，大幅压缩 QP 规模）。</td></tr>
+              <tr><td><math><msub><mi mathvariant="bold">F</mi><mrow><mi>i</mi><mo>,</mo><mi>c</mi><mo>,</mo><mtext>xy</mtext></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>F</mi><mrow><mi>i</mi><mo>,</mo><mi>c</mi><mo>,</mo><mi>z</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><mi>μ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>ϕ</mi><mrow><mi>i</mi><mo>,</mo><mi>c</mi></mrow></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>2</mn></msup><mo>,</mo><mspace width="0.2em"/><mi>ℝ</mi><mo>,</mo><mspace width="0.2em"/><mi>μ</mi><mo>&gt;</mo><mn>0</mn><mo>,</mo><mspace width="0.2em"/><mo>{</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>}</mo></math></td><td>第 <math><mi>c</mi></math> 个足底接触点的切向力/法向力、静摩擦系数与 0.8 s 固定周期步态相位开关（<code>1</code> 触地支撑、<code>0</code> 摆腿）。</td></tr>
+              <tr><td><math><msub><mi mathvariant="bold">J</mi><mi>c</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>p</mi><mrow><mi>z</mi><mo>,</mo><mi>c</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>h</mi><mrow><mi>i</mi><mo>,</mo><mi>c</mi><mo>,</mo><mtext>des</mtext></mrow></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mrow><mn>3</mn><mo>×</mo><mn>24</mn></mrow></msup><mo>,</mo><mspace width="0.2em"/><mi>ℝ</mi><mo>,</mo><mspace width="0.2em"/><mi>ℝ</mi></math></td><td>第 <math><mi>c</mi></math> 点雅可比（支撑时速度必须为 0 不打滑）、当前足端高度与摆动相五次贝塞尔期望抬脚高度。</td></tr>
+              <tr><td><math><msub><mi mathvariant="bold">q</mi><mtext>MPC</mtext></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mtext>MPC</mtext></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover><mtext>MPC</mtext></msub><mo>,</mo><msub><mi mathvariant="bold">F</mi><mtext>MPC</mtext></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>24</mn></msup><mo>,</mo><msup><mi>ℝ</mi><mn>24</mn></msup><mo>,</mo><msup><mi>ℝ</mi><mn>24</mn></msup><mo>,</mo><msup><mi>ℝ</mi><mn>12</mn></msup></math></td><td>MPC 规划出来的第 1 步（<math><mi>i</mi><mo>=</mo><mn>0</mn></math>）最优状态与地面反力解；<math><msub><mi mathvariant="bold">q</mi><mrow><mi>j</mi><mo>,</mo><mtext>MPC</mtext></mrow></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mrow><mi>j</mi><mo>,</mo><mtext>MPC</mtext></mrow></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>18</mn></msup></math> 为其驱动关节切片。</td></tr>
+              <tr><td><math><msub><mi mathvariant="bold">q</mi><mi>j</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>j</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">K</mi><mi>p</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">K</mi><mi>d</mi></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>18</mn></msup><mo>,</mo><mspace width="0.2em"/><msup><mi>ℝ</mi><mrow><mn>18</mn><mo>×</mo><mn>18</mn></mrow></msup></math></td><td>实测 18 维驱动关节角/角速度，以及全身关节空间的 PD 反馈对角增益矩阵。</td></tr>
+              <tr><td><math><msub><mi mathvariant="bold">τ</mi><mtext>RNEA</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>18</mn></msup></math></td><td>递归牛顿-欧拉逆动力学算出的重力/惯性前馈力矩，以及叠加关节 PD 后的 MPC 基准力矩。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="intuition-box">
+          <div class="intuition-title">物理直觉：为什么“只保留前 6 行浮基动力学”不是偷工减料，而是精确物理分离？</div>
+          <p style="margin:0;">回到 <code>Eq. (3)</code> 的 24 行方程：第 1–6 行<strong>完全不含 <code>τ</code></strong>，它是躯干必须严格遵守的牛顿-欧拉守恒律（“不管关节怎么扭，地面反力必须托住总动量”）；而第 7–24 行每一行都有一个独立的驱动电机力矩 <code>τ_j</code> 站在等号右边！这意味着只要前 6 行满足、且我们不追求超越电机极限的超人动作，给定任意运动学轨迹 <code>(q, q̇, q̈, F)</code>，第 7–24 行<strong>总能通过一次闭式代换（RNEA）直接算出所需电机力矩</strong>，根本不需要把 <code>τ ∈ ℝ¹⁸</code> 作为未知数塞进 QP 里多增 <code>18×13 = 234</code> 维决策变量！（缺点正如作者坦诚指出的：QP 看不到单个电机的力矩饱和上限——而这正好留给下游的残差 RL 策略去兜底！）</p>
+        </div>
+
+        <h3>3.3 公式 (16–19)：KKT 线性系统与 cuDSS 1× 分解 + 25× 回代</h3>
+        <p class="eq-bridge">把上面这个 <code>780</code> 维（<code>60 × 13</code>）优化问题在当前状态做 1 次线性化后，送进 Ruiz 矩阵平衡预条件与 ADMM 求解器：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>KKT Linear System &amp; cuDSS LDLᵀ Factorization Reuse</span><span>Eq. (16–19)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">KKT 块状系统</span>
+            <math display="block">
+              <msub><mi>A</mi><mi>K</mi></msub><msub><mi>v</mi><mi>K</mi></msub><mo>=</mo><msub><mi>b</mi><mi>K</mi></msub>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mi>A</mi><mi>K</mi></msub><mo>=</mo>
+              <mrow>
+                <mo>[</mo>
+                <mtable>
+                  <mtr><mtd><mi>P</mi><mo>+</mo><mi>σ</mi><mi>I</mi></mtd><mtd><msup><mi>A</mi><mo>⊤</mo></msup></mtd></mtr>
+                  <mtr><mtd><mi>A</mi></mtd><mtd><mo>−</mo><msup><mi>ρ</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>I</mi></mtd></mtr>
+                </mtable>
+                <mo>]</mo>
+              </mrow>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mi>b</mi><mi>K</mi></msub><mo>=</mo>
+              <mrow>
+                <mo>[</mo>
+                <mtable>
+                  <mtr><mtd><mi>σ</mi><msub><mi>x</mi><mtext>QP</mtext></msub><mo>−</mo><msub><mi>q</mi><mtext>QP</mtext></msub></mtd></mtr>
+                  <mtr><mtd><msub><mi>z</mi><mtext>QP</mtext></msub><mo>−</mo><msup><mi>ρ</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><msub><mi>y</mi><mtext>QP</mtext></msub></mtd></mtr>
+                </mtable>
+                <mo>]</mo>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">因子分解复用</span>
+            <math display="block">
+              <msub><mi>A</mi><mi>K</mi></msub><mo>=</mo><msub><mi>L</mi><mi>K</mi></msub><msub><mi>D</mi><mi>K</mi></msub><msubsup><mi>L</mi><mi>K</mi><mo>⊤</mo></msubsup>
+              <mspace width="0.9em"/><mo>⇒</mo><mspace width="0.9em"/>
+              <msub><mi>v</mi><mi>K</mi></msub><mo>=</mo><msubsup><mi>L</mi><mi>K</mi><mrow><mo>−</mo><mo>⊤</mo></mrow></msubsup><msubsup><mi>D</mi><mi>K</mi><mrow><mo>−</mo><mn>1</mn></mrow></msubsup><msubsup><mi>L</mi><mi>K</mi><mrow><mo>−</mo><mn>1</mn></mrow></msubsup><msub><mi>b</mi><mi>K</mi></msub>
+              <mspace width="0.5em"/><mtext>（复用 </mtext><msub><mi>N</mi><mtext>QP</mtext></msub><mo>=</mo><mn>25</mn><mtext> 轮）</mtext>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">变量</th><th style="width:26%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><mi>P</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>q</mi><mtext>QP</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>A</mi></math></td><td class="num"><math><mi>P</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><msub><mi>n</mi><mi>p</mi></msub><mo>×</mo><msub><mi>n</mi><mi>p</mi></msub></mrow></msup><mo>,</mo><mspace width="0.2em"/><msub><mi>q</mi><mtext>QP</mtext></msub><mo>∈</mo><msup><mi>ℝ</mi><msub><mi>n</mi><mi>p</mi></msub></msup><mo>,</mo><mspace width="0.2em"/><mi>A</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><msub><mi>n</mi><mi>c</mi></msub><mo>×</mo><msub><mi>n</mi><mi>p</mi></msub></mrow></msup></math></td><td>QP 的二次型 Hessian（Gauss-Newton 近似）、梯度与线性化约束雅可比；总决策维数 <math><msub><mi>n</mi><mi>p</mi></msub><mo>=</mo><mn>60</mn><mo>(</mo><mi>T</mi><mo>+</mo><mn>1</mn><mo>)</mo><mo>=</mo><mn>780</mn></math>，<math><msub><mi>n</mi><mi>c</mi></msub></math> 为线性约束行数。</td></tr>
+              <tr><td><math><msub><mi>x</mi><mtext>QP</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mtext>QP</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>y</mi><mtext>QP</mtext></msub></math></td><td class="num"><math><msub><mi>x</mi><mtext>QP</mtext></msub><mo>∈</mo><msup><mi>ℝ</mi><msub><mi>n</mi><mi>p</mi></msub></msup><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mtext>QP</mtext></msub><mo>,</mo><msub><mi>y</mi><mtext>QP</mtext></msub><mo>∈</mo><msup><mi>ℝ</mi><msub><mi>n</mi><mi>c</mi></msub></msup></math></td><td>对应 0.3 节手算例子里的原始变量 <math><mi>x</mi></math>、裁剪辅助变量 <math><mi>z</mi></math> 与对偶记账变量 <math><mi>y</mi></math>（分别做线性求解与摩擦锥/限位投影）。</td></tr>
+              <tr><td><math><msub><mi>A</mi><mi>K</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>L</mi><mi>K</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>D</mi><mi>K</mi></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mrow><mo>(</mo><msub><mi>n</mi><mi>p</mi></msub><mo>+</mo><msub><mi>n</mi><mi>c</mi></msub><mo>)</mo><mo>×</mo><mo>(</mo><msub><mi>n</mi><mi>p</mi></msub><mo>+</mo><msub><mi>n</mi><mi>c</mi></msub><mo>)</mo></mrow></msup></math></td><td>经 <code>f_Ruiz</code> 均衡缩放后的对称不定 KKT 矩阵，及 <code>cuDSS</code> 一次性分解出的单位下三角矩阵 <math><msub><mi>L</mi><mi>K</mi></msub></math> 与对角矩阵 <math><msub><mi>D</mi><mi>K</mi></msub></math>。</td></tr>
+              <tr><td><math><msub><mi>v</mi><mi>K</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>b</mi><mi>K</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>I</mi></math></td><td class="num"><math><msub><mi>v</mi><mi>K</mi></msub><mo>,</mo><msub><mi>b</mi><mi>K</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mrow><msub><mi>n</mi><mi>p</mi></msub><mo>+</mo><msub><mi>n</mi><mi>c</mi></msub></mrow></msup></math></td><td>当前 ADMM 轮次的求解向量、每轮更新的右端项向量与对应阶数的单位矩阵 <math><mi>I</mi></math>。</td></tr>
+              <tr><td><math><mi>σ</mi><mo>,</mo><mspace width="0.2em"/><mi>ρ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>N</mi><mtext>QP</mtext></msub></math></td><td class="num"><math><mi>σ</mi><mo>,</mo><mi>ρ</mi><mo>&gt;</mo><mn>0</mn></math>；<math><msub><mi>N</mi><mtext>QP</mtext></msub><mo>=</mo><mn>25</mn></math></td><td>ADMM 固定罚因子标量（保证 <math><msub><mi>A</mi><mi>K</mi></msub></math> 25 轮全程不变）与迭代次数上限 <math><msub><mi>N</mi><mtext>QP</mtext></msub><mo>=</mo><mn>25</mn></math>。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">GPU 耗时数值算账（Table II · 1,000 环境单步评估）：复用一次 LDLᵀ 到底省了多少时间？</div>
+          <p style="margin:0 0 5px;">根据原论文 Table II 实测单次调用耗时（ms）：预处理 <code>f_init (2.35) + f_param (8.03) + f_RNEA (0.27) = 10.65 ms</code>；KKT 与预条件 <code>f_KKT (27.46) + f_Ruiz (23.65) = 51.11 ms</code>；<code>cuDSS_fac</code> 一次性分解 <code>81.75 ms</code>；而单轮 ADMM 迭代只需 <code>f_ADMM (3.11) + cuDSS_solve (12.72) = 15.83 ms</code>。</p>
+          <ul style="margin:0;">
+            <li><strong>本方案（1× 分解 + 25 轮回代复用）</strong>：理论累加 <code>10.65 + 51.11 + 81.75 + 25 × 15.83 = 539.26 ms</code>，受 CUDA 执行优化/流水线重叠影响，Table II 实测总耗时为 <strong><code>492.82 ± 2.8 ms</code></strong>（其中原文报告 <code>70.7%</code> 即约 <code>348.5 ms</code> 落在 ADMM 迭代环内）。</li>
+            <li><strong>反面对比（如果不复用分解，如内点法每轮重分解）</strong>：哪怕仅跑 25 轮，光 <code>25 × 81.75 ms</code> 的分解就要耗掉 <strong><code>2,043.75 ms</code></strong>（总耗时暴涨至 <code>~2.45 s</code>/步），单次 PPO 更新直接慢到无法忍受！这就是为什么 ADMM + <code>cuDSS</code> 复用是打通 GPU 并行 MPC 的决定性枢纽。</li>
+          </ul>
+        </div>
+
+        <h3>3.4 公式 (22–27)：三种残差融合架构对比与“安全弹簧”数学证明</h3>
+        <p class="eq-bridge">MPC 输出关节目标与力矩 <code>(q_j,MPC, q̇_j,MPC, τ_MPC)</code>，而 PPO 网络喜欢输出温和的关节角度偏移量 <code>a ∈ ℝ¹⁰</code>。这两者怎么加到一起？作者对比了三种融合架构：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>3 Blending Architectures &amp; Phase Antagonism Metrics</span><span>Eq. (22–27)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">策略输入/输出</span>
+            <math display="block">
+              <mi mathvariant="bold">o</mi><mo>=</mo>
+              <msup><mrow><mo>[</mo>
+                <msup><mi mathvariant="bold">p</mi><mo>⊤</mo></msup><mo>,</mo>
+                <msup><mi mathvariant="bold">θ</mi><mo>⊤</mo></msup><mo>,</mo>
+                <msubsup><mi mathvariant="bold">q</mi><mi>j</mi><mo>⊤</mo></msubsup><mo>,</mo>
+                <msup><mi mathvariant="bold">ω</mi><mo>⊤</mo></msup><mo>,</mo>
+                <msup><mi mathvariant="bold">v</mi><mo>⊤</mo></msup><mo>,</mo>
+                <msubsup><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>j</mi><mo>⊤</mo></msubsup><mo>,</mo>
+                <msup><mi mathvariant="bold">ϕ</mi><mo>⊤</mo></msup><mo>,</mo>
+                <msub><mi>V</mi><mtext>MPC</mtext></msub>
+              <mo>]</mo></mrow><mo>⊤</mo></msup>
+              <mo>∈</mo><msup><mi>ℝ</mi><mn>54</mn></msup>
+              <mo>,</mo><mspace width="0.9em"/>
+              <mi mathvariant="bold">a</mi><mo>=</mo><msub><mi>π</mi><mi>ψ</mi></msub><mo>(</mo><mi mathvariant="bold">o</mi><mo>)</mo><mo>∈</mo><msup><mi>ℝ</mi><mn>10</mn></msup>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">方案 1 · 关节层 (Eq. 22)</span>
+            <math display="block">
+              <mi mathvariant="bold">τ</mi><mo>=</mo>
+              <msub><mi mathvariant="bold">K</mi><mi>p</mi></msub><mo>(</mo><msub><mi mathvariant="bold">q</mi><mrow><mi>j</mi><mo>,</mo><mtext>cmd</mtext></mrow></msub><mo>+</mo><mi>λ</mi><msubsup><mi mathvariant="bold">S</mi><mtext>leg</mtext><mo>⊤</mo></msubsup><mi mathvariant="bold">a</mi><mo>−</mo><msub><mi mathvariant="bold">q</mi><mi>j</mi></msub><mo>)</mo>
+              <mo>+</mo>
+              <msub><mi mathvariant="bold">K</mi><mi>d</mi></msub><mo>(</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mrow><mi>j</mi><mo>,</mo><mtext>cmd</mtext></mrow></msub><mo>−</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>j</mi></msub><mo>)</mo>
+              <mo>+</mo>
+              <msub><mi mathvariant="bold">τ</mi><mtext>cmd</mtext></msub>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">方案 2 · 力矩层 (Eq. 23–24, 采用)</span>
+            <math display="block">
+              <msub><mi mathvariant="bold">τ</mi><mtext>residual</mtext></msub><mo>=</mo>
+              <msub><mi mathvariant="bold">K</mi><mrow><mi>p</mi><mo>,</mo><mtext>leg</mtext></mrow></msub><mo>(</mo><mi mathvariant="bold">a</mi><mo>+</mo><msub><mover><mi mathvariant="bold">q</mi><mo>^</mo></mover><mtext>leg</mtext></msub><mo>−</mo><msub><mi mathvariant="bold">q</mi><mtext>leg</mtext></msub><mo>)</mo>
+              <mo>−</mo>
+              <msub><mi mathvariant="bold">K</mi><mrow><mi>d</mi><mo>,</mo><mtext>leg</mtext></mrow></msub><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mtext>leg</mtext></msub>
+              <mo>,</mo><mspace width="0.8em"/>
+              <mi mathvariant="bold">τ</mi><mo>=</mo><msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub><mo>+</mo><mi>λ</mi><msubsup><mi mathvariant="bold">S</mi><mtext>leg</mtext><mo>⊤</mo></msubsup><msub><mi mathvariant="bold">τ</mi><mtext>residual</mtext></msub>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">方案 3 · 纯力矩 (Eq. 25)</span>
+            <math display="block">
+              <mi mathvariant="bold">τ</mi><mo>=</mo><msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub><mo>+</mo><mi>λ</mi><msubsup><mi mathvariant="bold">S</mi><mtext>leg</mtext><mo>⊤</mo></msubsup><mi mathvariant="bold">a</mi>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">对抗指标 (Eq. 26–27)</span>
+            <math display="block">
+              <msub><mi>η</mi><mtext>mag</mtext></msub><mo>=</mo>
+              <mfrac>
+                <mrow><mo>‖</mo><msub><mi mathvariant="bold">τ</mi><mtext>residual</mtext></msub><mo>‖</mo></mrow>
+                <mrow><mo>‖</mo><msub><mi mathvariant="bold">S</mi><mtext>leg</mtext></msub><msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub><mo>‖</mo></mrow>
+              </mfrac>
+              <mo>,</mo><mspace width="1.0em"/>
+              <mo>cos</mo><mo>(</mo><mi>ϑ</mi><mo>)</mo><mo>=</mo>
+              <mfrac>
+                <mrow><msub><mi mathvariant="bold">τ</mi><mtext>residual</mtext></msub><mo>·</mo><mo>(</mo><msub><mi mathvariant="bold">S</mi><mtext>leg</mtext></msub><msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub><mo>)</mo></mrow>
+                <mrow><mo>‖</mo><msub><mi mathvariant="bold">τ</mi><mtext>residual</mtext></msub><mo>‖</mo><mspace width="0.2em"/><mo>‖</mo><msub><mi mathvariant="bold">S</mi><mtext>leg</mtext></msub><msub><mi mathvariant="bold">τ</mi><mtext>MPC</mtext></msub><mo>‖</mo></mrow>
+              </mfrac>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><mi mathvariant="bold">o</mi><mo>,</mo><mspace width="0.2em"/><mi mathvariant="bold">p</mi><mo>,</mo><mspace width="0.2em"/><mi mathvariant="bold">θ</mi><mo>,</mo><mspace width="0.2em"/><mi mathvariant="bold">ω</mi><mo>,</mo><mspace width="0.2em"/><mi mathvariant="bold">v</mi></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>54</mn></msup></math>（含 <math><msup><mi>ℝ</mi><mn>3</mn></msup><mo>,</mo><msup><mi>ℝ</mi><mn>4</mn></msup></math>）</td><td>策略观测向量 <math><mi mathvariant="bold">o</mi></math>；基座位置 <math><mi mathvariant="bold">p</mi></math>、基座四元数 <math><mi mathvariant="bold">θ</mi></math>、角速度 <math><mi mathvariant="bold">ω</mi></math> 与线速度 <math><mi mathvariant="bold">v</mi></math>。</td></tr>
+              <tr><td><math><mi mathvariant="bold">a</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>π</mi><mi>ψ</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">S</mi><mtext>leg</mtext></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>10</mn></msup></math>，MLP <code>3×256 ELU</code>，<math><msup><mi>ℝ</mi><mrow><mn>10</mn><mo>×</mo><mn>18</mn></mrow></msup></math></td><td>零初始化残差策略网络 <math><msub><mi>π</mi><mi>ψ</mi></msub></math> 输出的双腿 10 维动作 <math><mi mathvariant="bold">a</mi></math>，经 <math><msub><mi mathvariant="bold">S</mi><mtext>leg</mtext></msub></math> 映射回 18 维全身关节空间。</td></tr>
+              <tr><td><math><msub><mi mathvariant="bold">q</mi><mrow><mi>j</mi><mo>,</mo><mtext>cmd</mtext></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mrow><mi>j</mi><mo>,</mo><mtext>cmd</mtext></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">τ</mi><mtext>cmd</mtext></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>18</mn></msup></math></td><td>方案 1（Eq. 22）的 MPC 指令符号别名（分别对应 <math><msub><mi mathvariant="bold">q</mi><mrow><mi>j</mi><mo>,</mo><mtext>MPC</mtext></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mrow><mi>j</mi><mo>,</mo><mtext>MPC</mtext></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">τ</mi><mtext>RNEA</mtext></msub></math>）。</td></tr>
+              <tr><td><math><msub><mi mathvariant="bold">q</mi><mtext>leg</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mtext>leg</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi mathvariant="bold">q</mi><mo>^</mo></mover><mtext>leg</mtext></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>10</mn></msup></math></td><td>实测双腿关节位置/速度，以及<strong>固定不变</strong>的默认微蹲站立参考角 <math><msub><mover><mi mathvariant="bold">q</mi><mo>^</mo></mover><mtext>leg</mtext></msub></math>（方案 2 安全核心）。</td></tr>
+              <tr><td><math><msub><mi mathvariant="bold">K</mi><mrow><mi>p</mi><mo>,</mo><mtext>leg</mtext></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="bold">K</mi><mrow><mi>d</mi><mo>,</mo><mtext>leg</mtext></mrow></msub></math></td><td class="num"><math><msup><mi>ℝ</mi><mrow><mn>10</mn><mo>×</mo><mn>10</mn></mrow></msup></math>（对角阵）</td><td>腿部残差 PD 弹簧阻尼增益，把位置空间动作 <math><mi mathvariant="bold">a</mi></math> 转化成平滑可叠加的修正力矩。</td></tr>
+              <tr><td><math><msub><mi mathvariant="bold">τ</mi><mtext>residual</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi mathvariant="bold">τ</mi><mo>,</mo><mspace width="0.2em"/><mi>λ</mi></math></td><td class="num"><math><msup><mi>ℝ</mi><mn>10</mn></msup><mo>,</mo><mspace width="0.2em"/><msup><mi>ℝ</mi><mn>18</mn></msup><mo>,</mo><mspace width="0.2em"/><mi>λ</mi><mo>=</mo><mn>0.1</mn></math></td><td>腿部残差力矩、最终下发给电机的合成力矩以及残差缩放系数 <math><mi>λ</mi><mo>=</mo><mn>0.1</mn></math>（抑制初始非零扰动）。</td></tr>
+              <tr><td><math><msub><mi>η</mi><mtext>mag</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>ϑ</mi></math>（<math><mo>cos</mo><mo>(</mo><mi>ϑ</mi><mo>)</mo></math>）</td><td class="num"><math><msub><mi>η</mi><mtext>mag</mtext></msub><mo>≥</mo><mn>0</mn><mo>,</mo><mspace width="0.2em"/><mo>[</mo><mo>−</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>]</mo></math></td><td>残差相对腿部 MPC 力矩的幅值占比，以及二者方向夹角 <math><mi>ϑ</mi></math> 的余弦对抗度（<code>−1</code> = 完全反向对顶）。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">安全性数值证明：为什么方案 1 (Joint-Joint) 与方案 2 (Joint-Torque) 曲线相近，作者却坚决选方案 2？</div>
+          <p style="margin:0 0 5px;">假设在盲走不平地面时，左脚突然提前踩上一块砖头导致 MPC 接触时序失配、单步 QP 算飞，把左膝目标角吐成了极端的 <code>q_j,MPC = +2.5 rad</code>（正常膝关节弯曲是 <code>q_leg = +0.5 rad</code>，站立默认角 <code>q̂_leg = +0.4 rad</code>，设 <code>K_p = 100 N·m/rad</code>，<code>q̇ = 0</code>，残差网络想往回收腿给出 <code>a = −0.2 rad</code>，<code>λ = 0.1</code>）：</p>
+          <ul style="margin:0;">
+            <li><strong>方案 1（Eq. 22 · 关节层叠加，危险！）</strong>：残差动作 <code>λ a = −0.02 rad</code> 是叠加在非平稳的 <code>q_j,MPC</code> 上面的！于是关节期望目标变成 <code>2.5 − 0.02 = +2.48 rad</code>，残差根本拉不住飞走的设定点，PD 项爆出 <code>100 × (2.48 − 0.5) = +198 N·m</code> 的极端拉扯。</li>
+            <li><strong>方案 2（Eq. 23–24 · 锚定默认姿态的力矩层融合，安全！）</strong>：残差力矩永远只相对于<strong>固定不变的安全微蹲姿态 <code>q̂_leg = 0.4</code></strong> 计算：<code>τ_residual = 100 × (−0.2 + 0.4 − 0.5) = −30 N·m</code>（完全不看 <code>q_j,MPC</code> 是否算炸！）。它像一根死死钉在地面安全姿态上的弹簧阻尼器，无论 MPC 瞬间抽风多少，这股力矩始终在把腿往安全站立方向拽。</li>
+            <li><strong>方案 3（Eq. 25 · 纯力矩残差，为何收敛最差？）</strong>：直接让神经网络输出加速度级的力矩数值，不仅尺度比关节角度大得多、难以配合统一的动作变化率惩罚权重，而且缺少 PD 阻尼提供的局部物理稳定性，PPO 探索优势方差过大（Fig. 6 消融中明显垫底）。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-eng">
+        <div class="sec-head">
+          <h2>4. 极简奖励设计与触地前“负向对抗缓冲”物理揭秘</h2>
+          <span class="badge badge-muted">原文 §IV-A &amp; §V-B/D · Table I · Fig. 7, 8, 16, 17</span>
+        </div>
+
+        <p>做过双足 RL 的工程师看到下面这套奖励一定会吃一惊：<strong>没有抬脚高度奖励（Foot clearance）、没有滞空时间奖励（Air time）、没有足底接触力追踪，只有 10 条最朴素的跟踪与惩罚项！</strong></p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">同样用这 10 项极简奖励，两个选手学出了什么？</div>
+            <p style="margin:0;font-size:12.3px;">在 <strong>Fig. 7–8</strong> 的受控对比中（1,000 轮 PPO 迭代）：<br/>
+            • <strong>End-to-End RL</strong> 找不到“迈开双腿走路”的梯度提示，在 <code>~30 分钟</code> 内迅速钻了 IsaacGym 接触解算器的空子——学出<strong>双脚贴地、脚踝每秒高频震颤“滑行（gliding）”</strong>的诡异步态，虽然仿真里能向前移动，但关节速度/机械功率峰值极高，绝对不可能上真机。<br/>
+            • <strong>Residual MPC</strong> 因为从第 0 步起就由 MPC 牵着迈出规整步伐（UMAP 降维图 Fig. 9 显示整个训练轨迹都被锁在物理合理的流形附近），最终既拿下比端到端更高的总回报，又保持了清晰的迈步节奏与更低的力矩/功耗极值！</p>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">触地前 cos(ϑ) → −1 的物理真相（Fig. 16–17）</div>
+            <p style="margin:0;font-size:12.3px;">在每个 <code>0.8 s</code> 步态周期的 <code>ϕ = 0.5</code> 时刻，MPC 严格假设“右脚掌<strong>平平地、零滑移地、准时在 <code>0.5</code> 拍砸到硬地板上</strong>”。但真实物理世界里（尤其是有起伏的盲走地形）：<br/>
+            • 就在预定触地前一刹那（<code>ϕ ≈ 0.4–0.5</code>），残差力矩占比 <code>‖τ_residual‖ / ‖τ_MPC‖</code> 急剧攀升，且夹角余弦 <code>cos(ϑ)</code> 跌向 <strong><code>−1.0</code>（几乎完全反向对抗 MPC！）</strong>。<br/>
+            • <strong>物理意义</strong>：残差策略大量调用<strong>踝关节</strong>主动抵抗 MPC 往下猛压的力矩，硬生生把 MPC 呆板的“平脚砸地”改造成人类一样的<strong>“脚跟先着地（<code>ϕ=0.48</code>）→ 脚尖后贴地（<code>ϕ=0.52</code>）+ 离地前蹬伸”</strong>两段式柔性缓冲（Fig. 17），从而抗住地形高低误差！</p>
+          </div>
+        </div>
+
+        <div class="fig-grid">
+          <figure class="paper-fig">
+            <img src="../../assets/figs/residual-mpc/reward_comparison.webp" alt="Residual MPC Fig. 7 极简10项奖励下 MPC-only、Residual MPC 与 End-to-End RL 训练回报对比" loading="lazy" />
+            <figcaption><strong>原论文 Fig. 7 · 极简 10 项奖励训练曲线：</strong><code>Residual MPC</code> 站在 <code>MPC-only</code> 灰色虚线肩膀上起跑（Warm Start），不仅样本效率大幅领先 <code>End-to-End RL</code>，最终渐近回报也更高、方差更稳。</figcaption>
+          </figure>
+          <figure class="paper-fig">
+            <img src="../../assets/figs/residual-mpc/residual_analysis.webp" alt="Residual MPC Fig. 16 触地切换相位前残差力矩幅值攀升与余弦对抗度跌向-1曲线" loading="lazy" />
+            <figcaption><strong>原论文 Fig. 16 · 触地前“负向对抗缓冲”实证：</strong>(A) 临近 <code>ϕ = 0.5</code> 步态切换瞬间，残差力矩相对 MPC 的幅值比明显抬头；(B) <code>cos(ϑ) → −1</code> 揭示残差策略在触地前主动反向制动以吸收冲击。</figcaption>
+          </figure>
+        </div>
+
+        <details class="fold">
+          <summary>展开查看 Table I 完整 10 项极简奖励表（含原文印刷笔误提醒）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>奖励项</th><th>权重</th><th>精确数学形式与作用</th></tr></thead>
+              <tbody>
+                <tr><td>线速度跟踪</td><td class="num">+10.0</td><td><math><mo>exp</mo><mrow><mo>(</mo><mo>−</mo><msup><mrow><mo>‖</mo><mfrac><mrow><msub><mi>c</mi><mrow><mi>x</mi><mo>,</mo><mi>y</mi></mrow></msub><mo>−</mo><msub><mi>v</mi><mrow><mi>x</mi><mo>,</mo><mi>y</mi></mrow></msub></mrow><mrow><mn>1</mn><mo>+</mo><mo>|</mo><msub><mi>c</mi><mrow><mi>x</mi><mo>,</mo><mi>y</mi></mrow></msub><mo>|</mo></mrow></mfrac><mo>‖</mo></mrow><mn>2</mn></msup><mo>/</mo><mi>σ</mi><mo>)</mo></mrow></math>（按指令幅值归一化）</td></tr>
+                <tr><td>偏航角速度跟踪</td><td class="num">+5.0</td><td><math><mo>exp</mo><mrow><mo>(</mo><mo>−</mo><msup><mrow><mo>‖</mo><msub><mi>c</mi><mi>ω</mi></msub><mo>−</mo><msub><mi>ω</mi><mi>z</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup><mo>/</mo><mi>σ</mi><mo>)</mo></mrow></math></td></tr>
+                <tr><td>躯干水平姿态</td><td class="num">+1.0</td><td><math><mo>exp</mo><mrow><mo>(</mo><mo>−</mo><msup><mrow><mo>‖</mo><msub><mi>g</mi><mrow><mi>x</mi><mo>,</mo><mi>y</mi></mrow></msub><mo>‖</mo></mrow><mn>2</mn></msup><mo>/</mo><mi>σ</mi><mo>)</mo></mrow></math>（惩罚前后仰/左右倾）</td></tr>
+                <tr><td>机身高度保持</td><td class="num">+1.0</td><td><math><mo>exp</mo><mrow><mo>(</mo><mo>−</mo><msup><mrow><mo>‖</mo><msub><mi>c</mi><mi>z</mi></msub><mo>−</mo><msub><mi>p</mi><mi>z</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup><mo>/</mo><mi>σ</mi><mo>)</mo></mrow></math></td></tr>
+                <tr><td>关节正则</td><td class="num">+1.0<sup>*</sup></td><td><math><mfrac><mn>1</mn><msub><mi>n</mi><mi>j</mi></msub></mfrac><munder><mo>∑</mo><mi>j</mi></munder><msup><mrow><mo>‖</mo><msub><mi>q</mi><mi>j</mi></msub><mo>−</mo><msub><mover><mi>q</mi><mo>^</mo></mover><mi>j</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup></math>（<sup>*</sup>原文 Table I 误印为 <code>+1.0</code>，实际语义应为负惩罚 <code>−1.0</code> 或指数核）</td></tr>
+                <tr><td>一阶 / 二阶动作平滑</td><td class="num">−1e-3 / −1e-4</td><td>抑制相邻步与加速度级高频抖振</td></tr>
+                <tr><td>力矩功耗惩罚</td><td class="num">−1e-4</td><td><math><msup><mrow><mo>‖</mo><mi mathvariant="bold">τ</mi><mo>‖</mo></mrow><mn>2</mn></msup></math> 防止电机过载</td></tr>
+                <tr><td>自碰撞惩罚</td><td class="num">−1.0</td><td><math><msub><mn>𝟙</mn><mtext>collision</mtext></msub></math>（MPC 根本写不进的稀疏非可微项！）</td></tr>
+                <tr><td>摔倒终止惩罚</td><td class="num">−100.0</td><td><math><msub><mn>𝟙</mn><mtext>terminate</mtext></msub></math>（倒地重罚）</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-exp">
+        <div class="sec-head">
+          <h2>5. 读懂定量实验：速度可行域扩张 +78%、自碰撞清零与真机盲走</h2>
+          <span class="badge badge-muted">原文 §V-A/C · Fig. 5, 10–14 · Table II</span>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">三大核心能力跃迁（相对纯 MPC 基准）</div>
+            <ul style="margin:4px 0 0;font-size:12.3px;">
+              <li><strong>可跟踪速度边界全面扩张（Fig. 10）</strong>：以跟踪误差 <code>&lt; 0.25 m/s</code> 为成功判据画出 <code>95% KDE</code> 包络，前向速度 <code>v_x</code> 扩张 <strong><code>+78%</code></strong>（如 <code>2.25 m/s</code> 前冲叠加 <code>−1.5 rad/s</code> 急转，纯 MPC 当场膝撞摔倒，残差稳稳跑过）、侧向 <code>v_y</code> 扩张 <strong><code>+12%</code></strong>、偏航 <code>ω_z</code> 扩张 <strong><code>+9%</code></strong>。</li>
+              <li><strong>高速转向自碰撞清零（Fig. 11）</strong>：当以 <code>2.5 rad/s</code> 急转弯时，纯 MPC 双膝持续碰撞；残差策略自发学会<strong>略微抬高机身质心并外展摆动腿轨迹</strong>，将自碰撞惩罚压至几乎为 <code>0</code>。</li>
+              <li><strong>推理期零样本改 MPC 参数依然有效（Fig. 12–13）</strong>：训练时只在平地用单支撑 <code>0.8 s</code> 步态；测试时直接把 MPC 改为双支撑/腾空相（纯 MPC 立刻摔），或者遇到高差明显的离散地形时<strong>在部署现场把 MPC 摆腿抬脚高度 <code>z_swing</code> 从 <code>0.075 m</code> 调大到 <code>0.15 m</code></strong>，残差策略无需重新训练就能立刻跟从新抬脚高度翻越台阶！</li>
+            </ul>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">GPU 单步 492.82 ms 耗时构成比例（Table II · 1,000 envs）</div>
+            <div class="metric-bar-row">
+              <span>25× ADMM 迭代环</span>
+              <div class="bar-track"><div class="bar-fill" style="width:70.7%;background:var(--accent)"></div></div>
+              <span class="num best">~348.5 ms (70.7%)</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>cuDSS 稀疏 LDLᵀ 分解</span>
+              <div class="bar-track"><div class="bar-fill" style="width:16.6%;background:var(--purple)"></div></div>
+              <span class="num">81.75 ms (16.6%)</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>KKT + Ruiz 预条件</span>
+              <div class="bar-track"><div class="bar-fill" style="width:10.4%;background:var(--amber)"></div></div>
+              <span class="num">51.11 ms (10.4%)</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>Init + Param + RNEA</span>
+              <div class="bar-track"><div class="bar-fill" style="width:2.2%;background:var(--green)"></div></div>
+              <span class="num">10.65 ms (2.2%)</span>
+            </div>
+            <p style="margin:8px 0 0;font-size:12px;color:var(--muted);">注意：这是 <strong>1,000 个环境同时求一次 MPC</strong> 的总耗时（比 10 核 CPU 理想估算快 <code>2.5×</code> 且免除了 CPU↔GPU 拷贝）；在 <code>2,048</code> 环境 × <code>24</code> 步/iter 的 RTX 3090 训练里，每次 PPO 更新耗时约 <code>12 s</code>。</p>
+          </div>
+        </div>
+
+        <div class="fig-grid">
+          <figure class="paper-fig">
+            <img src="../../assets/figs/residual-mpc/velocity_boundaries.webp" alt="Residual MPC Fig. 10 95% KDE 可跟踪速度可行域边界扩展" loading="lazy" />
+            <figcaption><strong>原论文 Fig. 10 · 95% KDE 可行速度包络对比：</strong>橙色虚线/实线区域代表 <code>Residual MPC</code> 覆盖的稳定速度空间，在高速前冲与混合转向象限远超灰色纯 MPC 区域。</figcaption>
+          </figure>
+          <figure class="paper-fig">
+            <img src="../../assets/figs/residual-mpc/residual_hardware.webp" alt="Residual MPC Fig. 14 MIT Humanoid 真机零样本前走、侧走与原地转向连拍" loading="lazy" />
+            <figcaption><strong>原论文 Fig. 14 · MIT Humanoid 真机零样本部署：</strong>机载单线程 CPU 运行 OSQP（最高 <code>200–300 Hz</code>，闭环设 <code>100 Hz</code>）+ 残差 MLP，实现 (A) 前走、(B) 侧走与 (C) 原地转向。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="sec-code">
+        <div class="sec-head">
+          <h2>6. 复现架构指南：如何把这套管线迁移到你自己的机器人（如 Unitree G1）？</h2>
+          <span class="badge badge-muted">6 步工程迁移蓝图 · 从 URDF 到真机 C++ OSQP</span>
+        </div>
+        <p>由于论文作者未公开本仓库的端到端训练源码（仅公开底层 <code>CusADi</code> 工具库），如果你想在自己的团队把这套范式落地到 <strong>Unitree G1 / H1</strong> 或四足机器狗上，可以严格按以下 6 个工程阶段搭建：</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:9%">阶段</th>
+                <th style="width:27%">工程模块</th>
+                <th style="width:30%">关键工具链与接口</th>
+                <th>必踩坑与保命建议</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="num best">Stage 01</td>
+                <td>刚体动力学符号建模</td>
+                <td>URDF + Pinocchio (CasADi 后端)</td>
+                <td>导出全身质量阵 <math><mi mathvariant="bold">M</mi><mo>(</mo><mi mathvariant="bold">q</mi><mo>)</mo></math>、偏置项 <math><mi mathvariant="bold">h</mi></math>、4 足底接触雅可比 <math><mi mathvariant="bold">J</mi></math> 与 RNEA 表达式；注意四元数/欧拉角求导对齐。</td>
+              </tr>
+              <tr>
+                <td class="num best">Stage 02</td>
+                <td>构建 6 行浮基 MPC 计算图</td>
+                <td>CasADi 符号函数 <code>f_init / f_param / f_KKT / f_Ruiz / f_ADMM / f_RNEA</code></td>
+                <td>只把前 6 行动力学写进等式约束；对水平 <math><mi>x</mi><mo>,</mo><mi>y</mi></math> 位置代价权重设为 <code>0</code> 防止积分漂移；摆动足高度用五次贝塞尔曲线。</td>
+              </tr>
+              <tr>
+                <td class="num best">Stage 03</td>
+                <td>GPU 无分支内核生成</td>
+                <td><code>CusADi</code> + NVCC 编译缓存</td>
+                <td><code>f_KKT</code> 与 <code>f_Ruiz</code> 展开后可达百万级指令，首次编译需约 <code>1 h</code> 内存充足的编译机；务必把编译好的 <code>.so</code> 缓存复用。</td>
+              </tr>
+              <tr>
+                <td class="num best">Stage 04</td>
+                <td>批量稀疏 KKT 求解器封装</td>
+                <td><code>NVIDIA cuDSS</code> (Batched Sparse <code>LDLᵀ</code>)</td>
+                <td>ADMM 罚因子 <code>σ, ρ</code> 在步内锁死使 <code>A_K</code> 结构不变，每拍只调用 <code>1× cuDSS_fac</code> + <code>25× cuDSS_solve</code> 复用分解。</td>
+              </tr>
+              <tr>
+                <td class="num best">Stage 05</td>
+                <td>IsaacGym/Lab 残差 PPO 训练</td>
+                <td><code>3×256 ELU</code> 零初始化 MLP + <code>Eq. (23–24)</code></td>
+                <td><strong>关键</strong>：观测里只给 <code>V_MPC</code> 标量（切勿喂全轨迹或力矩）；残差限在腿部且用固定站立角 <code>q̂_leg</code> PD 融合（<code>λ = 0.1</code>）。</td>
+              </tr>
+              <tr>
+                <td class="num best">Stage 06</td>
+                <td>真机 100 Hz 同构部署</td>
+                <td>单线程 C++ <code>OSQP</code> + LibTorch/ONNX</td>
+                <td>真机不需要 <code>cuDSS</code>！单机器人直接跑 CPU <code>OSQP</code>（可达 <code>200–300 Hz</code>）+ MLP 推理，在独立高保真仿真器（如 MuJoCo）先做 Sim2Sim 校验再上机。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 7 -->
+      <section class="card" id="sec-redteam">
+        <div class="sec-head">
+          <h2>7. 红方四层证据边界审视与延伸阅读路线</h2>
+          <span class="badge badge-muted">理性评估 ROI · 4 项工程局限与 3 篇必读</span>
+        </div>
+
+        <div class="callout callout-amber">
+          <div class="callout-title">上车前必须算清的 4 笔成本与边界（来自原文 §V &amp; Table I–II）</div>
+          <ul class="risk-list">
+            <li><strong>8× 训练墙钟耗时与 1 小时编译门槛：</strong>哪怕用上 <code>CusADi + cuDSS</code>，1,000 轮 PPO 仍需 <code>3–4 h</code>（同机端到端 PPO 只需 <code>~30 min</code>），且改一次机器人 URDF 或 MPC 视界 <code>T</code> 都要重新编译约 <code>57 min</code> 内核，不适合高频改模型结构。</li>
+            <li><strong>未对打充分调参的 SOTA 人形 RL：</strong>本文严格控制变量只对比了“纯 MPC”和“同样只用 10 项极简奖励的端到端 PPO”，并未挑战当前加足了步态/域随机化/特权蒸馏的 SOTA 人形 RL 基线（如推搡极限与最高奔跑速度上限）。</li>
+            <li><strong>纯盲走遇大台阶仍会绊脚（Fig. 13）：</strong>不给任何视觉/高程图且训练只见过平地时，面对高差较大的离散台阶脚尖依然会偶发磕绊（作者靠推理期手动把 MPC <code>z_swing</code> 从 <code>0.075 m</code> 调高到 <code>0.15 m</code> 才通过）。</li>
+            <li><strong>固定 4 点足底步态与全身操作扩展瓶颈：</strong>MPC 依赖 <code>0.8 s</code> 固定接触相位表且只修正双腿 10 轴；若扩到双手搬运、扶墙等多接触全身控制，接触规划与 <code>cuDSS</code> KKT 矩阵维度会快速膨胀。</li>
+          </ul>
+        </div>
+
+        <h3>新手进阶阅读路线（3 篇串起“MPC + RL 融合”技术脉络）</h3>
+        <ul>
+          <li><strong>第 1 站 · 并行化内核母本：CusADi（arXiv:2408.09662, Jeon et al.）</strong>——理解如何把 <code>CasADi</code> 表达式树编译成无分支 GPU CUDA 并行内核，是本篇能跑通 <code>2,048</code> 环境 MPC 的地基。</li>
+          <li><strong>第 2 站 · 力矩级残差融合（本文，arXiv:2510.12717）</strong>——用 <code>cuDSS</code> 解决大规模 KKT 矩阵求解痛点，并建立“标量 <code>V_MPC</code> 观测 + 固定默认姿态 <code>q̂_leg</code> PD 融合 + 触地前对抗缓冲”范式（可随时切回 <a href="residual-mpc.html">专家速查版</a> 速查全部公式与数值）。</li>
+          <li><strong>第 3 站 · 分层跟踪 vs 参数调优对照：DTC（Jenelten et al., Science Robotics 2024）与 Actor-Critic MPC（Romero et al., 2024）</strong>——横向对比“策略直接改写 MPC 代价权重/轨迹跟踪”与本文“并行力矩残差叠加”两条技术路线的优劣取舍。</li>
+        </ul>
+
+        <details class="fold">
+          <summary>证据溯源与四层核验边界</summary>
+          <ul>
+            <li><strong>[论文实证]</strong> 基于 <code>arXiv:2510.12717v1</code> 原始 TeX 源码（<code>merged_source.tex</code>，§I–VI、App. A、Eq. 3 / 4–5 / 16–27、Table I–II、Fig. 1–17）逐一核验：浮基 6 行运动动力学约束、<code>CusADi + cuDSS</code> 1× 分解与 25 轮 ADMM 复用实测耗时（<code>492.82 ± 2.8 ms</code> / 1k envs，ADMM 占 <code>70.7%</code>）、三种融合架构消融、<code>95% KDE</code> 可行速度增益（<code>v_x +78%</code>, <code>v_y +12%</code>, <code>ω_z +9%</code>）、触地前 <code>cos(ϑ) → −1</code> 对抗实测与 MIT Humanoid 真机部署。</li>
+            <li><strong>[作者宣称]</strong> 作者声称这是足式机器人领域首个将高频力矩级 MPC 嵌入 GPU 并行 RL 训练闭环的残差架构（§I），并推论触地前踝关节反向对抗调制是学习型控制器抵抗未知接触时序与地形凹凸的关键原因（§V-D）。</li>
+            <li><strong>[源码/公开状态边界]</strong> 论文未公开本项目训练与真机控制完整源码；逐关节 <code>K_p, K_d</code> 矩阵具体数值、Table I 中高斯核带宽 <code>σ</code> 具体数值及完整域随机化范围正文未披露；此外 Table I 将 <em>Joint regularization</em> 误印为权重 <code>+1.0</code> 配二次惩罚项（已在第 4 节折页中标出勘误提示）。</li>
+            <li><strong>[审稿推论]</strong> 第 0.3 节 1 维 ADMM 手算算例、第 3.3 节不复用分解与复用分解耗时对比、第 3.4 节 MPC 发散安全弹簧数值演示以及第 6 节 G1 跨平台迁移蓝图，均基于原文严格公式与已知工程约束推演/构建，旨在帮助零基础读者建立直觉，非论文直接给出的代码。</li>
+          </ul>
+        </details>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js" defer></script>
+</body>
+</html>

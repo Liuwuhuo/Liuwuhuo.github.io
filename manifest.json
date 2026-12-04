@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T10:08:02Z",
+  "generatedAt": "2026-12-04T10:34:35Z",
   "count": 4,
   "categories": {
     "surveys": "专题横评",
@@ -181,7 +181,7 @@
       ],
       "venue": "arXiv 2025 · MIT",
       "date": "2026-12-04",
-      "readMinutes": 13,
+      "readMinutes": 15,
       "headings": [
         "1. 核心矛盾与第一性原理",
         "2. 完整方案流程图（100 Hz 闭环：训练期 vs 真机部署）",
@@ -231,7 +231,9 @@
         "f_Ruiz",
         "A_K",
         "LDLᵀ"
-      ]
+      ],
+      "deepPath": "notes/control/residual-mpc-deep.html",
+      "deepReadMinutes": 27
     },
     {
       "title": "HoloMotion v1.5 & v2.1：83 GPU-h 万小时动作跟踪与可微世界模型闭环 RL",
@@ -255,7 +257,7 @@
       ],
       "venue": "Horizon Robotics · 2026.11–12",
       "date": "2026-12-04",
-      "readMinutes": 11,
+      "readMinutes": 14,
       "headings": [
         "1. 双版本全景演进与核心定位",
         "2. 双路线核心方案流程图",
@@ -304,7 +306,9 @@
         "ℐ(ẑ)",
         "2,135d",
         "Top_2"
-      ]
+      ],
+      "deepPath": "notes/motion/holomotion-v15-v21-deep.html",
+      "deepReadMinutes": 27
     }
   ]
 }

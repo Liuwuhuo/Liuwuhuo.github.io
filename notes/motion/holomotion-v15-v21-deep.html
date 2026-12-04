@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HoloMotion v1.5 &amp; v2.1 零基础全栈精讲：从稀疏 MoE 与流匹配到可微世界模型全身控制</title>
+  <meta name="note-title" content="HoloMotion v1.5 &amp; v2.1 零基础全栈精讲：从稀疏 MoE 与流匹配到可微世界模型全身控制" />
+  <meta name="description" content="面向零基础读者的地平线 HoloMotion-1.5 (83 GPU-h 万小时 MoE) 与 HoloMotion-2 v2.1 (稀疏先验 + Latent-Routed MoE Flow + 可微世界模型闭环 RL) 教科书级精讲：包含 MoE 路由、5 步欧拉流匹配积分、entmax 退火手算算例及 HorizonRobotics/HoloMotion 开源栈走读。" />
+  <meta name="category" content="motion" />
+  <meta name="tags" content="Tutorial, HoloMotion, MoE, Flow Matching, World Model, Unitree G1, HoloDeploy" />
+  <meta name="date" content="2026-12-04" />
+  <meta name="arxiv" content="2611.41643, 2611.39976" />
+  <meta name="venue" content="零基础全栈精讲版 · Horizon Robotics" />
+  <meta name="edition" content="deep" />
+  <meta name="parent-note" content="notes/motion/holomotion-v15-v21.html" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="holomotion-v15-v21.html">← 切换至专家速查版</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2611.39976" target="_blank" rel="noopener">HM-1.5: 2611.39976</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2611.41643" target="_blank" rel="noopener">HM-2: 2611.41643</a>
+        <a class="chip-btn" href="https://github.com/HorizonRobotics/HoloMotion" target="_blank" rel="noopener">GitHub</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">精讲目录</div>
+      <ul>
+        <li><a href="#sec-prereq">0. 零基础前置概念地图</a></li>
+        <li><a href="#sec-why">1. 双版本核心破局思路</a></li>
+        <li><a href="#sec-loop">2. 全景架构与 50 Hz 闭环</a></li>
+        <li><a href="#sec-math">3. 张量布局与公式推导</a></li>
+        <li><a href="#sec-eng">4. 纯模仿不够：Stage 2 跃迁</a></li>
+        <li><a href="#sec-exp">5. 读懂三大基准与延迟</a></li>
+        <li><a href="#sec-code">6. 开源工程栈逐文件走读</a></li>
+        <li><a href="#sec-redteam">7. 四层边界与选型决策树</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">零基础全栈精讲版</span>
+          <span class="badge badge-green">Horizon Robotics · Unitree G1 29-DoF</span>
+          <span class="badge badge-muted">MoE · Flow Matching · Differentiable WM</span>
+          <span class="badge badge-muted">Repo @ ecbbf2d3</span>
+        </div>
+        <h1>HoloMotion v1.5 &amp; v2.1 零基础全栈精讲：从稀疏 MoE 与流匹配到可微世界模型全身控制</h1>
+        <p class="subtitle">这是一份写给聪明但零混合专家（MoE）、零流匹配（Flow Matching）、零人形机器人背景工程师的教科书级指南。我们将从“交响乐手 vs 爵士乐手”直觉讲起，手算 <code>K=5</code> 步欧拉积分与 <code>entmax</code> 退火门控算例，逐符号拆解 <strong>HoloMotion-1.5（83 GPU-h 训完 10,103.5 h）</strong> 与 <strong>HoloMotion-2 v2.1（稀疏先验 + Latent-Routed MoE Flow + 可微世界模型闭环 RL）</strong>，并带你走读 <code>HorizonRobotics/HoloMotion</code> 开源代码栈。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">83 GPU-h</div>
+            <div class="kpi-lbl">HM-1.5 三阶段解耦算力（&lt; v1 的 1%）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">4.23M / 0.4B</div>
+            <div class="kpi-lbl">HM-1.5 每步仅激活 1.04% 参数（HoloDeploy 1.25 ms）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">48.9% → 76.8%</div>
+            <div class="kpi-lbl">HM-2 世界模型 RL 提分 +56.9%（Jerk 降 5.2×）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">6.4 ms / 20 ms</div>
+            <div class="kpi-lbl">HM-2 Orin NX 均值延迟（50 Hz 实时预算内）</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 0 -->
+      <section class="card" id="sec-prereq">
+        <div class="sec-head">
+          <h2>0. 零基础前置概念地图（5 分钟打通 MoE、流匹配与稀疏指令）</h2>
+          <span class="badge badge-muted">双路线分工 · 稀疏 MoE · 1D 流匹配手算</span>
+        </div>
+
+        <h3>0.1 为什么会有 HM-1.5 和 HM-2 两条路线？“交响乐手” vs “爵士即兴小脑”</h3>
+        <p>控制 29 个自由度的 <strong>Unitree G1</strong> 人形机器人时，上游发给机器人的指令有两种截然不同的形态，这直接决定了地平线机器人实验室（Horizon Robotics）把 HoloMotion 拆成两条互补演进分支：</p>
+        <ul>
+          <li><strong>HoloMotion-1.5（HM-1.5，稠密全身动作跟踪 · 交响乐手）</strong>：上游给足了完整、连续的 50 Hz 全身参考动作（每个关节、躯干未来每帧该摆什么角度都写得明明白白）。它的任务就像一位交响乐手——照着完整乐谱零误差演奏，把 <strong>10,103.5 小时</strong> 海量舞蹈、武术、日常动作稳稳复现出来，做到极致跟踪精度和极致端侧速度（<code>1.25 ms</code>）。</li>
+          <li><strong>HoloMotion-2（HM-2 v2.1，任意稀疏指令生成控制 · 爵士乐手“System 0 小脑”）</strong>：现实里上游的视觉语言动作模型（VLA）、VR 头显手柄或拳击战术规划器（如 HoloBoxing）根本不会每 20 ms 告诉你 29 个关节怎么摆！它们往往只给<strong>空间稀疏</strong>的目标（如 <code>5-pt</code>：仅骨盆、双手腕、双脚踝，或 <code>1-pt</code>：仅让骨盆往前走），甚至是<strong>时间稀疏</strong>的航点（每 0.2–1.0 秒才给一个未来目标）。HM-2 就像一位爵士乐手：只看几个稀疏节拍和落点提示，就能在维持全身物理平衡的前提下，自己补全其余所有关节和过渡帧。</li>
+        </ul>
+
+        <h3>0.2 什么是稀疏混合专家（Sparse MoE）？为什么 4.06 亿参数每步只算 423 万？</h3>
+        <div class="intuition-box">
+          <div class="intuition-title">生活比喻：1 位全科主治医生 + 1,024 位专科医生（每次只挂 2 个号）</div>
+          <p style="margin:0 0 6px;">如果把 1 万小时的芭蕾、后空翻、搬箱子、拳击全塞进一个传统“稠密（Dense）”大网络，每次机器人微调一下手指也要把整个 0.4B（4 亿参数）网络全算一遍，端侧芯片 Orin NX 根本跑不动 50 Hz（每步只有 <code>20 ms</code> 预算）。</p>
+          <p style="margin:0;"><strong>稀疏混合专家（Sparse MoE）</strong>把大脑拆成两类部门：① 一个永远在线的<strong>共享全科主治医生（Shared Expert，<code>3.30M</code> 参数）</strong>，负责最通用的双腿站立、重心平衡与日常迈步；② 一个装着 <strong><code>1,024</code> 位专科医生（Routed Experts）</strong>的专家库，专门处理“太极转身”“拳击滑步”“起身翻滚”等细分技能残差。每来一个动作指令，<strong>分诊台（Router）</strong>只从中挑出最对症的 <strong><code>Top-2</code> 位专科医生</strong>加班，其余 1,022 位原地休息！这样脑容量有 <code>406.1M</code>，但每步实际参与矩阵乘法的只有 <strong><code>4.23M</code></strong>（约 <code>1%</code>）。</p>
+        </div>
+
+        <h3>0.3 为什么普通回归会撞墙？用 1 维手算算例彻底搞懂流匹配（Flow Matching）与 K=5 步欧拉积分</h3>
+        <div class="intuition-box">
+          <div class="intuition-title">为什么普通 MLP 遇到稀疏指令会“左右平均直接撞墙”？（多模态冲突）</div>
+          <p style="margin:0;">假设上游只给了一个 <code>1-pt</code> 稀疏指令：“1 秒后把双手举到前方 <code>0.8 m</code> 处”，当前你正迈步向前。为了接住这个指令，<strong>向左跨一步（动作 <code>a = −1</code>）</strong>和<strong>向右跨一步（动作 <code>a = +1</code>）</strong>都是完美平衡的好动作。但普通神经网络用均方误差（MSE）直接预测一个确定性动作时，为了同时讨好数据集中出现的左跨和右跨样本，最优平均解是 <strong><code>0.5 × (−1) + 0.5 × (+1) = 0</code></strong>——结果机器人双脚死死并拢停在原地，直接失去重心摔倒！这叫<strong>模态平均（Mode Averaging）</strong>。</p>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">1 维手算算例：流匹配如何用 K=5 步欧拉积分从高斯噪声走到唯一可行模态？</div>
+          <p style="margin:0 0 5px;"><strong>核心思想</strong>：流匹配不直接猜“平均答案”，而是学习一个<strong>速度场（Velocity Field）<code>v_θ(x, u)</code></strong>，把一团毫无规则的随机高斯噪声 <code>x^(0) ~ 𝒩(0, 1)</code>（时间 <code>u = 0</code>）沿着直线顺滑“推”到真实可行动作分布 <code>x_1 ∈ {−1.0, +1.0}</code>（时间 <code>u = 1</code>）。训练时把直线插值设为 <code>x_u = (1 − u) x_0 + u x_1</code>，它对应的恒定真实流速就是 <code>v★ = x_1 − x_0</code>。</p>
+          <p style="margin:0 0 5px;">推理时取 <code>K = 5</code> 步均匀欧拉积分（每步步长 <code>1/K = 0.2</code>，时间点 <code>u_j = j/5 ∈ {0, 0.2, 0.4, 0.6, 0.8}</code>），递推公式为 <code>x^(j+1) = x^(j) + 0.2 · v_θ(x^(j), u_j)</code>：</p>
+          <ul style="margin:0;">
+            <li><strong>情景 A（随机采到正侧噪声 <code>x^(0) = +0.40</code>）</strong>：流场把 <code>x &gt; 0</code> 区域的粒子导向右跨模态 <code>+1.0</code>。在 <code>u_0 = 0</code> 时，从当前位置到终点 <code>+1.0</code> 剩余距离为 <code>+0.60</code>、剩余时间 <code>1.0</code>，故流速 <code>v = +0.60</code> → <code>x^(1) = 0.40 + 0.2 × 0.60 = +0.52</code>；到 <code>u_1 = 0.2</code> 时，剩余距离 <code>0.48</code>、剩余时间 <code>0.8</code>，流速仍为 <code>0.48 / 0.8 = +0.60</code> → <code>x^(2) = +0.64</code> → <code>x^(3) = +0.76</code> → <code>x^(4) = +0.88</code> → <strong><code>x^(5) = +1.00</code></strong>！</li>
+            <li><strong>情景 B（随机采到负侧噪声 <code>x^(0) = −0.30</code>）</strong>：流场把 <code>x &lt; 0</code> 区域的粒子导向左跨模态 <code>−1.0</code>，沿流速 <code>v = (−1.0 − (−0.30)) / 1.0 = −0.70</code> 走 5 步：<code>−0.30 → −0.44 → −0.58 → −0.72 → −0.86 → <strong>−1.00</strong></code>！</li>
+            <li><strong>核心结论</strong>：流匹配凭借初始噪声 <code>x^(0)</code> 打破对称性，再用 <code>5</code> 次微小加法就干净利落地落入 <code>+1</code> 或 <code>−1</code> 其中一条可行轨迹，彻底消灭了均值 <code>0</code> 的鬼畜平均态。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-why">
+        <div class="sec-head">
+          <h2>1. 双版本核心破局：HM-1.5 如何砍掉 99% 算力？HM-2 如何给流模型接上 RL 梯度？</h2>
+          <span class="badge badge-muted">解耦 MoE + 紧凑流式页表 · Latent-Routed Flow + 可微世界模型</span>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">HM-1.5 破局：从 ~9,200 GPU-h 暴降至 83 GPU-h</div>
+            <p style="margin:0 0 6px;font-size:12.4px;">第一代 HoloMotion-1 把共享层和所有专家绑在一起端到端训练，每次前向传播要跑大量专家且多卡梯度同步沉重，训 2,000+ 小时数据花了 <strong>~9,200 GPU-h</strong>。HM-1.5 用两把手术刀切碎瓶颈：</p>
+            <ul style="margin:0;font-size:12.2px;">
+              <li><strong>三阶段彻底解耦</strong>：Stage 1 先在 1 张卡花 <code>16 h</code> 训好通用平衡“通才”并<strong>永久冻结</strong>；Stage 2 把 <code>10,103.5 h</code> 动作切进 <code>32</code> 个互不重叠的子组，32 张卡<strong>零通信</strong>各训自己的 <code>32</code> 个残差专家（各 <code>2 h</code> = <code>64 GPU-h</code>，且每组只算自己组内 32 个专家）；Stage 3 再花 <code>1 h + 2 h</code> 只靠未来 4 帧参考动作 <code>r</code> 拟合全局路由和安全门控。</li>
+              <li><strong>紧凑页表流式加载（284 B/帧）</strong>：旧表示每帧存 <code>1,336 B</code>（含大量冗余派生刚体位置），装不下万小时库。HM-1.5 只在 GPU 页表里存根位姿与关节位/速（<code>71 × FP32 = 284 B</code>），奖励所需的 14 个连杆位置改由 GPU 在需要时用批量正运动学实时算出，CPU 后台双缓冲异步预取。</li>
+            </ul>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">HM-2 破局：推理快 + 流策略也能吃上物理 RL 梯度</div>
+            <p style="margin:0 0 6px;font-size:12.4px;">流匹配（Flow Matching）用于机器人控制有两大历史难题，HM-2 一次性全部打穿：</p>
+            <ul style="margin:0;font-size:12.2px;">
+              <li><strong>难题 ① 端侧访存太慢 → Latent-Routed MoE</strong>：流解码器要跑 <code>K = 5</code> 步积分。如果像传统大语言模型那样每步对隐层特征重新路由，Orin NX 芯片每 20 ms 都要来回从内存搬运多组不同专家的权重！HM-2 让路由器<strong>只看指令潜向量 <code>ẑ</code></strong>——在同一个 <code>20 ms</code> 控制周期里 <code>ẑ</code> 恒定不变，因此 <code>5</code> 步积分只做 <code>1</code> 次路由、全程复用同一对 <code>Top-2</code> 专家，Mean 延迟压到 <code>6.4 ms</code>！</li>
+              <li><strong>难题 ② 流策略做不了 PPO → 可微世界模型端到端反传</strong>：传统 PPO 必须计算动作的精确对数似然 <code>log π(a|s)</code>，对连续流模型而言，算似然需要求 <code>1,140</code> 维速度场的雅可比矩阵散度迹（Hutchinson 估计极慢且方差大）。HM-2 接入 SuperMimic 式可微世界模型 <code>f_ξ</code>：<code>K=5</code> 步欧拉积分本质就是 5 次可微加法，于是回报梯度 <code>∇R</code> <strong>直接穿过冻结的 <code>f_ξ</code>、穿过 5 步欧拉加法器、直达 <code>(θ, φ)</code></strong>，根本不用算似然！</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="fig-grid">
+          <figure class="paper-fig">
+            <img src="../../assets/figs/holomotion/hm2_framework.webp" alt="HoloMotion-2 两阶段框架原图：左侧稠密到稀疏流蒸馏，右侧可微世界模型闭环策略优化" loading="lazy" />
+            <figcaption><strong>原论文 HM-2 Fig. 1：</strong>左图 (a) 在监督阶段通过仅训练期可见的稠密参考后验（橙色虚线框 <code>Training-only</code>）教导稀疏指令编码器对齐球面潜变量 <code>z_t</code>；右图 (b) 在 RL 阶段让梯度 <code>∇J</code>（橙色虚线）穿过可微世界模型和 5 步 Euler 流求解器反传更新策略。</figcaption>
+          </figure>
+          <figure class="paper-fig">
+            <img src="../../assets/figs/holomotion/hm15_workflow.webp" alt="HoloMotion-1.5 端到端数据制备、紧凑页表流式训练与 HoloDeploy 部署工作流原图" loading="lazy" />
+            <figcaption><strong>原论文 HM-1.5 Fig. 2：</strong>(a) 多源动作经 HoloSMPL 与 HoloRetarget 统一成 50 Hz HDF5 分片；(b) CPU 预取 <code>284 B/帧</code> 紧凑页表、GPU 按需 FK 重建连杆状态并驱动三阶段 MoE；(c) 分别输出至榜单评测与端侧 HoloDeploy。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-loop">
+        <div class="sec-head">
+          <h2>2. 双路线全景工程架构与 50 Hz 闭环数据流</h2>
+          <span class="badge badge-muted">HM-2 20 ms 控制周期 + 两阶段训练 · HM-1.5 三阶段流</span>
+        </div>
+        <p>下面这张工程全景图把 HM-2（上框）与 HM-1.5（下框）的数据流对齐到了同一个画布。无论你在端侧部署哪一个版本，物理机器人底层的控制节奏都是严格的 <strong><code>50 Hz（每 20 ms 一次规划）</code></strong>，配合底层电机固件 <code>200 Hz</code>（仿真 <code>4 × 5 ms</code>）或真机 <code>500 Hz</code> DDS PD 伺服闭环。</p>
+
+        <div class="diag-head">
+          <div class="diag-legend">
+            <span class="leg-item"><span class="leg-dot" style="background:var(--accent);"></span>HM-2 推理主干（50 Hz / 6.4 ms）</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--amber);"></span>HM-2 Stage 2 可微世界模型 RL</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--purple);"></span>HM-1.5 三阶段解耦（83 GPU-h）</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--green);"></span>滚动执行与物理反馈</span>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <svg class="diag-svg" viewBox="0 0 720 436" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="dl2-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="dl2-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="dl2-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+              <marker id="dl2-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+              <marker id="dl2-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/>
+              </marker>
+            </defs>
+
+            <!-- Top closed-loop feedback -->
+            <path d="M 632 54 L 632 16 L 34 16 L 34 52" class="arr-rl" style="stroke-dasharray:5 3;" marker-end="url(#dl2-g)"/>
+            <text x="175" y="11" class="t-lbl" style="fill:var(--green);">50 Hz 物理闭环反馈：下一帧真实本体观测 hₜ₊₁ 与最新稀疏目标槽 Cₜ₊₁</text>
+
+            <!-- Zone 1: HM-2 -->
+            <rect x="8" y="24" width="704" height="252" class="zone"/>
+            <text x="48" y="40" class="t-lbl" style="fill:var(--accent);">① HOLOMOTION-2 (v2.1)：稀疏先验 + LATENT-ROUTED MOE FLOW + 可微世界模型闭环</text>
+
+            <rect x="18" y="54" width="132" height="68" class="box-mpc"/>
+            <text x="27" y="69" class="t-k">STEP 1 · 观测与指令</text>
+            <text x="27" y="85" class="t-h">外部输入 (20 ms)</text>
+            <text x="27" y="100" class="t-s">hₜ: 10×93 (930d)</text>
+            <text x="27" y="113" class="t-s">Cₜ: 5×142 稀疏槽</text>
+
+            <rect x="168" y="54" width="148" height="68" class="box-mpc"/>
+            <text x="177" y="69" class="t-k">STEP 2 · 稀疏先验 p_φ</text>
+            <text x="177" y="85" class="t-h">6L Transformer</text>
+            <text x="177" y="100" class="t-s">16 token → 64d 潜码</text>
+            <text x="177" y="113" class="t-s">L2 单位球归一化 ẑ</text>
+
+            <rect x="334" y="54" width="210" height="68" class="box-mpc"/>
+            <text x="343" y="69" class="t-k">STEP 3 · MOE 流解码 v_θ</text>
+            <text x="343" y="85" class="t-h">K=5 步欧拉积分</text>
+            <text x="343" y="100" class="t-s">ẑ 选 1 Shared + Top-2/1024</text>
+            <text x="343" y="113" class="t-s">2,135d → 5×228 (s̃+a)</text>
+
+            <rect x="562" y="54" width="140" height="68" class="box-rl"/>
+            <text x="571" y="69" class="t-k" style="fill:var(--green);">STEP 4 · 滚动执行</text>
+            <text x="571" y="85" class="t-h">Unitree G1 29-DoF</text>
+            <text x="571" y="100" class="t-s">只取首步 aₜ ∈ ℝ²⁹</text>
+            <text x="571" y="113" class="t-s">下发 200/500 Hz PD</text>
+
+            <path d="M 150 88 L 166 88" class="arr-mpc" marker-end="url(#dl2-b)"/>
+            <path d="M 316 88 L 332 88" class="arr-mpc" marker-end="url(#dl2-b)"/>
+            <path d="M 544 88 L 560 88" class="arr-rl" marker-end="url(#dl2-g)"/>
+
+            <!-- Row 2: Stage 1 & Stage 2 -->
+            <rect x="18" y="142" width="298" height="122" class="box"/>
+            <text x="28" y="158" class="t-k">STAGE 1 · 稠密→稀疏流蒸馏 (153 GPU-h)</text>
+            <text x="28" y="175" class="t-h">仅训练期：特权后验 q_ψ 指导先验 p_φ</text>
+            <text x="28" y="192" class="t-s">• 教师采集 20.2M 帧 BC + 4 轮 DAgger (+4.0M)</text>
+            <text x="28" y="208" class="t-s">• 空间 14/5/3/1-pt 掩码 + 时间 Dense/Mid/Sparse</text>
+            <text x="28" y="224" class="t-s">• 推理期扔掉 q_ψ，只保留 p_φ 取确定性均值 μ̂_φ</text>
+            <text x="28" y="242" class="t-lbl" style="fill:var(--muted);">产出可用初稿（但 HT Avg SR 仅 48.94%，Jerk 高）</text>
+
+            <rect x="334" y="142" width="368" height="122" class="box-blend"/>
+            <text x="344" y="158" class="t-k" style="fill:var(--amber);">STAGE 2 · 可微世界模型闭环 RL (826 GPU-h · 50K 步)</text>
+            <text x="344" y="175" class="t-h">冻结动力学模型 f_ξ 展开 L ≤ 32 步想象轨迹</text>
+            <text x="344" y="192" class="t-s">• 16,384 环境持续采样校准 f_ξ（物理参数对 Actor 隐藏）</text>
+            <text x="344" y="208" class="t-s">• 想象回报 rₜ₊ₖ 对照完整全身参考（含平滑与限位惩罚）</text>
+            <text x="344" y="224" class="t-s">• 梯度链：∇R → f_ξ → K=5 步欧拉 → μ̂_φ → 更新 θ, φ</text>
+            <text x="344" y="242" class="t-lbl" style="fill:var(--amber);">HT Avg SR 跃升至 76.78% (+56.9%) · Jerk 降至 340.5</text>
+
+            <path d="M 242 142 L 242 124" class="arr" style="stroke-dasharray:3 2;" marker-end="url(#dl2-m)"/>
+            <path d="M 438 142 L 438 124" class="arr" style="stroke:var(--amber);stroke-dasharray:3 2;" marker-end="url(#dl2-a)"/>
+            <path d="M 316 202 L 332 202" class="arr" style="stroke:var(--amber);" marker-end="url(#dl2-a)"/>
+
+            <!-- Zone 2: HM-1.5 -->
+            <rect x="8" y="290" width="704" height="138" class="zone"/>
+            <text x="18" y="306" class="t-lbl" style="fill:var(--purple);">② HOLOMOTION-1.5：三阶段解耦训练（83 GPU-h 训完 10,103.5 H · 0.4B 激活 4.23M）</text>
+
+            <rect x="18" y="318" width="154" height="98" class="box-env"/>
+            <text x="27" y="334" class="t-k" style="fill:var(--purple);">STAGE 1 · 1×16h</text>
+            <text x="27" y="350" class="t-h">共享通才冻结</text>
+            <text x="27" y="367" class="t-s">6 库 3,282 h 动作</text>
+            <text x="27" y="382" class="t-s">24 步想象 + KV 复用</text>
+            <text x="27" y="397" class="t-s">训完永久冻结 3.30M</text>
+
+            <rect x="190" y="318" width="178" height="98" class="box-env"/>
+            <text x="199" y="334" class="t-k" style="fill:var(--purple);">STAGE 2 · 32×2h</text>
+            <text x="199" y="350" class="t-h">32 组无通信并行专家</text>
+            <text x="199" y="367" class="t-s">10,103.5 h 分 32 组</text>
+            <text x="199" y="382" class="t-s">每组 32 专家 · 退火 Top-2</text>
+            <text x="199" y="397" class="t-s">284 B/帧紧凑页表</text>
+
+            <rect x="386" y="318" width="156" height="98" class="box-env"/>
+            <text x="395" y="334" class="t-k" style="fill:var(--purple);">STAGE 3 · 1h + 2h</text>
+            <text x="395" y="350" class="t-h">参考路由 + 安全门控</text>
+            <text x="395" y="367" class="t-s">冻结通才与 1,024 专家</text>
+            <text x="395" y="382" class="t-s">仅读未来 4 帧参考 r</text>
+            <text x="395" y="397" class="t-s">学门控 g_gate(r) ∈ [0,1]</text>
+
+            <rect x="560" y="318" width="142" height="98" class="box-rl"/>
+            <text x="569" y="334" class="t-k" style="fill:var(--green);">HOLODEPLOY · RUST</text>
+            <text x="569" y="350" class="t-h">端侧 50 Hz 极速跑</text>
+            <text x="569" y="367" class="t-s">v1.4.1 中位 1.25 ms</text>
+            <text x="569" y="382" class="t-s">IK p99: 0.038 ms</text>
+            <text x="569" y="397" class="t-s">每步仅算 4.23M</text>
+
+            <path d="M 172 367 L 188 367" class="arr-dash" marker-end="url(#dl2-p)"/>
+            <path d="M 368 367 L 384 367" class="arr-dash" marker-end="url(#dl2-p)"/>
+            <path d="M 542 367 L 558 367" class="arr-rl" marker-end="url(#dl2-g)"/>
+          </svg>
+        </div>
+
+        <p><span class="step-badge">STEP 1</span><strong>收集最近历史与稀疏指令槽</strong>：G1 机器人读取最近 <code>10</code> 帧自身传感器历史 <code>h_t</code>（共 <code>0.18 s</code> 到当前，<code>930</code> 维）与最多 <code>5</code> 个未来稀疏目标槽 <code>C_t</code>（每个槽写明“哪些身体部位、在几秒后、要摆到骨盆局部系哪个位姿”）。</p>
+        <p><span class="step-badge">STEP 2</span><strong>稀疏先验把任意掩码压缩成 64 维单位向量</strong>：6 层 Transformer 编码器 <code>p_φ</code> 把这 <code>16</code> 个异构 token（1 个当前观测 + 10 个历史帧 + 5 个指令槽）浓缩成一个 <code>64</code> 维向量，并做 L2 归一化落在单位超球面 <code>‖ẑ‖ = 1</code> 上，彻底屏蔽“今天给 14 个点、明天只给 5 个点”的输入格式差异。</p>
+        <p><span class="step-badge">STEP 3</span><strong>一次路由 + 5 步欧拉流解码生成未来 5 步轨迹块</strong>：路由器只根据 <code>ẑ</code> 选出 <code>2</code> 个专科残差专家，然后在 <code>K=5</code> 步欧拉求解里固定复用它们，把 <code>1,140</code> 维高斯噪声一步步推成连续 <code>5</code> 步（<code>0.10 s</code>）的全身状态-动作联合轨迹块 <code>X_t</code>。</p>
+        <p><span class="step-badge">STEP 4</span><strong>滚动时域执行（Receding-Horizon Execution）</strong>：虽然一次性规划了未来 <code>5</code> 步动作，但机器人<strong>只执行第 1 步 <code>a_t ∈ ℝ²⁹</code></strong>！为什么还要预测后面 4 步动作和 <code>199</code> 维全身状态？因为逼着网络把未来 0.1 秒全身所有未受控关节也一起想清楚，能防止“只管眼前出手、不管下步绊脚”的短视行为；<code>20 ms</code> 后拿到新传感器反馈再重新规划。</p>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-math">
+        <div class="sec-head">
+          <h2>3. 张量内存布局与核心公式手把手推导（含数值手算算例）</h2>
+          <span class="badge badge-muted">HM-2 Eq.(1)–(8) · HM-1.5 Eq.(2)–(3) · 100% 符号核对</span>
+        </div>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>阅读公式前的全局张量契约与跨版本符号消歧（2611.41643 Tables 10–12 &amp; 2611.39976）</span>
+            <span class="badge badge-muted">Unitree G1 · 29-DoF · 50 Hz</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item">
+              <strong>1) 参考系契约（绝不用世界绝对方向）：</strong>所有指令目标位姿 <code>T̂(ℓ, τ)</code> 与生成的未来状态都表达在<strong>当前骨盆局部坐标系</strong>下（<code>3D 位置 + 6D 连续旋转矩阵前两列</code>，共 <code>9</code> 维），彻底消除旋转奇异点和朝向泛化问题。
+            </div>
+            <div class="contract-item">
+              <strong>2) 本体历史与时间顺序：</strong>HM-2 读取最近 <code>10</code> 帧本体观测（按最老帧到最新帧排列，跨度 <code>0.18 s → 0 s</code>），每帧 <code>93</code> 维；HM-1.5 读取最近 <code>8</code> 帧（每帧 <code>383</code> 维，含当前与未来 <code>1,6,11,16</code> 偏移参考特征）。
+            </div>
+            <div class="contract-item">
+              <strong>3) 符号消歧约定 ①（<code>g_router</code> vs <code>g_gate</code>）：</strong>HM-2 的 <code>g_router(ẑ) ∈ ℝ¹⁰²⁴</code> 是挑选专家的路由打分；HM-1.5 的 <code>g_gate(r) ∈ [0,1]</code> 是缩放所有选中专家总输出强度的标量安全门控。
+            </div>
+            <div class="contract-item">
+              <strong>4) 符号消歧约定 ②（<code>ẑ</code> vs <code>z_logit</code>，<code>x^(j)</code> vs <code>x_tok</code>）：</strong>HM-2 的 <code>ẑ ∈ ℝ⁶⁴</code> 是归一化指令潜变量，<code>x^(j) ∈ ℝ¹¹⁴⁰</code> 是第 <code>j</code> 步流插值张量；HM-1.5 的 <code>z_logit ∈ ℝ³²</code> 是子组路由打分，<code>x_tok</code> 是 Transformer 隐层 token。
+            </div>
+          </div>
+        </div>
+
+        <p style="font-size:12.4px;color:var(--muted);margin-bottom:4px;"><strong>直观内存条图解</strong>：一眼看清 HM-2 神经网络输入输出向量的精确内存拼接（Table 10–12）：</p>
+        <div class="mem-strip">
+          <div class="mem-seg" style="border-top-color:var(--accent);">
+            <div class="mem-seg-k">hₜ ∈ ℝ¹⁰ˣ⁹³ (930d 本体历史)</div>
+            <div class="mem-seg-v">重力 <code>g</code>(3) | 根角速度 <code>ω</code>(3) | 关节偏置 <code>q−q₀</code>(29) | 关节速 <code>q̇</code>(29) | 上步动作 <code>aₜ₋₁</code>(29)</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--green);">
+            <div class="mem-seg-k">Cₜ ∈ ℝ⁵ˣ¹⁴² (5 槽稀疏指令)</div>
+            <div class="mem-seg-v">14 连杆 3D+6D 位姿(126) | 可见掩码 <code>m</code>(14) | 倒计时 <code>Δτ</code>(1) | 有效位 <code>v</code>(1)</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--amber);">
+            <div class="mem-seg-k">流解码器输入 (2,135d)</div>
+            <div class="mem-seg-v">历史 <code>hₜ</code>(930) | 潜码 <code>ẑ</code>(64) | 含噪轨迹 <code>x_u</code>(5×228=1,140) | 流时间 <code>u</code>(1)</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--purple);">
+            <div class="mem-seg-k">流输出 Xₜ ∈ ℝ⁵ˣ²²⁸ (1,140d)</div>
+            <div class="mem-seg-v">预测状态 <code>s̃</code>(199d = 根位姿 9 + 根速 6 + 关节位速 58 + 14 连杆位姿 126) + 动作 <code>a</code>(29d)</div>
+          </div>
+        </div>
+
+        <h3>3.1 HM-2 时空稀疏指令、特权后验蒸馏与单位超球规范（HM-2 Eq. 1–3, 6）</h3>
+        <p class="eq-bridge">在 Stage 1 监督蒸馏期，为什么先用“能偷看完整未来参考的老师 <code>q_ψ</code>”帮学生热身，再逼着“只能看残缺稀疏槽的学生 <code>p_φ</code>”向老师看齐？先看完整公式，再用下方人话箱彻底看穿：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Sparse Command, Privileged Posterior &amp; Stage-1 Distillation Loss</span><span>HM-2 Eq. (1)–(3), (6)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">稀疏指令与流块</span>
+            <math display="block">
+              <msub><mi>C</mi><mi>t</mi></msub><mo>=</mo>
+              <mo>{</mo><mo>(</mo><mi>ℓ</mi><mo>,</mo><mi>τ</mi><mo>−</mo><mi>t</mi><mo>,</mo>
+              <msub><mover><mi>T</mi><mo>^</mo></mover><mrow><mi>ℓ</mi><mo>,</mo><mi>τ</mi></mrow></msub>
+              <mo>)</mo><mo>∣</mo><mi>τ</mi><mo>∈</mo><msub><mi mathvariant="script">T</mi><mi>t</mi></msub><mo>,</mo>
+              <mi>ℓ</mi><mo>∈</mo><msub><mi>M</mi><mi>τ</mi></msub><mo>}</mo>
+              <mo>,</mo><mspace width="1.0em"/>
+              <msub><mi mathvariant="bold">X</mi><mi>t</mi></msub><mo>=</mo>
+              <msubsup><mrow><mo>{</mo><mo>(</mo><msub><mover><mi>s</mi><mo>~</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>i</mi></mrow></msub><mo>,</mo><msub><mi>a</mi><mrow><mi>t</mi><mo>+</mo><mi>i</mi></mrow></msub><mo>)</mo><mo>}</mo></mrow><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></msubsup>
+              <mo>∼</mo><mi>π</mi><mo>(</mo><mo>·</mo><mo>∣</mo><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><msub><mi>C</mi><mi>t</mi></msub><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">先验与特权后验</span>
+            <math display="block">
+              <msub><mi>p</mi><mi>φ</mi></msub><mo>(</mo><mi>z</mi><mo>∣</mo><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><msub><mi>C</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>=</mo>
+              <mi>𝒩</mi><mo>(</mo><msub><mi>μ</mi><mi>φ</mi></msub><mo>,</mo><mspace width="0.15em"/><mi>diag</mi><mo>(</mo><msubsup><mi>σ</mi><mi>φ</mi><mn>2</mn></msubsup><mo>)</mo><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mi>q</mi><mi>ψ</mi></msub><mo>(</mo><mi>z</mi><mo>∣</mo><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><msubsup><mi>C</mi><mi>t</mi><mtext>dense</mtext></msubsup><mo>,</mo><msub><mi>C</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>=</mo>
+              <mi>𝒩</mi><mo>(</mo><msub><mi>μ</mi><mi>φ</mi></msub><mo>+</mo><mo>Δ</mo><msub><mi>μ</mi><mi>ψ</mi></msub><mo>,</mo><mspace width="0.15em"/><mi>diag</mi><mo>(</mo><msubsup><mi>σ</mi><mi>ψ</mi><mn>2</mn></msubsup><mo>)</mo><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <mover><mi>z</mi><mo>^</mo></mover><mo>=</mo><mfrac><mi>z</mi><mrow><mo>‖</mo><mi>z</mi><mo>‖</mo></mrow></mfrac>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">Stage 1 蒸馏损失</span>
+            <math display="block">
+              <msub><mi>ℒ</mi><mtext>S1</mtext></msub><mo>(</mo><mi>φ</mi><mo>,</mo><mi>ψ</mi><mo>,</mo><mi>θ</mi><mo>)</mo>
+              <mo>=</mo>
+              <mi>𝔼</mi><mrow><mo>[</mo><msubsup><mrow><mo>‖</mo><msub><mi>v</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>x</mi><mi>u</mi></msub><mo>,</mo><mi>u</mi><mo>,</mo><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><msub><mover><mi>z</mi><mo>^</mo></mover><mi>q</mi></msub><mo>)</mo><mo>−</mo><mo>(</mo><msub><mi>x</mi><mn>1</mn></msub><mo>−</mo><msub><mi>x</mi><mn>0</mn></msub><mo>)</mo><mo>‖</mo></mrow><mtext>valid</mtext><mn>2</mn></msubsup><mo>]</mo></mrow>
+              <mo>+</mo>
+              <mi>β</mi><mspace width="0.15em"/><mi>𝔼</mi><mrow><mo>[</mo><msub><mi>D</mi><mtext>KL</mtext></msub><mo>(</mo><msub><mi>q</mi><mi>ψ</mi></msub><mo>‖</mo><msub><mi>p</mi><mi>φ</mi></msub><mo>)</mo><mo>]</mo></mrow>
+              <mo>+</mo>
+              <mi>η</mi><mspace width="0.15em"/><mi>𝔼</mi><mrow><mo>[</mo><msup><mrow><mo>(</mo><mo>‖</mo><msub><mi>μ</mi><mi>φ</mi></msub><mo>‖</mo><mo>−</mo><mn>1</mn><mo>)</mo></mrow><mn>2</mn></msup><mo>]</mo></mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>C</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msubsup><mi>C</mi><mi>t</mi><mtext>dense</mtext></msubsup></math></td>
+                <td class="num"><math><msup><mi>ℝ</mi><mrow><mn>5</mn><mo>×</mo><mn>142</mn></mrow></msup></math>（每槽 142d）</td>
+                <td>部署可见的时空稀疏指令张量 <math><msub><mi>C</mi><mi>t</mi></msub></math>（被掩码连杆全填零），以及仅训练期特权后验读取的完整全身稠密参考 <math><msubsup><mi>C</mi><mi>t</mi><mtext>dense</mtext></msubsup></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ℓ</mi><mo>,</mo><mspace width="0.2em"/><mi>τ</mi><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>T</mi><mo>^</mo></mover><mrow><mi>ℓ</mi><mo>,</mo><mi>τ</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi mathvariant="script">T</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>M</mi><mi>τ</mi></msub></math></td>
+                <td class="num"><math><msub><mover><mi>T</mi><mo>^</mo></mover><mrow><mi>ℓ</mi><mo>,</mo><mi>τ</mi></mrow></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>9</mn></msup></math> ; <math><mo>|</mo><msub><mi mathvariant="script">T</mi><mi>t</mi></msub><mo>|</mo><mo>≤</mo><mn>5</mn></math></td>
+                <td>连杆编号 <math><mi>ℓ</mi><mo>∈</mo><mo>{</mo><mn>1</mn><mo>,</mo><mo>…</mo><mo>,</mo><mn>14</mn><mo>}</mo></math>、目标未来时刻 <math><mi>τ</mi></math>（倒计时 <math><mi>τ</mi><mo>−</mo><mi>t</mi></math>）、根系 3D+6D 位姿 <math><msub><mover><mi>T</mi><mo>^</mo></mover><mrow><mi>ℓ</mi><mo>,</mo><mi>τ</mi></mrow></msub></math>、未来时刻集 <math><msub><mi mathvariant="script">T</mi><mi>t</mi></msub></math> 与可见连杆子集 <math><msub><mi>M</mi><mi>τ</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi mathvariant="bold">X</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>s</mi><mo>~</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>i</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mrow><mi>t</mi><mo>+</mo><mi>i</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><mi>H</mi></math></td>
+                <td class="num"><math><msup><mi>ℝ</mi><mrow><mn>5</mn><mo>×</mo><mn>228</mn></mrow></msup></math>（<math><mi>H</mi><mo>=</mo><mn>5</mn></math>）</td>
+                <td>流解码器一次性吐出的未来 <math><mi>H</mi><mo>=</mo><mn>5</mn></math> 步联合轨迹块：预测状态 <math><msub><mover><mi>s</mi><mo>~</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>i</mi></mrow></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>199</mn></msup></math> 与动作 <math><msub><mi>a</mi><mrow><mi>t</mi><mo>+</mo><mi>i</mi></mrow></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup></math>（执行时只取第 1 步）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>π</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>h</mi><mi>t</mi></msub></math></td>
+                <td class="num"><math><msub><mi>h</mi><mi>t</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mrow><mn>10</mn><mo>×</mo><mn>93</mn></mrow></msup></math>（930d）</td>
+                <td>条件生成策略分布 <math><mi>π</mi></math> 与最近 10 帧（0.18 s）本体观测历史窗口 <math><msub><mi>h</mi><mi>t</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>p</mi><mi>φ</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>q</mi><mi>ψ</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>φ</mi><mo>,</mo><mspace width="0.2em"/><mi>ψ</mi></math></td>
+                <td class="num">6L Transformer (w=512)</td>
+                <td>可部署的稀疏先验网络 <math><msub><mi>p</mi><mi>φ</mi></msub></math>（参数 <math><mi>φ</mi></math>）与仅训练期激活的特权稠密后验 <math><msub><mi>q</mi><mi>ψ</mi></msub></math>（参数 <math><mi>ψ</mi></math>，部署时完全丢弃）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>z</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>z</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>z</mi><mo>^</mo></mover><mi>q</mi></msub></math></td>
+                <td class="num"><math><msup><mi>ℝ</mi><mn>64</mn></msup></math>（球面 <math><mo>‖</mo><mover><mi>z</mi><mo>^</mo></mover><mo>‖</mo><mo>=</mo><mn>1</mn></math>）</td>
+                <td>隐意图高斯变量 <math><mi>z</mi></math> 与 L2 单位化向量 <math><mover><mi>z</mi><mo>^</mo></mover></math>；Stage 1 流匹配项使用从后验重参数化采样并归一化的 <math><msub><mover><mi>z</mi><mo>^</mo></mover><mi>q</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>μ</mi><mi>φ</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>μ</mi><mi>ψ</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>σ</mi><mi>φ</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>σ</mi><mi>ψ</mi></msub></math></td>
+                <td class="num"><math><msup><mi>ℝ</mi><mn>64</mn></msup></math> 均值与标准差</td>
+                <td>先验均值 <math><msub><mi>μ</mi><mi>φ</mi></msub></math>、后验相对先验的残差偏移量 <math><mo>Δ</mo><msub><mi>μ</mi><mi>ψ</mi></msub></math> 及对角高斯标准差 <math><msub><mi>σ</mi><mi>φ</mi></msub><mo>,</mo><msub><mi>σ</mi><mi>ψ</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>ℒ</mi><mtext>S1</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>v</mi><mi>θ</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>θ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>x</mi><mi>u</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>x</mi><mn>0</mn></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><mspace width="0.2em"/><mi>u</mi></math></td>
+                <td class="num"><math><msub><mi>x</mi><mi>u</mi></msub><mo>,</mo><msub><mi>x</mi><mn>0</mn></msub><mo>,</mo><msub><mi>x</mi><mn>1</mn></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>1140</mn></msup></math> ; <math><mi>u</mi><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math></td>
+                <td>Stage 1 总蒸馏损失 <math><msub><mi>ℒ</mi><mtext>S1</mtext></msub></math>、流速度场 <math><msub><mi>v</mi><mi>θ</mi></msub></math>（权重 <math><mi>θ</mi></math>）、高斯噪声 <math><msub><mi>x</mi><mn>0</mn></msub></math> 到真值流块 <math><msub><mi>x</mi><mn>1</mn></msub></math> 的插值 <math><msub><mi>x</mi><mi>u</mi></msub><mo>=</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>u</mi><mo>)</mo><msub><mi>x</mi><mn>0</mn></msub><mo>+</mo><mi>u</mi><msub><mi>x</mi><mn>1</mn></msub></math>（仅在片段有效掩码 <math><mtext>valid</mtext></math> 内计算）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>β</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>D</mi><mtext>KL</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>η</mi></math></td>
+                <td class="num">超参权重系数</td>
+                <td>KL 散度对齐权重 <math><mi>β</mi></math>（把分布差距 <math><msub><mi>D</mi><mtext>KL</mtext></msub></math> 压小）与均值单位球正则权重 <math><mi>η</mi></math>（避免 <math><mo>‖</mo><msub><mi>μ</mi><mi>φ</mi></msub><mo>‖</mo></math> 无限变大或坍缩到零）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="intuition-box">
+          <div class="intuition-title">直观解读：为什么 q_ψ 在“作弊偷看稠密动作”后，反而帮 p_φ 学会了稀疏猜题？</div>
+          <p style="margin:0;">如果一上来就只让解码器听残缺的 <code>1-pt/5-pt</code> 稀疏指令去拟合完整 29-DoF 动作，解码器会不知所措、训练极难收敛。HM-2 在训练时给后验 <code>q_ψ</code> 开外挂偷看稠密参考 <code>C_t^dense</code>，让流解码器先用最清晰的意图向量 <code>ẑ_q</code> 把动作生成学明白；同时通过 <code>β D_KL(q_ψ ‖ p_φ)</code> 项把稀疏先验 <code>p_φ</code> 的输出拉向同一片单位球面 <code>‖ẑ‖ = 1</code>。最后还用 <code>η(‖μ_φ‖ − 1)²</code> 防止均值模长在归一化前漂移——这样部署时扔掉 <code>q_ψ</code>，<code>p_φ</code> 只看稀疏掩码就能猜出高度一致的 <code>64</code> 维意图方向！</p>
+        </div>
+
+        <h3>3.2 HM-2 潜变量路由 MoE 流解码器与 K=5 步欧拉积分（HM-2 Eq. 4–5）</h3>
+        <p class="eq-bridge">潜变量 <code>ẑ</code> 生成后，在整个 <code>20 ms</code> 控制步内纹丝不动。因此 MoE 路由只需算 1 次并全程锁定同一对专家权重：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Latent-Routed MoE Flow Decoder &amp; K-Step Euler Integration</span><span>HM-2 Eq. (4)–(5)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">潜变量路由 MoE</span>
+            <math display="block">
+              <mi>MoE</mi><mo>(</mo><mi>y</mi><mo>;</mo><mover><mi>z</mi><mo>^</mo></mover><mo>)</mo><mo>=</mo>
+              <msub><mi>F</mi><mtext>shared</mtext></msub><mo>(</mo><mi>y</mi><mo>)</mo><mo>+</mo>
+              <munder><mo>∑</mo><mrow><mi>e</mi><mo>∈</mo><mi>ℐ</mi><mo>(</mo><mover><mi>z</mi><mo>^</mo></mover><mo>)</mo></mrow></munder>
+              <msub><mi>α</mi><mi>e</mi></msub><mo>(</mo><mover><mi>z</mi><mo>^</mo></mover><mo>)</mo>
+              <msub><mi>F</mi><mi>e</mi></msub><mo>(</mo><mi>y</mi><mo>)</mo>
+              <mo>,</mo><mspace width="1.0em"/>
+              <mi>ℐ</mi><mo>(</mo><mover><mi>z</mi><mo>^</mo></mover><mo>)</mo>
+              <mo>=</mo>
+              <msub><mi>Top</mi><mn>2</mn></msub><mo>(</mo><msub><mi>g</mi><mtext>router</mtext></msub><mo>(</mo><mover><mi>z</mi><mo>^</mo></mover><mo>)</mo><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">K 步 Euler 积分</span>
+            <math display="block">
+              <msup><mi>x</mi><mrow><mo>(</mo><mi>j</mi><mo>+</mo><mn>1</mn><mo>)</mo></mrow></msup><mo>=</mo>
+              <msup><mi>x</mi><mrow><mo>(</mo><mi>j</mi><mo>)</mo></mrow></msup><mo>+</mo>
+              <mfrac><mn>1</mn><mi>K</mi></mfrac>
+              <msub><mi>v</mi><mi>θ</mi></msub><mo>(</mo><msup><mi>x</mi><mrow><mo>(</mo><mi>j</mi><mo>)</mo></mrow></msup><mo>,</mo><msub><mi>u</mi><mi>j</mi></msub><mo>,</mo><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><mover><mi>z</mi><mo>^</mo></mover><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msup><mi>x</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>∼</mo><mi>𝒩</mi><mo>(</mo><mn>0</mn><mo>,</mo><mi>I</mi><mo>)</mo>
+              <mo>,</mo><mspace width="0.6em"/>
+              <msub><mi>u</mi><mi>j</mi></msub><mo>=</mo><mfrac><mi>j</mi><mi>K</mi></mfrac>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mi>y</mi></math></td>
+                <td class="num">宽度 512 隐状态</td>
+                <td>流解码器内部隐藏层特征张量 <math><mi>y</mi></math>（首层由 2,135d 拼接输入投影而来）。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>F</mi><mtext>shared</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>F</mi><mi>e</mi></msub></math></td>
+                <td class="num">1 共享 + 1,024 专家</td>
+                <td>永远激活的通用全科专家 <math><msub><mi>F</mi><mtext>shared</mtext></msub></math> 与 1,024 个专科残差专家中的第 <math><mi>e</mi></math> 个 <math><msub><mi>F</mi><mi>e</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ℐ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>α</mi><mi>e</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>g</mi><mtext>router</mtext></msub></math></td>
+                <td class="num"><math><mo>|</mo><mi>ℐ</mi><mo>|</mo><mo>=</mo><mn>2</mn></math> ; <math><msub><mi>g</mi><mtext>router</mtext></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>1024</mn></msup></math></td>
+                <td>仅由 <math><mover><mi>z</mi><mo>^</mo></mover></math> 计算的路由打分 <math><msub><mi>g</mi><mtext>router</mtext></msub></math>、挑出的 2 个专家索引集合 <math><mi>ℐ</mi></math> 及其归一化权重 <math><msub><mi>α</mi><mi>e</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msup><mi>x</mi><mrow><mo>(</mo><mi>j</mi><mo>)</mo></mrow></msup><mo>,</mo><mspace width="0.2em"/><mi>I</mi><mo>,</mo><mspace width="0.2em"/><mi>K</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>u</mi><mi>j</mi></msub></math></td>
+                <td class="num"><math><msup><mi>x</mi><mrow><mo>(</mo><mi>j</mi><mo>)</mo></mrow></msup><mo>∈</mo><msup><mi>ℝ</mi><mn>1140</mn></msup></math> ; <math><mi>K</mi><mo>=</mo><mn>5</mn></math></td>
+                <td>第 <math><mi>j</mi></math> 步流状态张量（初值 <math><msup><mi>x</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup></math> 从单位阵协方差 <math><mi>I</mi></math> 标准正态采样）、积分步数 <math><mi>K</mi><mo>=</mo><mn>5</mn></math> 与流时间点 <math><msub><mi>u</mi><mi>j</mi></msub><mo>=</mo><mi>j</mi><mo>/</mo><mn>5</mn></math>。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">端侧访存账本算例：为什么“按 ẑ 路由一次”比“按隐状态 y 每步路由”快得多？</div>
+          <p style="margin:0;">在嵌入式芯片 Jetson Orin NX 上，瓶颈往往不是算力（FLOPs），而是把大块神经网络权重从显存搬进片上缓存的<strong>内存带宽</strong>。如果采用传统“按隐状态 <code>y</code> 路由”，<code>K = 5</code> 步欧拉积分里每一步的 <code>x^(j)</code> 都在变，可能导致每步都选中不同的一对专家——单帧 20 ms 周期内最多要从内存读取 <code>5 × 2 = 10</code> 份不同专家权重块，还要跑 <code>5</code> 次 1,024 维路由计算！而 HM-2 改为只看固定不变的 <code>ẑ</code> 做一次路由：整个 5 步求解周期内<strong>只选 <code>1</code> 次、权重只搬 <code>1</code> 次（2 份专家权重），访存载荷直降 <code>5×</code></strong>，实测 6 层先验 + 5 步流全套前向均值仅 <code>6.4 ms</code>（P99 <code>7.8 ms</code>）。</p>
+        </div>
+
+        <h3>3.3 HM-2 Stage 2 可微世界模型闭环 RL 目标（HM-2 Eq. 7–8）</h3>
+        <p class="eq-bridge">监督蒸馏完后（Avg SR 只有 48.94%），Stage 2 在冻结的“替身物理引擎”<code>f_ξ</code> 里连跑至多 <code>L = 32</code> 步闭环想象（<code>0.64 s</code>），让回报梯度同时穿过物理定律和 5 步欧拉求解器：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Closed-Loop Differentiable World-Model RL Objective</span><span>HM-2 Eq. (7)–(8)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">确定性闭环展开</span>
+            <math display="block">
+              <msub><mover><mi>μ</mi><mo>^</mo></mover><mrow><mi>φ</mi><mo>,</mo><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub>
+              <mo>=</mo>
+              <mfrac><mrow><msub><mi>μ</mi><mi>φ</mi></msub><mo>(</mo><msub><mover><mi>h</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mover><mi>C</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>)</mo></mrow><mrow><mo>‖</mo><msub><mi>μ</mi><mi>φ</mi></msub><mo>(</mo><msub><mover><mi>h</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mover><mi>C</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>)</mo><mo>‖</mo></mrow></mfrac>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mi>a</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>=</mo>
+              <msub><mi>π</mi><mi>θ</mi></msub><mo>(</mo><msub><mover><mi>h</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mover><mi>μ</mi><mo>^</mo></mover><mrow><mi>φ</mi><mo>,</mo><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>;</mo><mspace width="0.15em"/><msubsup><mi>x</mi><mi>k</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msubsup><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub>
+              <mo>=</mo>
+              <msub><mi>f</mi><mi>ξ</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>a</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>c</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">想象回报优化</span>
+            <math display="block">
+              <munder><mo>max</mo><mrow><mi>φ</mi><mo>,</mo><mspace width="0.15em"/><mi>θ</mi></mrow></munder><mspace width="0.3em"/>
+              <mi>𝔼</mi><mrow><mo>[</mo>
+                <munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>L</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+                <msub><mi>w</mi><mi>k</mi></msub><msub><mi>r</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub>
+                <mo>+</mo>
+                <msub><mi>w</mi><mi>L</mi></msub>
+                <msub><mi>V</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>L</mi></mrow></msub><mo>,</mo><msub><mover><mi>C</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>L</mi></mrow></msub><mo>)</mo>
+              <mo>]</mo></mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mover><mi>μ</mi><mo>^</mo></mover><mrow><mi>φ</mi><mo>,</mo><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>h</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>C</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub></math></td>
+                <td class="num"><math><msub><mover><mi>μ</mi><mo>^</mo></mover><mi>φ</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>64</mn></msup></math></td>
+                <td>Stage 2 与真机推理一致：不再采高斯噪声，直接取先验均值归一化 <math><msub><mover><mi>μ</mi><mo>^</mo></mover><mi>φ</mi></msub></math>；<math><mover><mi>h</mi><mo>^</mo></mover><mo>,</mo><mover><mi>C</mi><mo>^</mo></mover></math> 为第 <math><mi>k</mi></math> 步想象本体历史与稀疏目标。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>π</mi><mi>θ</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msubsup><mi>x</mi><mi>k</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msubsup></math></td>
+                <td class="num"><math><msub><mi>a</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup></math> ; <math><msubsup><mi>x</mi><mi>k</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msubsup><mo>∈</mo><msup><mi>ℝ</mi><mn>1140</mn></msup></math></td>
+                <td>封装 <math><mi>K</mi><mo>=</mo><mn>5</mn></math> 步欧拉积分与首步切片的流策略算子 <math><msub><mi>π</mi><mi>θ</mi></msub></math>、第 <math><mi>k</mi></math> 步动作及独立采样的流噪声 <math><msubsup><mi>x</mi><mi>k</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msubsup></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>f</mi><mi>ξ</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>ξ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>c</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub></math></td>
+                <td class="num">16,384 环境拟合 <math><msub><mi>f</mi><mi>ξ</mi></msub></math></td>
+                <td>世界模型想象广义坐标状态 <math><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub></math>、冻结可微动力学模型 <math><msub><mi>f</mi><mi>ξ</mi></msub></math>（参数 <math><mi>ξ</mi></math>）与随机物理参数上下文 <math><msub><mi>c</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub></math>（对 Actor 隐藏）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>L</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>w</mi><mi>k</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>w</mi><mi>L</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>r</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>V</mi><mi>ω</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>ω</mi></math></td>
+                <td class="num"><math><mi>L</mi><mo>≤</mo><mn>32</mn></math>（0.64 s）</td>
+                <td>想象步数 <math><mi>L</mi></math>、含软存活与折扣的权重 <math><msub><mi>w</mi><mi>k</mi></msub><mo>,</mo><msub><mi>w</mi><mi>L</mi></msub></math>、全量参考跟踪与动作平滑奖励 <math><msub><mi>r</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub></math> 以及特权 Critic <math><msub><mi>V</mi><mi>ω</mi></msub></math>（权重 <math><mi>ω</mi></math>）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout callout-amber">
+          <div class="callout-title">关键机制点拨：为什么 Stage 2 的梯度能同时“磨平抖动”并微调稀疏先验？</div>
+          <p style="margin:0;">① 在 Stage 1 时，<code>v_θ</code> 只学了离线数据里的单步速度，不知道微小误差连走 5 步会让 G1 脚踝打滑；在 Stage 2 里，<code>rₜ₊ₖ</code> 直接对动作变化率 <code>‖aₜ − aₜ₋₁‖²</code> 和全身关键点误差打分，梯度穿过 <code>f_ξ</code> → <code>aₜ₊ₖ</code> → <code>K=5</code> 步欧拉线性加法器 → <code>μ̂_φ</code>，因此<strong>先验均值头 <code>μ_φ</code> 和流解码器 <code>v_θ</code> 一起被真实物理反馈联合校准</strong>（注意未使用的先验方差头 <code>σ_φ</code> 在 Stage 2 梯度为零）。② 每次控制步重新采集 <code>x_k^(0)</code> 保证生成能力不被抹杀，同时物理梯度把动作“压”向最稳的那条流线。</p>
+        </div>
+
+        <h3>3.4 HM-1.5 退火 entmax 路由与参考条件仿射残差门控（HM-1.5 Eq. 2–3）</h3>
+        <p class="eq-bridge">再看 HM-1.5：如何保证 1,024 个专家在 Stage 2 不“饿死”、最终部署只算 2 个、遇到陌生动作时又不会乱插手？秘诀全在下面这两个公式里：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Annealed Top-K Routing &amp; Reference-Conditioned Affine Residual Gating</span><span>HM-1.5 Eq. (2)–(3)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">退火 Top-K 路由</span>
+            <math display="block">
+              <mi>w</mi><mo>(</mo><msub><mi>z</mi><mtext>logit</mtext></msub><mo>,</mo><mi>s</mi><mo>)</mo>
+              <mo>=</mo>
+              <mo>(</mo><mn>1</mn><mo>−</mo><mi>s</mi><mo>)</mo>
+              <msub><mi>entmax</mi><mrow><mn>1</mn><mo>+</mo><mi>s</mi></mrow></msub><mo>(</mo><msub><mi>z</mi><mtext>logit</mtext></msub><mo>)</mo>
+              <mo>+</mo>
+              <mi>s</mi><mspace width="0.15em"/><msub><mi>q</mi><mi>K</mi></msub><mo>(</mo><msub><mi>z</mi><mtext>logit</mtext></msub><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">仿射残差门控</span>
+            <math display="block">
+              <msub><mi>h</mi><mtext>out</mtext></msub><mo>(</mo><msub><mi>x</mi><mtext>tok</mtext></msub><mo>,</mo><mi>r</mi><mo>)</mo>
+              <mo>=</mo>
+              <msub><mi>f</mi><mtext>shared</mtext></msub><mo>(</mo><msub><mi>x</mi><mtext>tok</mtext></msub><mo>)</mo>
+              <mo>+</mo>
+              <msub><mi>g</mi><mtext>gate</mtext></msub><mo>(</mo><mi>r</mi><mo>)</mo>
+              <munder><mo>∑</mo><mrow><mi>i</mi><mo>∈</mo><msub><mi>T</mi><mi>K</mi></msub><mo>(</mo><mi>r</mi><mo>)</mo></mrow></munder>
+              <msub><mi>w</mi><mi>i</mi></msub><mo>(</mo><mi>r</mi><mo>)</mo><msub><mi>f</mi><mi>i</mi></msub><mo>(</mo><msub><mi>x</mi><mtext>tok</mtext></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mi>g</mi><mtext>gate</mtext></msub><mo>(</mo><mi>r</mi><mo>)</mo>
+              <mo>=</mo>
+              <msub><mi>clip</mi><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></mrow></msub>
+              <mrow><mo>(</mo><mfrac><mrow><msup><msub><mi>a</mi><mi>g</mi></msub><mo>⊤</mo></msup><mi>r</mi><mo>+</mo><msub><mi>b</mi><mi>g</mi></msub><mo>+</mo><mn>3</mn></mrow><mn>6</mn></mfrac><mo>)</mo></mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>z</mi><mtext>logit</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>s</mi><mo>,</mo><mspace width="0.2em"/><mi>w</mi></math></td>
+                <td class="num"><math><msub><mi>z</mi><mtext>logit</mtext></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>32</mn></msup></math> ; <math><mi>s</mi><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math></td>
+                <td>Stage 2 子组内 32 个专家的原始路由打分 <math><msub><mi>z</mi><mtext>logit</mtext></msub></math>、训练退火进度 <math><mi>s</mi></math>（随训练从 0 爬升到 1）及输出专家权重向量 <math><mi>w</mi></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>entmax</mi><mrow><mn>1</mn><mo>+</mo><mi>s</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>q</mi><mi>K</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>K</mi></math></td>
+                <td class="num"><math><mi>K</mi><mo>=</mo><mn>2</mn></math>（终态仅留 2 位）</td>
+                <td>可微稀疏归一化算子 <math><msub><mi>entmax</mi><mrow><mn>1</mn><mo>+</mo><mi>s</mi></mrow></msub></math>（<code>s=0</code> 时为稠密 softmax、<code>s=0.5</code> 变 1.5-entmax 自动把弱专家归零）与硬 Top-2 softmax <math><msub><mi>q</mi><mi>K</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>x</mi><mtext>tok</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>h</mi><mtext>out</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>r</mi></math></td>
+                <td class="num"><math><mi>r</mi><mo>∈</mo><msup><mi>ℝ</mi><mn>144</mn></msup></math>（36 × 4 帧）</td>
+                <td>Transformer 隐层特征 <math><msub><mi>x</mi><mtext>tok</mtext></msub></math>、MoE 层输出 <math><msub><mi>h</mi><mtext>out</mtext></msub></math> 以及未来 4 个时刻（20, 120, 220, 320 ms）的纯参考动作特征 <math><mi>r</mi></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>f</mi><mtext>shared</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>f</mi><mi>i</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>T</mi><mi>K</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>w</mi><mi>i</mi></msub></math></td>
+                <td class="num"><math><mo>|</mo><msub><mi>T</mi><mi>K</mi></msub><mo>(</mo><mi>r</mi><mo>)</mo><mo>|</mo><mo>=</mo><mn>2</mn></math> / 1,024</td>
+                <td>冻结共享通才 <math><msub><mi>f</mi><mtext>shared</mtext></msub></math>（3.30M）、第 <math><mi>i</mi></math> 位专家 <math><msub><mi>f</mi><mi>i</mi></msub></math>、全局路由选中的专家集 <math><msub><mi>T</mi><mi>K</mi></msub><mo>(</mo><mi>r</mi><mo>)</mo></math> 及权重 <math><msub><mi>w</mi><mi>i</mi></msub><mo>(</mo><mi>r</mi><mo>)</mo></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>g</mi><mtext>gate</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mi>g</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>b</mi><mi>g</mi></msub></math></td>
+                <td class="num"><math><msub><mi>g</mi><mtext>gate</mtext></msub><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math> ; 145 参数</td>
+                <td>Stage 3 学得的仿射裁剪门控 <math><msub><mi>g</mi><mtext>gate</mtext></msub><mo>(</mo><mi>r</mi><mo>)</mo></math> 及线性权重 <math><msub><mi>a</mi><mi>g</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>144</mn></msup></math>、偏置 <math><msub><mi>b</mi><mi>g</mi></msub><mo>∈</mo><mi>ℝ</mi></math>（共仅 145 个参数）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">手算算例：Stage 3 仿射裁剪门控 g_gate(r) 如何实现“熟动作加强、陌生动作秒退回通才”？</div>
+          <p style="margin:0 0 5px;">观察门控公式 <code>g_gate(r) = clip((a_gᵀ r + b_g + 3) / 6, 0, 1)</code>。先看 <code>entmax</code> 退火：HM-1.5 原文 Fig. 4 给出了一组实测示例——在退火起点 <code>s = 0</code>（<code>α = 1</code> softmax），所有 <code>32</code> 个专家全有非零权重（大家都有梯度练手）；到中点 <code>s = 0.5</code>（<code>α = 1.5</code> entmax 混合），只剩 <code>6</code> 个专家非零；到终点 <code>s = 1.0</code>，权重干净收敛到硬 Top-2（7 号 <code>0.73</code> + 25 号 <code>0.27</code>）。</p>
+          <p style="margin:0 0 4px;">到了 Stage 3，将 <code>a_g, b_g</code> 初始化在 <code>0</code> 附近时，初始输出 <code>(0 + 3) / 6 = 0.50</code>（刚好处于一半通才 + 一半专家的柔和中性点）。来看三种极端输入下的手算结果：</p>
+          <ul style="margin:0;">
+            <li><strong>情景 A（遇上分布外陌生动作，<code>a_gᵀ r + b_g = −4.0</code>）</strong>：<code>(−4.0 + 3) / 6 = −0.167</code> → 经 <code>clip(·, 0, 1)</code> 精准卡死为 <strong><code>g_gate(r) = 0</code></strong>！所有专科残差直接乘 0 归零，100% 退回稳健的冻结通才 <code>f_shared(x_tok)</code>，杜绝专科医生对没见过的动作“瞎指挥”。</li>
+            <li><strong>情景 B（遇上完全拿手的熟悉动作，<code>a_gᵀ r + b_g = +3.0</code>）</strong>：<code>(+3.0 + 3) / 6 = +1.000</code> → <strong><code>g_gate(r) = 1.0</code></strong>，全额叠加 Top-2 专家的精细动作修正，把跟踪误差打到 <code>17.66 mm</code>。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-eng">
+        <div class="sec-head">
+          <h2>4. 为什么纯模仿蒸馏（BC + DAgger）不够？看懂 Stage 2 带来的 +56.9% 跃迁</h2>
+          <span class="badge badge-muted">HM-2 Fig. 2 阶段消融 · 真机 5-pt 拳击实拍</span>
+        </div>
+        <p>很多读者会问：既然 HM-2 第一阶段已经用了 <code>2,017 万</code> 帧行为克隆（BC）加上 4 轮共 <code>400 万</code> 帧的 DAgger（总共 <code>2,417 万</code> 帧高质量专家轨迹），为什么不直接拿去真机跑，还要多花 <code>826 GPU-h</code> 跑 Stage 2 可微世界模型 RL？答案就写在下面左图的每一根折线里：</p>
+
+        <div class="fig-grid">
+          <figure class="paper-fig">
+            <img src="../../assets/figs/holomotion/hm2_stage_ablation.webp" alt="HoloMotion-2 在 HumanTracker 上从 BC、DAgger D1-D4 到 World-Model RL 10k-50k 的演进曲线" loading="lazy" />
+            <figcaption><strong>原论文 HM-2 Fig. 2（阶段消融读图）：</strong>左侧展示全流程（<code>BC → D1..D4 → 10k..50k RL</code>），虚线右侧开启世界模型 RL 后 MPJPE 与 Jerk（对数轴）断崖式下跌；右侧放大 <code>20k–50k</code> 线性坐标并标出精确读数。</figcaption>
+          </figure>
+          <figure class="paper-fig">
+            <img src="../../assets/figs/holomotion/hm2_boxing_real.webp" alt="Unitree G1 真机 5 点稀疏指令实时拳击对抗连拍实拍" loading="lazy" />
+            <figcaption><strong>原论文 HM-2 Fig. 7（Unitree G1 真机 5 点稀疏拳击实拍）：</strong>上游 HoloBoxing 仅发送骨盆 + 双腕 + 双踝 5 个目标点，HM-2 自主补全转髋、护头、快速撤步与出拳后重心回收（同一权重，未针对拳击专项微调）。</figcaption>
+          </figure>
+        </div>
+
+        <div class="callout callout-green">
+          <div class="callout-title">手把手带你读懂 HM-2 Fig. 2 的三个关键拐点</div>
+          <ul>
+            <li><strong>拐点 ① <code>BC → D1..D4</code> 迅速碰到天花板（Avg SR <code>48.94%</code>）</strong>：即使加了 4 轮 DAgger 纠正分布偏移，6 层编码器模型在 <code>D4</code> 依然停在 <code>48.94%</code> 成功率，关节误差高达 <code>0.2073 rad</code>，关节抖动（Jerk）更是高达 <strong><code>1,777 rad/s³</code></strong>（放到真机上电机高频啸叫甚至过载）。原因在于：DAgger 仍是“单步开环速度匹配”，策略不知道当前输出稍微偏一点，踩在地板上 0.3 秒后会怎样让全身失衡。</li>
+            <li><strong>拐点 ② 开启可微世界模型 RL <code>10k → 50k</code>（成功率暴涨 +56.9%）</strong>：跨过虚线进入 Stage 2 后，由于每步都能在 <code>f_ξ</code> 里推演 <code>0.64 s</code> 并用真实物理奖励反向传播，<code>20k</code> 步时 6L 模型的 Avg SR 就飙到 <code>70.83%</code>，到 <code>50k</code> 步一路冲到 <strong><code>76.78%</code></strong>；同时 MPJPE 从 <code>0.2073</code> 暴跌 <code>3.6×</code> 至 <strong><code>0.0580 rad</code></strong>，Joint Jerk 从 <code>1,777</code> 暴跌 <code>5.2×</code> 至 <strong><code>340.5 rad/s³</code></strong>！</li>
+            <li><strong>拐点 ③ 先验网络深度真的有用吗？（0 层 vs 3 层 vs 6 层）</strong>：在 <code>D4</code> 阶段，无稀疏先验的基线仅 <code>26.19%</code>，3 层为 <code>42.89%</code>，6 层为 <code>48.94%</code>；跑完 <code>50k</code> 世界模型 RL 后依然保持单调优势（<code>72.92% → 74.66% → 76.78%</code>），且在 Orin NX 上只多花了 <code>4.1 → 5.2 → 6.4 ms</code>，性价比极高。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-exp">
+        <div class="sec-head">
+          <h2>5. 读懂三大基准实验（HumanTracker / MotionChallenge / 稀疏遥操）与延迟账本</h2>
+          <span class="badge badge-muted">同条件定量对比 · Orin NX 真实时间比例条</span>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">HumanTracker 零样本泛化（2,500 条未见动作）</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>方法</th><th>Overall SR ↑</th><th>Avg SR ↑</th><th>MPJPE ↓</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>HM-1.5</strong> (Dense)</td><td class="num best">90.36%</td><td class="num">75.61%</td><td class="num">0.0606</td></tr>
+                  <tr><td><strong>HM-2</strong> (Dense)</td><td class="num">90.04%</td><td class="num best">76.78%</td><td class="num best">0.0580</td></tr>
+                  <tr><td>SONIC 1.1</td><td class="num">89.56%</td><td class="num">72.58%</td><td class="num">0.1094</td></tr>
+                  <tr><td>HEFT</td><td class="num">88.16%</td><td class="num">70.58%</td><td class="num">0.0621</td></tr>
+                  <tr><td>ScaleBFM-M</td><td class="num">86.52%</td><td class="num">69.35%</td><td class="num">0.0933</td></tr>
+                  <tr><td>HM v1.4.0</td><td class="num">82.24%</td><td class="num">65.15%</td><td class="num">0.0962</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="eq-note">注：HM-2 在最难的 OOD 子集 <em>Highly Dynamic</em> 达 <code>88.43%</code>（高出 SONIC +4.83 pp）；在 5-pt 稀疏指令下 Avg SR 仍达 <code>75.92%</code>（ScaleBFM-M 为 <code>69.29%</code>）。</p>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">MotionChallenge BONES-SEED（129,561 条）与稀疏对比</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>方法</th><th>XY ↓(mm)</th><th>World ↓(mm)</th><th>SR ↑</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>HM-1.5</strong></td><td class="num best">17.66</td><td class="num best">76.64</td><td class="num">99.2%</td></tr>
+                  <tr><td><strong>HM-2</strong></td><td class="num">19.66</td><td class="num">104.57</td><td class="num">99.3%</td></tr>
+                  <tr><td>HEFT PMG</td><td class="num">27.41</td><td class="num">123.24</td><td class="num">99.2%</td></tr>
+                  <tr><td>ScaleBFM-M</td><td class="num">30.81</td><td class="num">183.01</td><td class="num best">99.8%</td></tr>
+                  <tr><td>SONIC Orig.</td><td class="num">33.48</td><td class="num">111.65</td><td class="num">99.8%</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="eq-note"><strong>稀疏控制补充</strong>：Mixed 时间稀疏（0.2–1.0 s 航点）下 HM-2 5-pt 全局误差 <code>6.28 cm</code>（METATRON <code>12.00 cm</code>）；1-pt 单点速度 0.1–5 m/s 测试 5 秒存活率 <code>98.5%</code>（OpenHomie <code>34.0%</code>）。</p>
+          </div>
+        </div>
+
+        <div class="sub-panel" style="margin-top:8px;">
+          <div class="sub-title">Jetson Orin NX 端侧单步延迟（占 50 Hz = 20.0 ms 实时预算的真实比例）</div>
+          <div class="metric-bar-row">
+            <span>HoloDeploy v1.4.1 (HM-1.5)</span>
+            <div class="bar-track"><div class="bar-fill" style="width:6.25%;background:var(--green)"></div></div>
+            <span class="num best">1.25 ms</span>
+          </div>
+          <div class="metric-bar-row">
+            <span>HM-2 均值 (6L, K=5 Euler)</span>
+            <div class="bar-track"><div class="bar-fill" style="width:32%;background:var(--accent)"></div></div>
+            <span class="num best">6.40 ms</span>
+          </div>
+          <div class="metric-bar-row">
+            <span>HM-2 P99 尾部延迟</span>
+            <div class="bar-track"><div class="bar-fill" style="width:39%;background:var(--amber)"></div></div>
+            <span class="num">7.80 ms</span>
+          </div>
+          <div class="metric-bar-row">
+            <span>50 Hz 控制周期总预算</span>
+            <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--muted)"></div></div>
+            <span class="num">20.0 ms</span>
+          </div>
+          <p class="eq-note">即使加上每帧不到 <code>0.04 ms</code> 的 Rust 重定向 IK，HM-1.5 与 HM-2 都稳稳留在 <code>20 ms</code> 实时红线以内；不过 HM-2 给上层规划留下的 CPU/GPU 裕量相对更紧凑。</p>
+        </div>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="sec-code">
+        <div class="sec-head">
+          <h2>6. 开源工程栈导读（HorizonRobotics/HoloMotion @ ecbbf2d3 &amp; HoloDeploy）</h2>
+          <span class="badge badge-muted">推荐按 训练 → 端侧部署 → 硬件 HAL → 裁判评测 阅读</span>
+        </div>
+        <p>官方仓库 <code>HorizonRobotics/HoloMotion</code>（核验版本 <code>commit ecbbf2d3</code>）已经把 HM-1.5 全套训练配方、跨平台 Python/Rust 端侧部署栈 <code>holodeploy/</code>、MotionChallenge 评测入口与 HoloBoxing GPU 裁判完全打通：</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:7%">顺序</th>
+                <th style="width:31%">源码路径（<code>ecbbf2d3</code>）</th>
+                <th style="width:27%">核心类 / 入口</th>
+                <th>作用与新手阅读看点</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="num best">01</td>
+                <td><code>holomotion/scripts/training/train_holomotion_1_5.py</code> &amp; <code>holomotion_1_5_recipe.py</code></td>
+                <td><code>validate_catalog</code>, <code>ACTIVE_HOURS</code></td>
+                <td>HM-1.5 三阶段总控脚本：硬编码四阶段预算 <code>{"generalist": 16, "specialist": 2, "router": 1, "gate": 2}</code>，严格校验 50 Hz 参考与 7 库复位权重。</td>
+              </tr>
+              <tr>
+                <td class="num best">02</td>
+                <td><code>holomotion/src/training/h5_manifest.py</code> &amp; <code>background_io.py</code></td>
+                <td><code>resolve_dataset_group_masses</code></td>
+                <td>实现 <code>284 B/帧</code> 紧凑 HDF5 页表的分片索引、CPU 后台预取及“退休页表等活跃回放释放后再回收”的无锁生命周期管理。</td>
+              </tr>
+              <tr>
+                <td class="num best">03</td>
+                <td><code>holodeploy/python/holodeploy/controllers/onnx_tracker.py</code> &amp; <code>rust/.../onnx_tracker.rs</code></td>
+                <td><code>OnnxTrackerController</code></td>
+                <td>Python 原型与 Rust 生产版一比一对齐：按声明式观测表在 50 Hz 拼接 <code>term_major / time_major</code> 历史，读取 ONNX <code>metadata_props</code> 输出 <code>q_target</code>。</td>
+              </tr>
+              <tr>
+                <td class="num best">04</td>
+                <td><code>holodeploy/python/holodeploy/hal/unitree_hg.py</code> &amp; <code>mujoco_sim.py</code></td>
+                <td><code>UnitreeHG</code>, <code>MujocoSim</code></td>
+                <td>硬件抽象层 HAL：真机通过 CycloneDDS 以 <code>500 Hz</code> 收发 <code>rt/lowstate</code> 与 <code>rt/lowcmd</code>（支持 <code>KeepLast(1)</code>）；仿真用 <code>2 ms</code> 步长复用同款 PD 律实现 Sim2Sim 无缝切换。</td>
+              </tr>
+              <tr>
+                <td class="num best">05</td>
+                <td><code>holodeploy/ops/build/orin_jp5_verify_clock.py</code></td>
+                <td><code>timedatectl</code> + <code>chronyc</code> 审计</td>
+                <td>真机部署工程护栏：启动 Jetson Orin JP5 会话前强制检查工作站与机器人 NTP UTC 时钟偏移，防止日志与控制戳错乱。</td>
+              </tr>
+              <tr>
+                <td class="num best">06</td>
+                <td><code>benchmarks/motionchallenge/evaluate.py</code> &amp; <code>motionchallenge_fast/</code></td>
+                <td><code>mjwarp_entrypoint.main</code></td>
+                <td>公开榜单评测入口与 MJWarp 批量快评引擎，执行“隐藏全局位置与线速度”的严格 50 Hz 评测。</td>
+              </tr>
+              <tr>
+                <td class="num best">07</td>
+                <td><code>holoboxing/evaluation/runtime/gpu_referee.py</code> &amp; <code>holomotion_v2_runtime.py</code></td>
+                <td><code>CudaReferee</code>, <code>observe_frame</code></td>
+                <td>HoloBoxing GPU 物理裁判（直接读取 MJWarp 接触力与闭合速度判击打）及 HM-2 推理适配器。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout callout-amber">
+          <div class="callout-title">Paper-vs-Code 开源进度核实（必看避坑）</div>
+          <p style="margin:0;">截至 <code>ecbbf2d3</code>，<strong>HM-1.5</strong> 已实现论文权重（<code>v1.5.0</code>）+ 三阶段训练代码 + HoloDeploy 全链路完全开源；<strong>HM-2</strong> 已放出 HuggingFace <code>v2.0.0</code> 流策略权重及 <code>holomotion_v2_runtime.py</code> / <code>orin_jp5_holomotion_v2_operator.yaml</code> 部署配置，但官方 <code>README.md</code> 明确注明：<strong>论文主推的 <code>v2.1</code>（基于 SuperMimic 的 Stage 2 可微世界模型闭环 RL 训练代码）目前仍在准备开源中</strong>，尚未进入主分支。</p>
+        </div>
+      </section>
+
+      <!-- SECTION 7 -->
+      <section class="card" id="sec-redteam">
+        <div class="sec-head">
+          <h2>7. 红方四层证据边界复盘与选型决策树</h2>
+          <span class="badge badge-muted">理性避坑 · 工程师技术选型指南</span>
+        </div>
+
+        <div class="callout callout-amber">
+          <div class="callout-title">部署与二开前必须知晓的 5 项定量边界</div>
+          <ul class="risk-list">
+            <li><strong>HM-2 关节抖动仍明显高于确定性对比基线：</strong>虽然 Stage 2 将 Jerk 从 <code>1,777</code> 降到 <code>340.5 rad/s³</code>，但由于每次推理都在流入口独立重采样初始噪声 <code>x^(0)</code>，仍然高于 ScaleBFM-M 的 <code>220.1 rad/s³</code>。</li>
+            <li><strong>HM-1.5 动作“自然度”短板（HumanScore 38.80）：</strong>在 HumanTracker 上，HM-1.5 完成了最多片段（<code>90.36%</code>），但人类偏好自然度得分（<code>38.80</code>）低于 SONIC（<code>50.07</code>）和 HEFT（<code>47.25</code>）。</li>
+            <li><strong>倒地起身等 Ground 类复杂接触动作仍仅 ~29% 成功率：</strong>HM-1.5（<code>29.27%</code>）与 HM-2（<code>28.66%</code>）虽已是当前榜单最高，但距离工业级 99% 可靠倒地起身仍有巨大差距。</li>
+            <li><strong>纯平地世界模型假设 + 单点速度上限 ~2 m/s：</strong>两代世界模型均只拟合平地刚体动力学，尚未显式建模楼梯、箱子或被推搡物体交互（<code>v3</code> 跨构型与 <code>v4</code> 复杂地形仍在规划中）；单点速度指令超过 <code>2 m/s</code> 后物理步态饱和。</li>
+            <li><strong>HM-2 v2.1 训练代码待释放：</strong>当前只能拉取 <code>v2.0.0</code> 权重做推理/下游微调验证，复现 Stage 2 世界模型 RL 需要等待官方后续推送或基于 HM-1.5 的 <code>src/algo/supermimic/</code> 自行改造。</li>
+          </ul>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">什么时候选 HoloMotion-1.5？</div>
+            <ul style="margin:0;font-size:12.3px;">
+              <li>上游已经有完整的 50 Hz 全身参考动作（动捕回放、全身视频重定向、完整轨迹规划器）。</li>
+              <li>算力预算紧张（想用 <code>1–8</code> 张卡在几十 GPU 小时内定制私有动作库）。</li>
+              <li>对端侧 CPU/Orin 延迟极其敏感（需要 <code>1.25 ms</code> 极速推理留出视觉感知余量）。</li>
+            </ul>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">什么时候选 HoloMotion-2 (v2.1)？</div>
+            <ul style="margin:0;font-size:12.3px;">
+              <li>上游是 VLA 大模型、VR 3 点/5 点遥操、拳击/乒乓球战术规划器（只能输出稀疏时间/空间目标）。</li>
+              <li>需要同一个权重无缝兼容 1-pt / 3-pt / 5-pt / 14-pt 多种指令模态。</li>
+              <li>能接受 Orin NX <code>6.4–7.8 ms</code> 推理耗时，并准备在 <code>v2.1</code> 开源后继续强化稀疏鲁棒性。</li>
+            </ul>
+          </div>
+        </div>
+
+        <details class="fold">
+          <summary>证据溯源与四层核验边界</summary>
+          <ul>
+            <li><strong>[论文实证]</strong>：<code>arXiv:2611.39976</code>（HoloMotion-1.5 全文：三阶段 <code>16 + 32×2 + 1 + 2 = 83 GPU-h</code> 预算、<code>284 B/帧</code>、Eq. 2–3、HumanTracker <code>90.36%</code> / LAFAN1 <code>25.88 mm</code> / BONES-SEED <code>17.66 mm</code> / HoloDeploy <code>1.25 ms</code>）与 <code>arXiv:2611.41643</code>（HoloMotion-2 全文及 Tables 10–12：<code>930 / 5×142 / 2,135 / 5×228</code> 精确张量规格、Stage 1 <code>153 h</code> + Stage 2 <code>826 h</code> = <code>979 GPU-h</code>、HumanTracker Avg SR <code>48.94% → 76.78%</code>、Orin NX <code>6.4 ms</code>）。</li>
+            <li><strong>[作者宣称]</strong>：HoloMotion-2 摘要及 §7 Future Work 关于将 tokenized 稀疏先验扩展至自然语言/音乐等多模态“Any Command”接口，以及后续 <code>v3/v4</code> 跨构型与复杂地形规划的演进路线。</li>
+            <li><strong>[源码实证 @ecbbf2d3]</strong>：通过核验 <code>HorizonRobotics/HoloMotion @ ecbbf2d3</code> 确认了 <code>train_holomotion_1_5.py</code>、<code>h5_manifest.py</code>、<code>holodeploy/</code> Python+Rust 双端 <code>onnx_tracker</code>、<code>unitree_hg.py</code> / <code>mujoco_sim.py</code> HAL、<code>orin_jp5_verify_clock.py</code>、<code>benchmarks/motionchallenge/evaluate.py</code> 及 <code>holoboxing/evaluation/runtime/gpu_referee.py</code> 的真实路径与实现逻辑，并验证 <code>README.md</code> 标注 <code>v2.0.0</code> 已发布而 <code>v2.1</code> 世界模型 RL 训练脚本仍在准备中。</li>
+            <li><strong>[审稿推论]</strong>：第 0.3 节 1D 流匹配算例、第 3.2 节 Orin 访存倍数分析及第 3.4 节 <code>g_gate(r)</code> 极值代入均基于论文精确数学公式构造教学数值，旨在直观演示多模态流积分、访存复用与 OOD 回退机制。</li>
+          </ul>
+        </details>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js" defer></script>
+</body>
+</html>

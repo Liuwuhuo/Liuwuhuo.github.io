@@ -26,8 +26,10 @@
     <div class="topbar-inner">
       <a class="back-link" href="../../index.html">← 返回精读库主页</a>
       <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="holomotion-v15-v21-deep.html">零基础全栈精讲版 →</a>
         <a class="chip-btn" href="https://arxiv.org/abs/2611.39976" target="_blank" rel="noopener">HM-1.5: 2611.39976</a>
         <a class="chip-btn" href="https://arxiv.org/abs/2611.41643" target="_blank" rel="noopener">HM-2: 2611.41643</a>
+        <a class="chip-btn" href="https://github.com/HorizonRobotics/HoloMotion" target="_blank" rel="noopener">GitHub</a>
         <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
       </div>
     </div>
@@ -702,6 +704,65 @@
             <p class="eq-note">总训练算力演进：<code>HM-1: ~9,200 h → HM-2: 979 h (Stage 1: 153 h + Stage 2: 826 h) → HM-1.5: 83 h</code>。</p>
           </div>
         </div>
+
+        <details class="fold">
+          <summary>原论文架构图、两阶段演进曲线与 G1 真机部署实拍（HM-2 &amp; HM-1.5 原图）</summary>
+          <div class="fig-grid">
+            <figure class="paper-fig">
+              <img src="../../assets/figs/holomotion/hm2_framework.webp" alt="HoloMotion-2 两阶段框架原图：左侧稠密到稀疏流蒸馏，右侧可微世界模型闭环策略优化" loading="lazy" />
+              <figcaption><strong>HM-2 原文 Fig. 1：</strong>(a) 稠密教师动作→流匹配蒸馏与特权参考后验 <code>KL</code> 对齐；(b) 梯度穿过冻结可微世界模型与 5 步 Euler 流求解器反传至 <code>θ, φ</code>。</figcaption>
+            </figure>
+            <figure class="paper-fig">
+              <img src="../../assets/figs/holomotion/hm15_workflow.webp" alt="HoloMotion-1.5 端到端数据制备、紧凑页表流式训练与 HoloDeploy 部署工作流原图" loading="lazy" />
+              <figcaption><strong>HM-1.5 原文 Fig. 2：</strong>(a) HoloSMPL/HoloRetarget 制备 50 Hz 参考分片；(b) CPU 预取 <code>284 B/帧</code> 紧凑页表 + GPU 按需 FK + 三阶段解耦 MoE；(c) 基准评测与 HoloDeploy。</figcaption>
+            </figure>
+            <figure class="paper-fig">
+              <img src="../../assets/figs/holomotion/hm2_stage_ablation.webp" alt="HoloMotion-2 在 HumanTracker 上从 BC、DAgger D1-D4 到 World-Model RL 10k-50k 的演进曲线" loading="lazy" />
+              <figcaption><strong>HM-2 原文 Fig. 2（阶段消融）：</strong>纯监督蒸馏在 <code>D4</code> 止步 <code>48.94%</code> Avg SR 与 <code>1,777 rad/s³</code> Jerk；开启世界模型 RL 后 <code>50k</code> 步跃升至 <code>76.78%</code> SR、MPJPE 降至 <code>0.0580 rad</code>、Jerk 降为 <code>340.5 rad/s³</code>。</figcaption>
+            </figure>
+            <figure class="paper-fig">
+              <img src="../../assets/figs/holomotion/hm2_boxing_real.webp" alt="Unitree G1 真机 5 点稀疏指令实时拳击对抗连拍实拍" loading="lazy" />
+              <figcaption><strong>HM-2 原文 Fig. 7（真机实拍）：</strong>Unitree G1 在 <code>5-pt</code> 稀疏指令（骨盆 + 双腕 + 双踝）下由 HoloBoxing 驱动完成高速出拳、闪避与重心切换（同一统一策略权重，无专项微调）。</figcaption>
+            </figure>
+          </div>
+        </details>
+
+        <details class="fold">
+          <summary>开源仓库交叉审计（HorizonRobotics/HoloMotion @ ecbbf2d3 · Paper vs. Code Diff）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:24%">仓库模块路径</th>
+                  <th style="width:28%">核心源码文件</th>
+                  <th>审计实证功能与 Paper-vs-Code 差异</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>holomotion/</code> 训练栈</td>
+                  <td><code>scripts/training/train_holomotion_1_5.py</code> · <code>holomotion_1_5_recipe.py</code> · <code>src/algo/supermimic/</code></td>
+                  <td>✅ <strong>HM-1.5 完整开源：</strong>硬编码四阶段预算 <code>16 / 2 / 1 / 2 h</code>（32 组并行合计 <code>83 GPU-h</code>）及紧凑 HDF5 流式加载（<code>h5_manifest.py</code>、<code>background_io.py</code>）；🟡 <strong>HM-2 差异：</strong><code>README.md</code> 明确标注 <code>v2.0.0</code> 权重已发布，而论文主推的 <code>v2.1</code>（含 Stage 2 可微世界模型闭环 RL 训练脚本）仍在准备发布中。</td>
+                </tr>
+                <tr>
+                  <td><code>holodeploy/</code> 端侧运行时</td>
+                  <td><code>python/holodeploy/controllers/onnx_tracker.py</code> · <code>rust/crates/hd-controllers/src/onnx_tracker.rs</code> · <code>hal/unitree_hg.py</code> · <code>hal/mujoco_sim.py</code> · <code>ops/build/orin_jp5_verify_clock.py</code></td>
+                  <td>✅ <strong>Python+Rust 双端对齐：</strong><code>OnnxTrackerController</code> 与 Rust 移植版按声明式观测表在 <code>50 Hz</code> 推理；<code>UnitreeHG</code> 通过 CycloneDDS <code>500 Hz</code> 收发 <code>rt/lowstate</code> / <code>rt/lowcmd</code>，<code>MujocoSim</code> 在 <code>2 ms</code> 步长复用同款 PD 律；<code>orin_jp5_verify_clock.py</code> 强制校对工作站与 Orin NTP UTC 时钟一致后才允许启动。</td>
+                </tr>
+                <tr>
+                  <td><code>holoboxing/</code> 物理裁判</td>
+                  <td><code>evaluation/runtime/gpu_referee.py</code> · <code>evaluation/runtime/holomotion_v2_runtime.py</code></td>
+                  <td>✅ <strong>GPU 接触裁决与 v2 适配：</strong><code>CudaReferee</code> 从 MJWarp <code>_hand_contact_samples</code> 校验手部冲击力与闭合速度阈值；包含 <code>holomotion_v2_runtime.py</code> 推理适配器与 <code>orin_jp5_holomotion_v2_operator.yaml</code> 配置。</td>
+                </tr>
+                <tr>
+                  <td><code>benchmarks/motionchallenge/</code></td>
+                  <td><code>benchmarks/motionchallenge/evaluate.py</code> · <code>holomotion/scripts/evaluation/motionchallenge_fast/</code></td>
+                  <td>✅ <strong>公开榜单评测闭环：</strong>调用 <code>motion_challenge.runtime.mjwarp_entrypoint</code> 对 BONES-SEED/LAFAN1 执行无线速度观测约束下的 50 Hz 评测与快速批量核验。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
       </section>
 
       <section class="card" id="sec-redteam">
@@ -721,8 +782,10 @@
         <details class="fold">
           <summary>证据溯源与核验边界</summary>
           <ul>
-            <li><strong>一手来源</strong>：<code>arXiv:2611.39976</code>（HoloMotion-1.5）、<code>arXiv:2611.41643</code>（HoloMotion-2 Technical Report，含 Tables 10–12 维数与架构拆解）、<code>arXiv:2605.15336</code>（HoloMotion-1）及官方开源部署栈 HoloDeploy v1.4.1。</li>
-            <li><strong>工程选型边界</strong>：纯动作跟踪/小集群微调优先 HM-1.5（Stage 1 消融表明 1 卡 16h 优于 16 卡 1h）；对接 VLA/VR 稀疏遥操关注 HM-2（当前可直接拉取 HuggingFace <code>v2.0.0</code> 权重）。</li>
+            <li><strong>[论文实证]</strong>：<code>arXiv:2611.39976</code>（HoloMotion-1.5：三阶段 83 GPU-h 预算、<code>284 B/帧</code> 紧凑页表、Eq. 2–3、HumanTracker <code>90.36%</code> / LAFAN1 <code>25.88 mm</code> / BONES-SEED <code>17.66 mm</code>）与 <code>arXiv:2611.41643</code>（HoloMotion-2：Eq. 1–8、Tables 10–12 精确张量维数 <code>930 / 5×142 / 2,135 / 5×228</code>、Stage 1+2 <code>979 GPU-h</code>、HumanTracker Avg SR <code>48.94% → 76.78%</code>、Orin NX <code>6.4 ms</code> / P99 <code>7.8 ms</code>）。</li>
+            <li><strong>[作者宣称]</strong>：HoloMotion-2 摘要及未来工作关于通用多模态（自然语言、音乐等）“Any Command”统一接口的演进愿景，以及真机复杂场景推广潜力（目前实证覆盖 1/3/5/14 点稀疏位姿、乒乓球击球点 token 扩展、HoloBrain-0.5 抓放与 HoloBoxing 拳击）。</li>
+            <li><strong>[源码实证 @ecbbf2d3]</strong>：官方仓库 <code>HorizonRobotics/HoloMotion</code>（commit <code>ecbbf2d3</code>）核验了 HM-1.5 完整三阶段脚本（<code>train_holomotion_1_5.py</code>）、<code>holodeploy/</code> Python+Rust 运行时与 <code>unitree_hg.py</code> / <code>mujoco_sim.py</code> HAL、<code>holoboxing/</code> <code>gpu_referee.py</code> &amp; <code>holomotion_v2_runtime.py</code>、<code>benchmarks/motionchallenge/evaluate.py</code>，并证实 <code>README.md</code> 标注 <code>v2.0.0</code> 已开而 <code>v2.1</code> 世界模型闭环 RL 训练代码仍在准备发布。</li>
+            <li><strong>[审稿推论]</strong>：工程选型建议——纯动作跟踪与小集群快速微调优先 HM-1.5（Stage 1 消融显示 1 卡 16h 优于 16 卡 1h，端侧 HoloDeploy 仅 <code>1.25 ms</code>）；对接 VLA/VR 稀疏遥操关注 HM-2，但需评估 <code>340.5 rad/s³</code> 关节 Jerk 对电机寿命与真机柔顺控制滤波的影响。</li>
           </ul>
         </details>
       </section>

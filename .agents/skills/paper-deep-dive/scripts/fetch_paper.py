@@ -327,6 +327,34 @@ def cmd_crop_pdf(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_convert_fig(args: argparse.Namespace) -> int:
+    src_path = Path(args.src).resolve()
+    out_path = Path(args.out).resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        if src_path.suffix.lower() == ".pdf":
+            img_path = _render_single_page_png(src_path, 1, args.dpi, Path(tmp) / "fig.png")
+        else:
+            img_path = src_path
+        with Image.open(img_path) as im:
+            if im.mode in ("RGBA", "LA", "P"):
+                bg = Image.new("RGB", im.size, (255, 255, 255))
+                rgba = im.convert("RGBA")
+                bg.paste(rgba, mask=rgba.split()[-1])
+                im = bg
+            else:
+                im = im.convert("RGB")
+            if im.width > args.max_width:
+                im = im.resize((args.max_width, round(im.height * args.max_width / im.width)), Image.Resampling.LANCZOS)
+            if out_path.suffix.lower() == ".webp":
+                im.save(out_path, "WEBP", quality=args.quality, method=6)
+            else:
+                im.save(out_path, optimize=True)
+            ow, oh = im.size
+    print(json.dumps({"out": str(out_path), "width": ow, "height": oh, "size_kb": round(out_path.stat().st_size / 1024.0, 1)}))
+    return 0
+
+
 def cmd_pack_standalone(args: argparse.Namespace) -> int:
     html_path = Path(args.html).resolve()
     out_path = Path(args.out).resolve()
@@ -399,6 +427,14 @@ def build_parser() -> argparse.ArgumentParser:
     cp.add_argument("--quality", type=int, default=84)
     cp.add_argument("--out", required=True, help="Output .webp or .png path")
     cp.set_defaults(func=cmd_crop_pdf)
+
+    cf = sub.add_parser("convert-fig", help="Convert extracted TeX vector PDF/PNG figure into lightweight WebP")
+    cf.add_argument("--src", required=True, help="Input .pdf/.png/.jpg figure from unpacked TeX dir")
+    cf.add_argument("--dpi", type=int, default=240)
+    cf.add_argument("--max-width", type=int, default=1280)
+    cf.add_argument("--quality", type=int, default=84)
+    cf.add_argument("--out", required=True, help="Output .webp path")
+    cf.set_defaults(func=cmd_convert_fig)
 
     ps = sub.add_parser("pack-standalone", help="Bundle note HTML + CSS/JS + WebP figs into single offline HTML")
     ps.add_argument("--html", required=True)
