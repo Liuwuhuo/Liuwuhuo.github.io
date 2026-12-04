@@ -1,4 +1,5 @@
 {
+  "surveys": "专题横评",
   "locomotion": "人形运动控制",
   "control": "MPC 与现代控制",
   "rl": "强化学习与 Sim2Real",

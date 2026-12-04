@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>专题横评：人形全身动作跟踪与可微世界模型演进（2024–2026）</title>
+  <meta name="note-title" content="专题横评：人形全身动作跟踪与可微世界模型演进（2024–2026）" />
+  <meta name="description" content="横评 11 篇代表性论文与开源工程（10 篇来自 RoboLibrary S/A 级高信号池 + 1 篇外部基线 ASAP），拆解从 Model-Free RL 动作跟踪到可微世界模型 BPTT（分钟级训练）与物理先验拉格朗日世界模型的三代演进。" />
+  <meta name="category" content="surveys" />
+  <meta name="tags" content="Survey, Humanoid, Motion Tracking, World Model, BPTT, Sim2Real, Unitree G1" />
+  <meta name="date" content="2026-12-04" />
+  <meta name="venue" content="专题横评 · 11 篇论文 + 开源工程" />
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <span class="chip-btn">专题横评 · 11 篇</span>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">目录导航</div>
+      <ul>
+        <li><a href="#sec-thesis">1. 核心脉络与三代跃迁</a></li>
+        <li><a href="#sec-svg">2. 三代范式架构对比图</a></li>
+        <li><a href="#sec-matrix">3. 11 篇论文与工程横评表</a></li>
+        <li><a href="#sec-math">4. 数学本质对比（MathML）</a></li>
+        <li><a href="#sec-speed">5. 训练效率与工程选型指南</a></li>
+        <li><a href="#sec-redteam">6. 红队审视与证据溯源</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">专题横评</span>
+          <span class="badge badge-green">本地 RoboLibrary 10 篇 + 外部基线 1 篇</span>
+          <span class="badge badge-muted">2024–2026 演进</span>
+          <span class="badge badge-muted">2026-12-04</span>
+        </div>
+        <h1>人形全身动作跟踪与可微世界模型专题横评</h1>
+        <p class="subtitle">从无模型 RL 动辄数小时的试错、Real2Sim 实机对齐，到 2026 年爆发的「可微世界模型 + 解析梯度 BPTT」（单卡 3.4 分钟 / 4 卡 0.86 分钟），再到物理先验拉格朗日世界模型与跨地形交互——系统梳理当前人形全身控制的核心技术栈与开源工程格局。</p>
+        <div class="spec-grid">
+          <div class="spec-item">
+            <div class="spec-k">纳入论文与工程</div>
+            <div class="spec-v">11 篇（含 7 篇 S 级）</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">主流真机验证平台</div>
+            <div class="spec-v">Unitree G1 / A3 人形</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">训练耗时数量级跃迁</div>
+            <div class="spec-v">数小时 → 0.86 分钟</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">核心仿真技术栈</div>
+            <div class="spec-v">IsaacLab · MuJoCo Warp · JAX</div>
+          </div>
+        </div>
+      </header>
+
+      <section class="card" id="sec-thesis">
+        <h2>1. 核心脉络：为什么 2026 年全面转向「可微世界模型」？</h2>
+        <p>人形全身动作跟踪（Whole-Body Motion Tracking）的核心矛盾一直很清晰：<strong>高自由度非光滑接触动力学难以直接求导</strong>，导致过去两年几乎清一色依赖无模型 PPO/AMP 暴力采样，单策略训练动辄数小时到数十小时、超参敏感且跨地形泛化困难。</p>
+        <p>综合 RoboLibrary 筛选出的高信号论文与当前开源工程，该领域已经清晰分化出<strong>三代范式</strong>：</p>
+        <ul>
+          <li><strong>第一代（Model-Free RL + Real2Sim / 引导扩散）</strong>：以 <code>OmniH2O</code>、<code>ASAP</code>、<code>BeyondMimic</code>、<code>Holosoma-Tracker</code> 为代表。靠大规模并行刚体仿真 + 精心奖励整形/Teacher-Student 蒸馏/真机 Delta 物理对齐，把高动态动作送上真机；痛点是<strong>样本效率低、单次迭代慢</strong>。</li>
+          <li><strong>第二代（可微世界模型 + 解析梯度 BPTT）</strong>：以 <code>SuperMimic</code>（CoRL 2026 Best Paper）引爆，<code>BlinkMimic</code>、<code>XMimic/XSoma</code> 把工程吞吐推到极致（单张 4090 仅 3.4 分钟、4×H100 仅 0.86 分钟），<code>DynaMimic</code> 进一步把<strong>闭式拉格朗日正动力学</strong>嵌进世界模型，在 60 段 LAFAN1 上将 MPJPE 比 SuperMimic 再降 18.6%。</li>
+          <li><strong>第三代（走出平地与动捕：跨地形/物体交互 + 视频直出）</strong>：以 <code>GigaBrain-WBC-0.5</code>（行为世界模型跨地形交互）、<code>Terrain-as-Mimic</code>（地形-策略协同优化生成 75.2h 标注数据）、<code>BeyondRetarget</code>（单目视频直出可执行动作）为代表，解决“平地动捕之外”的真实泛化瓶颈。</li>
+        </ul>
+      </section>
+
+      <section class="card" id="sec-svg">
+        <h2>2. 三代范式架构与梯度路径对比图</h2>
+        <div class="diag-head">
+          <div class="diag-legend">
+            <span class="leg-item"><span class="leg-dot" style="background:var(--accent);"></span>第一代：无模型 RL / Real2Sim</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--green);"></span>第二代：黑盒可微世界模型 + BPTT</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--amber);"></span>第二代演进：物理先验拉格朗日 WM</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--purple);"></span>第三代：跨地形 / 物体交互与数据闭环</span>
+          </div>
+        </div>
+        <div class="svg-wrap">
+          <svg class="diag-svg" viewBox="0 0 740 420" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="s-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/>
+              </marker>
+              <marker id="s-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="s-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="s-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+              <marker id="s-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+            </defs>
+
+            <!-- Gen 1 Zone -->
+            <rect x="12" y="10" width="716" height="92" class="zone"/>
+            <text x="24" y="25" class="t-lbl">GEN 1 · MODEL-FREE RL + REAL2SIM（零阶梯度，高样本消耗，工程最成熟）</text>
+            <rect x="24" y="34" width="150" height="58" class="box-mpc"/>
+            <text x="34" y="50" class="t-k" style="fill:var(--accent);">MOTION REF</text>
+            <text x="34" y="66" class="t-h">动捕重定向 / 850h 数据</text>
+            <text x="34" y="81" class="t-s">Holosoma · OmniH2O</text>
+
+            <rect x="200" y="34" width="166" height="58" class="box-mpc"/>
+            <text x="210" y="50" class="t-k" style="fill:var(--accent);">NON-DIFF SIM + PPO</text>
+            <text x="210" y="66" class="t-h">刚体仿真 + 策略梯度</text>
+            <text x="210" y="81" class="t-s">IsaacLab / Gym · 数小时级</text>
+
+            <rect x="392" y="34" width="152" height="58" class="box-mpc"/>
+            <text x="402" y="50" class="t-k" style="fill:var(--accent);">REAL2SIM / DIFFUSION</text>
+            <text x="402" y="66" class="t-h">物理对齐 &amp; 测试时引导</text>
+            <text x="402" y="81" class="t-s">ASAP Delta · BeyondMimic</text>
+
+            <rect x="570" y="34" width="146" height="58" class="box"/>
+            <text x="580" y="50" class="t-k">HARDWARE</text>
+            <text x="580" y="66" class="t-h">G1 实机零样本/遥操作</text>
+            <text x="580" y="81" class="t-s">根漂移降 5–10× (LIO)</text>
+
+            <path d="M 174 63 L 198 63" class="arr-mpc" marker-end="url(#s-blue)"/>
+            <path d="M 366 63 L 390 63" class="arr-mpc" marker-end="url(#s-blue)"/>
+            <path d="M 544 63 L 568 63" class="arr" marker-end="url(#s-gray)"/>
+
+            <!-- Gen 2 Zone -->
+            <rect x="12" y="116" width="716" height="176" class="zone"/>
+            <text x="24" y="131" class="t-lbl">GEN 2 · DIFFERENTIABLE WORLD MODEL + BPTT（一阶解析梯度，算力降 1000×，分钟级训练）</text>
+
+            <!-- Gen 2A: Black-box Learned WM -->
+            <rect x="24" y="142" width="174" height="62" class="box-rl"/>
+            <text x="34" y="158" class="t-k" style="fill:var(--green);">SIM LOGS → NEURAL WM</text>
+            <text x="34" y="174" class="t-h">拟合可微动力学世界模型</text>
+            <text x="34" y="189" class="t-s">SuperMimic · MuJoCo Warp</text>
+
+            <rect x="224" y="142" width="218" height="62" class="box-rl"/>
+            <text x="234" y="158" class="t-k" style="fill:var(--green);">SHORT-HORIZON BPTT</text>
+            <text x="234" y="174" class="t-h">想象 Rollout 反向传播解析梯度</text>
+            <text x="234" y="189" class="t-s">无模型 RL 算力降 &gt;1000× · 无 Critic</text>
+
+            <rect x="468" y="142" width="248" height="62" class="box-rl"/>
+            <text x="478" y="158" class="t-k" style="fill:var(--green);">EXTREME SYSTEMS · 2026</text>
+            <text x="478" y="174" class="t-h">GPU 图捕获 &amp; JAX 多卡编译</text>
+            <text x="478" y="189" class="t-s">BlinkMimic 3.4m (4090) · XMimic 0.86m (4×H100)</text>
+
+            <path d="M 198 173 L 222 173" class="arr-rl" marker-end="url(#s-green)"/>
+            <path d="M 442 173 L 466 173" class="arr-rl" marker-end="url(#s-green)"/>
+
+            <!-- Gen 2B: Physics-Informed WM -->
+            <rect x="24" y="218" width="218" height="62" class="box-blend"/>
+            <text x="34" y="234" class="t-k" style="fill:var(--amber);">CONTACT WRENCH + RESIDUAL</text>
+            <text x="34" y="250" class="t-h">网络预测支撑接触力旋量 &amp; 残余力</text>
+            <text x="34" y="265" class="t-s">DynaMimic（避免纯黑盒漂移）</text>
+
+            <rect x="268" y="218" width="216" height="62" class="box-blend"/>
+            <text x="278" y="234" class="t-k" style="fill:var(--amber);">CLOSED-FORM LAGRANGIAN</text>
+            <text x="278" y="250" class="t-h">闭式拉格朗日正动力学推演</text>
+            <text x="278" y="265" class="t-s">显式保留质量矩阵与惯性耦合</text>
+
+            <rect x="510" y="218" width="206" height="62" class="box-blend"/>
+            <text x="520" y="234" class="t-k" style="fill:var(--amber);">HIGH-DYNAMIC REAL ROBOT</text>
+            <text x="520" y="250" class="t-h">MPJPE 较 SuperMimic −18.6%</text>
+            <text x="520" y="265" class="t-s">A3 实机侧手翻 / 跳箱 / Parkour</text>
+
+            <path d="M 242 249 L 266 249" class="arr" style="stroke:var(--amber);" marker-end="url(#s-amber)"/>
+            <path d="M 484 249 L 508 249" class="arr" style="stroke:var(--amber);" marker-end="url(#s-amber)"/>
+
+            <!-- Gen 3 Zone -->
+            <rect x="12" y="306" width="716" height="102" class="zone"/>
+            <text x="24" y="321" class="t-lbl">GEN 3 · BEYOND FLAT MOCAP（复杂地形、物体交互与单目视频端到端闭环）</text>
+
+            <rect x="24" y="332" width="214" height="64" class="box-env"/>
+            <text x="34" y="348" class="t-k" style="fill:var(--purple);">BEHAVIOR WORLD MODEL</text>
+            <text x="34" y="364" class="t-h">GigaBrain-WBC-0.5</text>
+            <text x="34" y="380" class="t-s">跨地形全身跟踪 + 物体交互 (81.3%)</text>
+
+            <rect x="262" y="332" width="216" height="64" class="box-env"/>
+            <text x="272" y="348" class="t-k" style="fill:var(--purple);">CO-OPTIMIZATION</text>
+            <text x="272" y="364" class="t-h">Terrain-as-Mimic</text>
+            <text x="272" y="380" class="t-s">地形与策略协同优化 · 75.2h 标注数据</text>
+
+            <rect x="502" y="332" width="214" height="64" class="box-env"/>
+            <text x="512" y="348" class="t-k" style="fill:var(--purple);">VIDEO → EXECUTABLE</text>
+            <text x="512" y="364" class="t-h">BeyondRetarget / LATENT</text>
+            <text x="512" y="380" class="t-s">绕过显式重定向 · 不完美动作学网球</text>
+
+            <path d="M 238 364 L 260 364" class="arr-dash" marker-end="url(#s-purple)"/>
+            <path d="M 478 364 L 500 364" class="arr-dash" marker-end="url(#s-purple)"/>
+          </svg>
+        </div>
+      </section>
+
+      <section class="card" id="sec-matrix">
+        <h2>3. 11 篇核心论文与开源工程横向对比表</h2>
+        <p>标记说明：<strong>本地已收</strong> = 来自你的 RoboLibrary 高信号池；<strong>外部补充</strong> = 联网补齐的关键前置基线。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>论文 / 来源</th>
+                <th>代际 / 范式</th>
+                <th>核心机制</th>
+                <th>平台与实测关键指标</th>
+                <th>开源工程状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>SuperMimic</strong><br><code>2610.28480</code> · 本地已收<br><span style="color:var(--green);font-size:11.5px;">CoRL 2026 Best Paper</span></td>
+                <td>第 2 代<br>可微 WM + BPTT</td>
+                <td>从仿真日志拟合共享可微世界模型，与策略联合训练，用短时想象 BPTT 解析梯度替代无模型 RL</td>
+                <td><strong>Unitree G1 实机+仿真</strong><br>训练算力较无模型 RL 降低超 <strong>1000×</strong></td>
+                <td>社区复现：<br><code>CuboiLeo/SuperMimic-Reproduced</code> (mjlab / MuJoCo Warp)</td>
+              </tr>
+              <tr>
+                <td><strong>DynaMimic</strong><br><code>2611.32944</code> · 本地已收<br><span style="color:var(--muted);font-size:11.5px;">ANU / AgiBot / HKUST-GZ</span></td>
+                <td>第 2 代演进<br>物理先验 WM</td>
+                <td>网络预测候选支撑连杆接触力旋量与残余广义力，经<strong>闭式拉格朗日正动力学</strong>推演下一状态</td>
+                <td><strong>人形实机 A3 + 仿真</strong><br>60 段 LAFAN1 MPJPE 较 SuperMimic <strong>−18.6%</strong>；Parkour <strong>−14.9%</strong>；实机侧手翻/跳箱</td>
+                <td>待官方代码发布</td>
+              </tr>
+              <tr>
+                <td><strong>XMimic &amp; XSoma</strong><br><code>2611.20452</code> · 本地已收<br><span style="color:var(--muted);font-size:11.5px;">TU Darmstadt / DFKI</span></td>
+                <td>第 2 代工程极致<br>JAX + Warp WM</td>
+                <td>沿用 SuperMimic 解析梯度，JAX 编译含 MuJoCo Warp 完整训练循环并 4 卡并行；XSoma 去 Critic</td>
+                <td><strong>Unitree G1 实机+仿真</strong><br>4×H100 仅 <strong>0.86 分钟</strong>训完 40 段 LAFAN1（比 BlinkMimic 快 3.7×）；XSoma 0.77 分钟（比 FastSAC 快 12.3×）</td>
+                <td>官方开源：<br><code>nico-bohlinger/xmimic</code><br><code>nico-bohlinger/xsoma</code></td>
+              </tr>
+              <tr>
+                <td><strong>BlinkMimic</strong><br><code>2611.16422</code> · 本地已收</td>
+                <td>第 2 代工程极致<br>单卡 BPTT</td>
+                <td>可微 WM + BPTT + 后期缩步长 + 按失效定向重置 + 整迭代 GPU 图捕获</td>
+                <td><strong>Unitree G1 仿真</strong><br>单张 RTX 4090 仅 <strong>3.4 分钟</strong>训完 40 段 LAFAN1（归一化回报 ≥0.82，零失败）</td>
+                <td>官方开源：<br><code>fuyichen0725/blinkmimic</code></td>
+              </tr>
+              <tr>
+                <td><strong>Holosoma-Tracker</strong><br><code>2611.40248</code> · 本地已收<br><span style="color:var(--muted);font-size:11.5px;">Amazon FAR</span></td>
+                <td>第 1 代集大成<br>大规模开源基准</td>
+                <td>850h 公开动捕训练 Local/Global 双版跟踪器；Global 融合动捕/激光惯性里程计；统一评测 9 基线</td>
+                <td><strong>Unitree G1 实机+仿真</strong><br>实机遥操作高成功率；动捕/LIO 使根漂移分别降 <strong>~10× / ~5×</strong></td>
+                <td>官方开源：<br><code>amazon-far/holosoma</code></td>
+              </tr>
+              <tr>
+                <td><strong>BeyondMimic</strong><br><code>2508.08241</code> · 本地已收<br><span style="color:var(--muted);font-size:11.5px;">UC Berkeley / Stanford</span></td>
+                <td>第 1 代<br>跟踪 + 引导扩散</td>
+                <td>高保真动作跟踪 + 统一隐空间扩散模型 + Classifier Guidance 测试时组合/避障/遥操作</td>
+                <td><strong>Unitree 人形实机+仿真</strong><br>零样本实机完成空中侧手翻、旋风踢、冲刺与动态任务切换</td>
+                <td>官方生态：<br><code>HybridRobotics/whole_body_tracking</code> (IsaacLab + ONNX ROS2)</td>
+              </tr>
+              <tr>
+                <td><strong>ASAP</strong><br><code>2502.01143</code> · <strong>外部补充</strong><br><span style="color:var(--muted);font-size:11.5px;">CMU / NVIDIA</span></td>
+                <td>第 1 代基线<br>Real2Sim 对齐</td>
+                <td>两阶段：仿真预训练跟踪策略 → 真机采集轨迹拟合 Delta Action Model → 回注仿真微调</td>
+                <td><strong>Unitree G1 实机+仿真</strong><br>实机完成爆发跳跃、高动态踢腿，显著优于传统 SysID 与 DR</td>
+                <td>官方开源：<br><code>LeCAR-Lab/ASAP</code> (HumanoidVerse)</td>
+              </tr>
+              <tr>
+                <td><strong>GigaBrain-WBC-0.5</strong><br><code>2608.18234</code> · 本地已收</td>
+                <td>第 3 代<br>行为世界模型</td>
+                <td>以行为世界模型打破平地限制，实现复杂地形与环境物体交互下的鲁棒全身跟踪</td>
+                <td><strong>人形实机+仿真</strong><br>跨地形全身跟踪成功率 <strong>81.3%</strong>、跌倒恢复率 <strong>99.3%</strong></td>
+                <td>未公开/待跟进</td>
+              </tr>
+              <tr>
+                <td><strong>Terrain-as-Mimic</strong><br><code>2611.41517</code> · 本地已收</td>
+                <td>第 3 代<br>地形-策略协同</td>
+                <td>联合优化地形几何与动作模仿策略，自动补全多接触人体动作缺失的地形与接触标签</td>
+                <td><strong>人形仿真（Nymeria+ / LAFAN1）</strong><br>自动生成 <strong>75.2 小时</strong>带地形标注交互数据</td>
+                <td>未公开/待跟进</td>
+              </tr>
+              <tr>
+                <td><strong>Humanoid Tennis (LATENT)</strong><br><code>2603.12686</code> · 本地已收</td>
+                <td>第 3 代<br>不完美动作技能</td>
+                <td>仅用不完整基础技能动作片段做参考，经校正与组合学出高动态全身击球策略</td>
+                <td><strong>Unitree G1 实机+仿真</strong><br>实机与人类选手持续多拍网球对拉，精准回球至目标区</td>
+                <td>本地含原文 PDF + 中文译稿</td>
+              </tr>
+              <tr>
+                <td><strong>BeyondRetarget</strong><br><code>2609.29850</code> · 本地已收</td>
+                <td>第 3 代<br>视频直出动作</td>
+                <td>跳过显式运动学重定向中间步骤，直接从单目视频联合优化物理可执行的人形动作</td>
+                <td><strong>人形仿真（实机待确认）</strong><br>缓解重定向误差累积与接触不一致</td>
+                <td>本地含原文 PDF + 中文精读</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" id="sec-math">
+        <h2>4. 核心数学本质对比：为什么一阶梯度能把训练从小时压到分钟？</h2>
+
+        <h3>4.1 第一代（无模型 PPO）：零阶高方差策略梯度</h3>
+        <div class="math-box">
+          <div class="eq-label"><span>Model-Free Policy Gradient（把仿真器当黑盒）</span><span>Gen 1</span></div>
+          <math display="block">
+            <msub><mo>∇</mo><mi>θ</mi></msub><mi>J</mi><mo>(</mo><mi>θ</mi><mo>)</mo>
+            <mo>=</mo>
+            <msub><mi>𝔼</mi><mrow><mi>τ</mi><mo>∼</mo><msub><mi>π</mi><mi>θ</mi></msub></mrow></msub>
+            <mrow><mo>[</mo>
+              <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mi>H</mi></munderover>
+              <msub><mo>∇</mo><mi>θ</mi></msub><mo>log</mo><msub><mi>π</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>a</mi><mi>t</mi></msub><mo>|</mo><msub><mi>s</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>⋅</mo>
+              <msub><mover><mi>A</mi><mo>^</mo></mover><mi>t</mi></msub>
+            <mo>]</mo></mrow>
+          </math>
+        </div>
+
+        <h3>4.2 第二代（SuperMimic / BlinkMimic / XMimic）：可微世界模型 BPTT 解析梯度</h3>
+        <div class="math-box">
+          <div class="eq-label"><span>Learned Differentiable World Model + Short-Horizon BPTT</span><span>Gen 2A</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">世界模型拟合</span>
+            <math display="block">
+              <msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub>
+              <mo>=</mo>
+              <msub><mi>f</mi><mi>ψ</mi></msub><mo>(</mo><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>,</mo><mspace width="1.0em"/>
+              <msub><mi>ℒ</mi><mtext>WM</mtext></msub><mo>(</mo><mi>ψ</mi><mo>)</mo>
+              <mo>=</mo>
+              <mi>𝔼</mi><mrow><mo>[</mo><msup><mrow><mo>‖</mo><msub><mi>f</mi><mi>ψ</mi></msub><mo>(</mo><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo><mo>−</mo><msubsup><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow><mtext>sim</mtext></msubsup><mo>‖</mo></mrow><mn>2</mn></msup><mo>]</mo></mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">策略解析反传</span>
+            <math display="block">
+              <msub><mo>∇</mo><mi>θ</mi></msub><msub><mi>J</mi><mtext>BPTT</mtext></msub><mo>(</mo><mi>θ</mi><mo>)</mo>
+              <mo>=</mo>
+              <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>K</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+              <mfrac><mrow><mo>∂</mo><msub><mi>r</mi><mi>t</mi></msub></mrow><mrow><mo>∂</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub></mrow></mfrac>
+              <mfrac><mrow><mo>∂</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub></mrow><mrow><mo>∂</mo><msub><mi>a</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow></mfrac>
+              <mfrac><mrow><mo>∂</mo><msub><mi>π</mi><mi>θ</mi></msub></mrow><mrow><mo>∂</mo><mi>θ</mi></mrow></mfrac>
+              <mspace width="0.6em"/><mtext>（低方差一阶梯度）</mtext>
+            </math>
+          </div>
+        </div>
+
+        <h3>4.3 第二代演进（DynaMimic）：物理先验拉格朗日正动力学世界模型</h3>
+        <div class="math-box">
+          <div class="eq-label"><span>Physics-Informed World Model（只让网络预测接触与残余力，动力学走解析方程）</span><span>Gen 2B</span></div>
+          <math display="block">
+            <mrow><mo>(</mo><msub><mover><mi mathvariant="bold">F</mi><mo>^</mo></mover><mi>c</mi></msub><mo>,</mo><msub><mover><mi mathvariant="bold">τ</mi><mo>^</mo></mover><mtext>res</mtext></msub><mo>)</mo></mrow>
+            <mo>=</mo>
+            <msub><mi>g</mi><mi>ψ</mi></msub><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>t</mi></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi mathvariant="bold">a</mi><mi>t</mi></msub><mo>)</mo>
+            <mspace width="1.0em"/><mo>⇒</mo><mspace width="1.0em"/>
+            <msub><mover><mi mathvariant="bold">q</mi><mo>¨</mo></mover><mi>t</mi></msub>
+            <mo>=</mo>
+            <mi mathvariant="bold">M</mi><msup><mrow><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>t</mi></msub><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup>
+            <mrow><mo>(</mo>
+              <msup><mi mathvariant="bold">S</mi><mo>⊤</mo></msup><msub><mi mathvariant="bold">τ</mi><mi>t</mi></msub>
+              <mo>+</mo>
+              <msub><mi mathvariant="bold">J</mi><mi>c</mi></msub><msup><mrow><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>t</mi></msub><mo>)</mo></mrow><mo>⊤</mo></msup><msub><mover><mi mathvariant="bold">F</mi><mo>^</mo></mover><mi>c</mi></msub>
+              <mo>+</mo>
+              <msub><mover><mi mathvariant="bold">τ</mi><mo>^</mo></mover><mtext>res</mtext></msub>
+              <mo>−</mo>
+              <mi mathvariant="bold">h</mi><mo>(</mo><msub><mi mathvariant="bold">q</mi><mi>t</mi></msub><mo>,</mo><msub><mover><mi mathvariant="bold">q</mi><mo>˙</mo></mover><mi>t</mi></msub><mo>)</mo>
+            <mo>)</mo></mrow>
+          </math>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>范式</th><th>梯度性质</th><th>主要优势</th><th>核心脆弱点</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Gen 1 (PPO)</strong></td><td>零阶似然比梯度</td><td>对不连续接触天然鲁棒，开源生态最成熟</td><td>方差极大，需要数亿步采样与繁琐奖励调参</td></tr>
+              <tr><td><strong>Gen 2A (黑盒 WM)</strong></td><td>一阶 BPTT 解析梯度</td><td>算力降 1000×，单卡分钟级收敛，可去 Critic</td><td>剧烈碰撞/OOD 姿态下神经网络易预测物理失真</td></tr>
+              <tr><td><strong>Gen 2B (物理先验 WM)</strong></td><td>一阶解析梯度 + 刚体动力学</td><td>保留质量惯性约束，高难动作 MPJPE 再降 18.6%</td><td>需准确 URDF/惯性参数与候选接触连杆建模</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" id="sec-speed">
+        <h2>5. 40 段 LAFAN1 训练耗时对比与工程选型指南</h2>
+        <p>以 Unitree G1 跟踪全部 40 段 LAFAN1 动捕片段为共同标尺，第二代可微世界模型把迭代周期从“睡一觉”压进了“泡杯咖啡”：</p>
+        <div class="bar-row">
+          <div class="bar-head"><span>XMimic（4×H100 · JAX + MuJoCo Warp）</span><strong>0.86 分钟</strong></div>
+          <div class="bar-track"><div class="bar-fill" style="width:4%;background:var(--green);"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>BlinkMimic（单卡 RTX 4090 · GPU 图捕获 + BPTT）</span><strong>3.4 分钟</strong></div>
+          <div class="bar-track"><div class="bar-fill" style="width:16%;background:var(--accent);"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>传统无模型 PPO / FastSAC 基线（同量级任务典型开销）</span><strong>数十分钟 ～ 数小时</strong></div>
+          <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--amber);"></div></div>
+        </div>
+
+        <details class="fold" open>
+          <summary>工程落地选型建议（如果你今天要给 G1 搭动作跟踪栈）</summary>
+          <ul>
+            <li><strong>要最稳、立即可真机部署的开源基线</strong>：优先拉 <code>amazon-far/holosoma</code>（Holosoma-Tracker）或 <code>HybridRobotics/whole_body_tracking</code>（BeyondMimic），若真机爆发动作有物理失配再叠 <code>LeCAR-Lab/ASAP</code> 的 Delta Action Model。</li>
+            <li><strong>要极速实验迭代（单卡几分钟跑完消融）</strong>：直接看 <code>fuyichen0725/blinkmimic</code>（单卡 4090 友好）或 <code>nico-bohlinger/xmimic</code>（JAX + MuJoCo Warp 多卡），以及社区复现 <code>CuboiLeo/SuperMimic-Reproduced</code>。</li>
+            <li><strong>要做极限高难动作（侧手翻/跳箱/Parkour）或复杂地形</strong>：重点精读 <code>DynaMimic</code>（把拉格朗日动力学嵌进世界模型）与 <code>GigaBrain-WBC-0.5</code> / <code>Terrain-as-Mimic</code>。</li>
+          </ul>
+        </details>
+      </section>
+
+      <section class="card" id="sec-redteam">
+        <h2>6. 红队审视与证据溯源</h2>
+        <div class="callout callout-red">
+          <div class="callout-title">对“分钟级世界模型训练”的冷静泼冷水</div>
+          <ul>
+            <li><strong>仿真快 ≠ 真机直接稳</strong>：<code>BlinkMimic</code>（3.4 min）目前公开验证停留在仿真 G1；世界模型在短时 BPTT 下极易利用仿真器/拟合误差（Model Exploitation），上真机仍高度依赖域随机化、力矩/延迟建模与实机对齐。</li>
+            <li><strong>基准同质化风险</strong>：2026 年大量工作都在刷 <strong>40 段 LAFAN1 平地片段</strong>，容易把平地跟踪卷到极限，却掩盖了真实场景中“未知台阶、软地面、手持重物、高频外力推搡”的泛化短板。</li>
+          </ul>
+        </div>
+        <div class="callout callout-amber">
+          <div class="callout-title">下一步最值得单篇 S 级深读的 2 篇</div>
+          <ul>
+            <li><strong>理论范式必读</strong>：<code>SuperMimic</code>（2610.28480）+ <code>DynaMimic</code>（2611.32944）——吃透“黑盒可微世界模型”与“物理先验拉格朗日世界模型”的精确推导差异。</li>
+            <li><strong>工程落地必读</strong>：<code>Holosoma-Tracker</code>（2611.40248）——看清 850h 数据清洗、Local/Global 状态估计与 9 基线评测协议。</li>
+          </ul>
+        </div>
+
+        <details class="fold">
+          <summary>证据溯源与核验边界</summary>
+          <ul>
+            <li><strong>本地 RoboLibrary 来源（10 篇）</strong>：<code>2610.28480</code>、<code>2611.32944</code>、<code>2611.20452</code>、<code>2611.16422</code>、<code>2611.40248</code>、<code>2508.08241</code>、<code>2608.18234</code>、<code>2611.41517</code>、<code>2603.12686</code>、<code>2609.29850</code>（均经本地库聚合摘要与 <code>deepseek-1017</code> 核对）。</li>
+            <li><strong>外部联网补充（1 篇 + 开源仓库核验）</strong>：<code>ASAP (arXiv:2502.01143, LeCAR-Lab/ASAP)</code> 及 <code>BeyondMimic (HybridRobotics/whole_body_tracking)</code> 联网核实。</li>
+            <li><strong>未披露项边界</strong>：第 4 节数学公式为三代范式的统一抽象表达（非单一论文式号逐字抄录）；具体某篇论文的超参、奖励权重与硬件标定细节请待对应单篇 S 级精读页核验补齐。</li>
+          </ul>
+        </details>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js" defer></script>
+</body>
+</html>
