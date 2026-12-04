@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SuperMimic：用一个可微世界模型将人形全身控制训练算力降低 1000×</title>
+  <meta name="note-title" content="SuperMimic：单卡 3 小时、算力降 1000× 的可微世界模型人形全身控制" />
+  <meta name="description" content="CoRL 2026 Oral &amp; Best Paper（UC Berkeley）。用单个确定性可微世界模型 f_ω 摊销全库刚体动力学，配合 H=32 步短时想象 BPTT 解析梯度与软存活权重 critic，单张 H100 3h 超越 128×L40 训 7 天的 SONIC，2×H100 9.8h 在 129,514 条 BONES-SEED 动作上实现 0 失败并零样本部署 Unitree G1。" />
+  <meta name="category" content="world-model" />
+  <meta name="tags" content="Humanoid, SuperMimic, World Model, BPTT, MBRL, MuJoCo Warp, Unitree G1, CoRL 2026" />
+  <meta name="date" content="2026-12-04" />
+  <meta name="arxiv" content="2610.28480" />
+  <meta name="venue" content="CoRL 2026 (Oral · Best Paper) · UC Berkeley" />
+  <link rel="stylesheet" href="../../assets/note.css" />
+  <style>
+    .sm-kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+    .sm-kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    .sm-kpi-val { font-size: 16px; font-weight: 700; color: var(--accent); font-family: var(--font-mono); font-variant-numeric: tabular-nums; line-height: 1.2; }
+    .sm-kpi-lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .sm-bar-row { display: grid; grid-template-columns: 155px 1fr 78px; align-items: center; gap: 8px; font-size: 11.5px; margin-bottom: 6px; }
+    .sm-bar-row:last-child { margin-bottom: 0; }
+    .risk-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 5px; font-size: 12.8px; }
+    .risk-list li strong { color: var(--amber); }
+    @media (max-width: 640px) {
+      .sm-kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .sm-bar-row { grid-template-columns: 120px 1fr 68px; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn" href="https://arxiv.org/abs/2610.28480" target="_blank" rel="noopener">arXiv:2610.28480</a>
+        <a class="chip-btn" href="https://supermimic.github.io" target="_blank" rel="noopener">Project Page</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">目录导航</div>
+      <ul>
+        <li><a href="#sec-overview">1. 核心突破与算力账本</a></li>
+        <li><a href="#sec-arch">2. 三阶段闭环架构图</a></li>
+        <li><a href="#sec-math">3. 核心公式与维度全解</a></li>
+        <li><a href="#sec-bench">4. 核心定量评测与消融</a></li>
+        <li><a href="#sec-details">5. 网络架构、奖励与超参</a></li>
+        <li><a href="#sec-redteam">6. 红方反证点评与溯源</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero" id="sec-overview">
+        <div class="hero-badges">
+          <span class="badge badge-blue">世界模型与 WAM</span>
+          <span class="badge badge-green">CoRL 2026 Oral · Best Paper · UC Berkeley</span>
+          <span class="badge badge-muted">Unitree G1 · 29-DoF · 50 Hz</span>
+          <span class="badge badge-muted">MuJoCo Warp · H100</span>
+        </div>
+        <h1>SuperMimic: Scaling Humanoid Whole-Body Control with One Differentiable World Model</h1>
+        <p class="subtitle">用单个确定性可微世界模型 <code>f_ω</code>（MLP <code>3×2048</code>）从刚体仿真日志中摊销全部动作共享的混合刚体动力学，在 Dyna 式三阶段闭环中通过 <code>H=32</code> 步短时想象 BPTT 给策略提供低方差一阶解析梯度，彻底打破无模型 PPO 扩展动捕库的算力瓶颈。</p>
+
+        <div class="sm-kpi-grid">
+          <div class="sm-kpi">
+            <div class="sm-kpi-val">3 GPU-h</div>
+            <div class="sm-kpi-lbl">1×H100 3h 超越 SONIC 21k GPU-h（&gt;1000×）</div>
+          </div>
+          <div class="sm-kpi">
+            <div class="sm-kpi-val">0 / 129,514</div>
+            <div class="sm-kpi-lbl">2×H100 9.8h 零失败（SONIC 失败 179 条）</div>
+          </div>
+          <div class="sm-kpi">
+            <div class="sm-kpi-val">10×–62×</div>
+            <div class="sm-kpi-lbl">想象 Rollout 较 MuJoCo Warp 吞吐提速</div>
+          </div>
+          <div class="sm-kpi">
+            <div class="sm-kpi-val">64× 更少</div>
+            <div class="sm-kpi-lbl">同世界模型下解析梯度较 PPO-WM 步数缩减</div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>核心维度</th>
+                <th>SONIC（无模型 PPO 标杆）</th>
+                <th>SuperMimic（1×H100 · 3 h）</th>
+                <th>SuperMimic（2×H100 · 9.8 h）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>硬件与总算力</td>
+                <td class="num">128×L40 × 168 h (~21k GPU-h)</td>
+                <td class="num best">1×H100 × 3 h (3 GPU-h)</td>
+                <td class="num best">2×H100 × 9.8 h (19.6 GPU-h)</td>
+              </tr>
+              <tr>
+                <td>训练数据规模</td>
+                <td class="num">611 h（含私有数据）</td>
+                <td class="num">264.56 h（BONES-SEED 公开子集）</td>
+                <td class="num">264.56 h（129,514 条过滤后）</td>
+              </tr>
+              <tr>
+                <td>129,514 动作失败数 ↓</td>
+                <td class="num">179（v1.1 为 239）</td>
+                <td class="num best">25</td>
+                <td class="num best">0（全覆盖）</td>
+              </tr>
+              <tr>
+                <td>真机零样本验证</td>
+                <td>Unitree G1 实机</td>
+                <td colspan="2">Unitree G1 单权重零调参：跳跃步、侧滚翻、90° 空翻、原地 360° 空翻</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </header>
+
+      <section class="card" id="sec-arch">
+        <div class="sec-head">
+          <h2>2. Dyna 式三阶段闭环架构图（Fig. 2 &amp; Alg. A.1）</h2>
+          <span class="badge badge-muted">k=8 自回归拟合 · H=32 步 BPTT · 4,096 Envs/GPU</span>
+        </div>
+
+        <div class="svg-wrap">
+          <svg class="diag-svg" viewBox="0 0 720 390" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+            <defs>
+              <marker id="sm-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="sm-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="sm-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+              <marker id="sm-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+            </defs>
+
+            <!-- Phase 1: Collect -->
+            <rect x="10" y="10" width="214" height="172" rx="8" class="zone"/>
+            <text x="20" y="25" class="t-lbl" style="fill:var(--accent);">① COLLECT · MUJOCO WARP (50 Hz)</text>
+            <rect x="20" y="34" width="194" height="62" class="box-mpc"/>
+            <text x="30" y="50" class="t-k" style="fill:var(--accent);">SIMULATOR · 4,096 ENVS/GPU</text>
+            <text x="30" y="66" class="t-h">非可微刚体仿真 (4×5 ms)</text>
+            <text x="30" y="82" class="t-s">执行 aₜ + ϵₜ, ϵₜ ~ N(0, 0.1²)</text>
+
+            <rect x="20" y="108" width="194" height="64" class="box"/>
+            <text x="30" y="124" class="t-k">REPLAY BUFFER B</text>
+            <text x="30" y="140" class="t-h">固定容量环形缓冲 (1k步/环境)</text>
+            <text x="30" y="155" class="t-s">存 (sₜ, aₜ+ϵₜ, ξ) · 回报加权重置</text>
+            <line x1="117" y1="96" x2="117" y2="106" class="arr-mpc" marker-end="url(#sm-b)"/>
+
+            <!-- Phase 2: Fit World Model -->
+            <rect x="242" y="10" width="222" height="172" rx="8" class="zone"/>
+            <text x="252" y="25" class="t-lbl" style="fill:var(--green);">② FIT WORLD MODEL · Eq. (1)</text>
+            <rect x="252" y="34" width="202" height="66" class="box-rl"/>
+            <text x="262" y="50" class="t-k" style="fill:var(--green);">DETERMINISTIC f_ω (3×2048)</text>
+            <text x="262" y="66" class="t-h">k=8 步自回归展开拟合</text>
+            <text x="262" y="81" class="t-s">条件于物理上下文 ξ（摩擦/偏移/CoM）</text>
+            <text x="262" y="94" class="t-s">输出 ŝ, r̂, ō̂ (无噪), d̂ ∈ [0,1]</text>
+
+            <rect x="252" y="112" width="202" height="60" class="box"/>
+            <text x="262" y="128" class="t-k" style="fill:var(--green);">L_WM(ω) · 10×2048 WINDOWS</text>
+            <text x="262" y="144" class="t-h">MSE(ŝ, r̂, ō̂) + BCE(d̂, d)</text>
+            <text x="262" y="159" class="t-s">8步误差稳定在 0.007–0.011 (1→264h)</text>
+            <line x1="353" y1="100" x2="353" y2="110" class="arr-rl" marker-end="url(#sm-g)"/>
+
+            <!-- Phase 3: Improve Policy via BPTT -->
+            <rect x="482" y="10" width="228" height="172" rx="8" class="zone"/>
+            <text x="492" y="25" class="t-lbl" style="fill:var(--amber);">③ IMPROVE POLICY · Eq. (2)(3)</text>
+            <rect x="492" y="34" width="208" height="66" class="box-blend"/>
+            <text x="502" y="50" class="t-k" style="fill:var(--amber);">FROZEN f_ω · H=32 步想象</text>
+            <text x="502" y="66" class="t-h">外部重加传感器噪声 ō̂ₜ + ηₜ</text>
+            <text x="502" y="81" class="t-s">4,096 条并行想象轨迹 / 更新</text>
+            <text x="502" y="94" class="t-s">一阶解析梯度 ∇_θ Ĵ 穿过 f_ω</text>
+
+            <rect x="492" y="112" width="208" height="60" class="box-env"/>
+            <text x="502" y="128" class="t-k" style="fill:var(--purple);">CRITIC V_ψ (256, 128)</text>
+            <text x="502" y="144" class="t-h">软存活权重 ĉₜ + GAE (λ=0.95)</text>
+            <text x="502" y="159" class="t-s">无 EMA 目标网 · 支撑 H=32 与抗推搡</text>
+            <line x1="596" y1="100" x2="596" y2="110" class="arr" style="stroke:var(--amber);" marker-end="url(#sm-a)"/>
+
+            <!-- Bottom: Multi-Interface Shared Policy Architecture -->
+            <rect x="10" y="200" width="700" height="178" rx="8" class="zone"/>
+            <text x="20" y="216" class="t-lbl" style="fill:var(--purple);">POLICY ARCHITECTURE &amp; MULTI-INTERFACE DEPLOYMENT（Eq. A.1 · 共享 Decoder + 多目标 Encoder）</text>
+
+            <rect x="22" y="228" width="186" height="64" class="box-mpc"/>
+            <text x="32" y="244" class="t-k" style="fill:var(--accent);">MOTION ENCODER</text>
+            <text x="32" y="260" class="t-h">MLP (2048, 1024, 512, 256)</text>
+            <text x="32" y="276" class="t-s">输入 K=10 未来参考帧 → z ∈ ℝ³²</text>
+
+            <rect x="22" y="302" width="186" height="64" class="box-env"/>
+            <text x="32" y="318" class="t-k" style="fill:var(--purple);">VELOCITY ENCODER (RL)</text>
+            <text x="32" y="334" class="t-h">MLP (256, 256) → z ∈ ℝ³²</text>
+            <text x="32" y="350" class="t-s">输入 (v_x, v_y, ω_z) + 10帧本体特征</text>
+
+            <rect x="242" y="256" width="114" height="82" class="box"/>
+            <text x="252" y="274" class="t-k">LATENT Z</text>
+            <text x="252" y="292" class="t-h">z = tanh(·) ∈ ℝ³²</text>
+            <text x="252" y="309" class="t-s">下游对 Decoder</text>
+            <text x="252" y="324" class="t-s">施加 stop-grad</text>
+
+            <rect x="386" y="248" width="168" height="98" class="box-rl"/>
+            <text x="396" y="265" class="t-k" style="fill:var(--green);">SHARED DECODER dec_θ</text>
+            <text x="396" y="282" class="t-h">MLP (2048, 1024, 512, 256)</text>
+            <text x="396" y="299" class="t-s">输入 z (32d) + 10×93 本体历史</text>
+            <text x="396" y="315" class="t-s">输出确定性 aₜ ∈ ℝ²⁹</text>
+            <text x="396" y="331" class="t-s">q_sp = α·aₜ + q₀ (低 PD 增益)</text>
+
+            <rect x="580" y="248" width="118" height="98" class="box-blend"/>
+            <text x="590" y="265" class="t-k" style="fill:var(--amber);">UNITREE G1</text>
+            <text x="590" y="282" class="t-h">50 Hz 零样本实机</text>
+            <text x="590" y="299" class="t-s">无需每动作调参</text>
+            <text x="590" y="315" class="t-s">侧滚翻 / 90° 空翻</text>
+            <text x="590" y="331" class="t-s">原地 360° 空翻</text>
+
+            <!-- Connecting Arrows -->
+            <path d="M 214 140 L 232 140 L 232 67 L 250 67" class="arr-mpc" marker-end="url(#sm-b)"/>
+            <path d="M 454 67 L 490 67" class="arr-rl" marker-end="url(#sm-g)"/>
+            <path d="M 208 260 L 224 260 L 224 282 L 240 282" class="arr-mpc" marker-end="url(#sm-b)"/>
+            <path d="M 208 334 L 224 334 L 224 316 L 240 316" class="arr-dash" marker-end="url(#sm-p)"/>
+            <path d="M 356 297 L 384 297" class="arr-rl" marker-end="url(#sm-g)"/>
+            <path d="M 554 297 L 578 297" class="arr" style="stroke:var(--amber);" marker-end="url(#sm-a)"/>
+          </svg>
+        </div>
+      </section>
+
+      <section class="card" id="sec-math">
+        <div class="sec-head">
+          <h2>3. 核心数学公式（MathML）与逐变量维度表</h2>
+          <span class="badge badge-muted">原文 Eq. (1) · Eq. (2) · Eq. (3) · Eq. (A.1)</span>
+        </div>
+
+        <div class="math-box">
+          <div class="eq-label"><span>1) 确定性可微世界模型与 k=8 步自回归拟合损失</span><span>Eq. (1)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">模型头定义</span>
+            <math display="block">
+              <msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>f</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>,</mo><mi>ξ</mi><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mover><mi>r</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>r</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>,</mo><msub><mi>g</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mover><mover><mi>o</mi><mo>¯</mo></mover><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo><msub><mi>g</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><mi>ξ</mi><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mover><mi>d</mi><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo><msub><mi>d</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>g</mi><mi>t</mi></msub><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">自回归损失</span>
+            <math display="block">
+              <msub><mi>ℒ</mi><mtext>WM</mtext></msub><mo>(</mo><mi>ω</mi><mo>)</mo><mo>=</mo>
+              <msub><mi>𝔼</mi><mi>ℬ</mi></msub>
+              <mrow><mo>[</mo>
+                <munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>k</mi></munderover>
+                <mrow><mo>(</mo>
+                  <msup><mrow><mo>‖</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>j</mi></msub><mo>−</mo><msub><mi>s</mi><mi>j</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup>
+                  <mo>+</mo>
+                  <msup><mrow><mo>(</mo><msub><mover><mi>r</mi><mo>^</mo></mover><mi>j</mi></msub><mo>−</mo><msub><mi>r</mi><mi>j</mi></msub><mo>)</mo></mrow><mn>2</mn></msup>
+                  <mo>+</mo>
+                  <msup><mrow><mo>‖</mo><msub><mover><mover><mi>o</mi><mo>¯</mo></mover><mo>^</mo></mover><mi>j</mi></msub><mo>−</mo><msub><mover><mi>o</mi><mo>¯</mo></mover><mi>j</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup>
+                  <mo>+</mo>
+                  <mi>BCE</mi><mo>(</mo><msub><mover><mi>d</mi><mo>^</mo></mover><mi>j</mi></msub><mo>,</mo><msub><mi>d</mi><mi>j</mi></msub><mo>)</mo>
+                <mo>)</mo></mrow>
+              <mo>]</mo></mrow>
+            </math>
+          </div>
+        </div>
+
+        <div class="math-box">
+          <div class="eq-label"><span>2) 软存活权重短时想象策略目标（冻结 f_ω，H=32 步 BPTT）</span><span>Eq. (2)</span></div>
+          <math display="block">
+            <mover><mi>J</mi><mo>^</mo></mover><mo>(</mo><mi>θ</mi><mo>)</mo><mo>=</mo>
+            <msub><mi>𝔼</mi><mrow><msub><mi>s</mi><mn>0</mn></msub><mo>∼</mo><msub><mi>ρ</mi><mn>0</mn></msub><mo>,</mo><msub><mi>π</mi><mi>θ</mi></msub></mrow></msub>
+            <mrow><mo>[</mo>
+              <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+              <msup><mi>γ</mi><mi>t</mi></msup><msub><mover><mi>c</mi><mo>^</mo></mover><mi>t</mi></msub><msub><mover><mi>r</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub>
+              <mo>+</mo>
+              <msup><mi>γ</mi><mi>H</mi></msup><msub><mover><mi>c</mi><mo>^</mo></mover><mi>H</mi></msub>
+              <msub><mi>V</mi><mi>ψ</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>H</mi></msub><mo>,</mo><msub><mi>g</mi><mi>H</mi></msub><mo>,</mo><mi>ξ</mi><mo>)</mo>
+            <mo>]</mo></mrow>
+            <mo>,</mo><mspace width="0.9em"/>
+            <msub><mover><mi>c</mi><mo>^</mo></mover><mn>0</mn></msub><mo>=</mo><mn>1</mn>
+            <mo>,</mo><mspace width="0.5em"/>
+            <msub><mover><mi>c</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mover><mi>c</mi><mo>^</mo></mover><mi>t</mi></msub><mo>(</mo><mn>1</mn><mo>−</mo><msub><mover><mi>d</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo>
+          </math>
+        </div>
+
+        <div class="math-box">
+          <div class="eq-label"><span>3) Critic GAE 回归目标（仅基于想象轨迹，无 EMA 目标网）与多接口策略分解</span><span>Eq. (3) &amp; Eq. (A.1)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">Critic 损失</span>
+            <math display="block">
+              <msub><mi>ℒ</mi><mi>V</mi></msub><mo>(</mo><mi>ψ</mi><mo>)</mo><mo>=</mo>
+              <mi>𝔼</mi><mrow><mo>[</mo><munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover><msup><mrow><mo>(</mo><msub><mi>V</mi><mi>t</mi></msub><mo>−</mo><msub><mover><mi>R</mi><mo>^</mo></mover><mi>t</mi></msub><mo>)</mo></mrow><mn>2</mn></msup><mo>]</mo></mrow>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mover><mi>R</mi><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo>
+              <msub><mover><mi>r</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>+</mo><mi>γ</mi><mo>(</mo><mn>1</mn><mo>−</mo><msub><mover><mi>d</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo>
+              <mrow><mo>[</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>λ</mi><mo>)</mo><msub><mi>V</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>+</mo><mi>λ</mi><msub><mover><mi>R</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>]</mo></mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">共享解码器</span>
+            <math display="block">
+              <mi>z</mi><mo>=</mo><msub><mi>enc</mi><mrow><mi>θ</mi><mo>,</mo><mi>i</mi></mrow></msub><mo>(</mo><mi>g</mi><mo>)</mo><mo>∈</mo><msup><mi>ℝ</mi><mn>32</mn></msup>
+              <mo>,</mo><mspace width="1.0em"/>
+              <msub><mi>a</mi><mi>t</mi></msub><mo>=</mo><msub><mi>dec</mi><mi>θ</mi></msub><mo>(</mo><mi>z</mi><mo>,</mo><msub><mi>o</mi><mrow><mi>t</mi><mo>−</mo><mn>9</mn><mo>:</mo><mi>t</mi></mrow></msub><mo>)</mo><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup>
+              <mo>,</mo><mspace width="1.0em"/>
+              <msub><mi>q</mi><mtext>sp</mtext></msub><mo>=</mo><mi>α</mi><msub><mi>a</mi><mi>t</mi></msub><mo>+</mo><msub><mi>q</mi><mn>0</mn></msub>
+            </math>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:18%">变量</th><th style="width:22%">维度 / 取值</th><th>物理含义与设计要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>o</mi><mi>t</mi></msub><mo>=</mo><msub><mover><mi>o</mi><mo>¯</mo></mover><mi>t</mi></msub><mo>+</mo><msub><mi>η</mi><mi>t</mi></msub></math></td>
+                <td class="num">ℝ⁹³（策略吃 10×93）</td>
+                <td>关节位置偏移 <code>q−q₀</code>(29) + 关节速度 <code>q̇</code>(29) + IMU 角速度(3) + 投影重力(3) + 上步动作 <code>a_{t-1}</code>(29)；传感器噪声 <code>ηₜ</code> 在世界模型外部注入。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ξ</mi></math></td>
+                <td class="num">Sim Context</td>
+                <td>单局物理随机化参数：摩擦系数 <code>U[0.3, 1.2]</code>、关节零点偏移 <code>U[−0.01, 0.01] rad</code>、躯干质心偏移 <code>±2.5/5/5 cm</code>（不含推搡扰动）。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mover><mi>c</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mover><mi>d</mi><mo>^</mo></mover><mi>t</mi></msub></math></td>
+                <td class="num">[0, 1] 标量</td>
+                <td>可微软存活权重与终止概率预测，替代 SHAC 的硬截断，使终止信号也能对策略产生平滑梯度。</td>
+              </tr>
+              <tr>
+                <td><math><mi>k</mi><mo>,</mo><mi>H</mi><mo>,</mo><mi>γ</mi><mo>,</mo><mi>λ</mi></math></td>
+                <td class="num">8, 32, 0.99, 0.95</td>
+                <td>世界模型按 <code>k=8</code> 步自回归训练即可学会自我纠偏，从而稳定支撑 <code>H=32</code> 步甚至更长的想象展开。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" id="sec-bench">
+        <div class="sec-head">
+          <h2>4. 核心定量评测、消融与算力拆解</h2>
+          <span class="badge badge-muted">Table A.8 · Fig. 3–7 · §4.1–4.5</span>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">Table A.8 · 129,514 条 BONES-SEED 动作失败数对比 ↓</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>动作分组（总数）</th><th>SONIC</th><th>SM 1GPU×3h</th><th>SM 2GPU×9.8h</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>侧滚翻 side rolls (22)</td><td class="num" style="color:var(--red)"><strong>22</strong></td><td class="num">2</td><td class="num best">0</td></tr>
+                  <tr><td>空翻 360°/180°/90° (44)</td><td class="num" style="color:var(--red)"><strong>44</strong></td><td class="num">1</td><td class="num best">0</td></tr>
+                  <tr><td>倒地/起身 lying &amp; up (99)</td><td class="num">28</td><td class="num">8</td><td class="num best">0</td></tr>
+                  <tr><td>立定跳远 broad jumps (24)</td><td class="num">15</td><td class="num best">0</td><td class="num best">0</td></tr>
+                  <tr><td>交叉腿 crossed legs (10)</td><td class="num">9</td><td class="num best">0</td><td class="num best">0</td></tr>
+                  <tr><td>舞蹈组合 dance (8)</td><td class="num" style="color:var(--red)"><strong>8</strong></td><td class="num best">0</td><td class="num best">0</td></tr>
+                  <tr><td>急转 fire-in-the-hole (20)</td><td class="num">3</td><td class="num">3</td><td class="num best">0</td></tr>
+                  <tr><td>其余动作 (129,287)</td><td class="num">50</td><td class="num">11</td><td class="num best">0</td></tr>
+                  <tr><td><strong>总计 (129,514)</strong></td><td class="num"><strong>179</strong> (v1.1: 239)</td><td class="num best"><strong>25</strong></td><td class="num best"><strong>0</strong></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">同条件控制对比：LAFAN1 (40 clips, 2.45 h) &amp; 速度接口</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>实验项 / 方法</th><th>硬件 / 预算</th><th>核心结果</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>SuperMimic</strong> (LAFAN1)</td><td class="num">1×H100 · 1.2h</td><td class="best">达目标回报 0.82</td></tr>
+                  <tr><td>PPO-Sim (1 GPU, 8k)</td><td class="num">1×H100 · 18h</td><td>终值 0.60（未达标）</td></tr>
+                  <tr><td>PPO-Sim (4 GPUs)</td><td class="num">4×H100 · 18h</td><td>终值 0.70（未达标）</td></tr>
+                  <tr><td>PPO-Sim (8 GPUs)</td><td class="num">8×H100 · 18h</td><td>终值 0.72（扩卡微弱）</td></tr>
+                  <tr><td><strong>RL 速度编码器</strong></td><td class="num">672 阶跃</td><td class="best">胜 650/672 · 误差 0.16 · 0 跌倒</td></tr>
+                  <tr><td>蒸馏速度编码器</td><td class="num">672 阶跃</td><td>胜 15/672 · 误差 0.49 · 跌倒 7 次</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">Critic 与想象视界 H 消融（§4.3 · Fig. 4b–c）</div>
+            <ul>
+              <li><strong>无 Critic 必败区</strong>：<code>H ≤ 16</code> 训练直接失败；在 <code>0.5–4 m/s</code> T-pose 推搡测试下，无 Critic 策略即使在 <code>0.5 m/s</code> 也持续踉跄，<code>4 m/s</code> 直接摔倒。</li>
+              <li><strong>带 Critic 收益</strong>：<code>H=16</code> 即可追平无 Critic 的 <code>H=32</code>；<code>H=32</code> 最快达到 0.82 回报；推搡后 <strong>0.5–2.4 s 内稳态恢复</strong>。</li>
+              <li><strong>过长视界反噬</strong>：<code>H</code> 从 64 提到 128（H100 显存上限），达标时间暴涨近 <strong>3×</strong> 且最终回报反而下降。</li>
+            </ul>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">算力缩减三大物理支点（§4.2 · Fig. 3c &amp; Fig. 5）</div>
+            <div class="sm-bar-row">
+              <span>1→264h 8步预测误差</span>
+              <div class="bar-track"><div class="bar-fill" style="width:11%;background:var(--green)"></div></div>
+              <span class="num best">0.007–0.011</span>
+            </div>
+            <div class="sm-bar-row">
+              <span>Rollout 提速 (实用批)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:35%;background:var(--accent)"></div></div>
+              <span class="num best">&gt; 10×</span>
+            </div>
+            <div class="sm-bar-row">
+              <span>Rollout 提速 (64k envs)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:95%;background:var(--accent)"></div></div>
+              <span class="num best">62×</span>
+            </div>
+            <div class="sm-bar-row">
+              <span>较 PPO-WM 想象步数</span>
+              <div class="bar-track"><div class="bar-fill" style="width:98%;background:var(--purple)"></div></div>
+              <span class="num best">64× 更少</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="sec-details">
+        <div class="sec-head">
+          <h2>5. 网络架构、奖励函数与训练超参（按需展开）</h2>
+          <span class="badge badge-muted">Appendix A / C / D / E · Table A.1–A.7</span>
+        </div>
+
+        <details class="fold">
+          <summary>Table A.2 · 动作跟踪奖励函数（沿用 BeyondMimic，移除自碰撞惩罚、关节限位从 −10 调至 −2）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>奖励项</th><th>公式形式</th><th>权重</th></tr></thead>
+              <tbody>
+                <tr><td>Body Position</td><td><code>exp(−mean(‖p_des − p‖²) / 0.3²)</code></td><td class="num">+1.0</td></tr>
+                <tr><td>Body Orientation</td><td><code>exp(−mean(‖log(R_des Rᵀ)‖²) / 0.4²)</code></td><td class="num">+1.0</td></tr>
+                <tr><td>Body Linear Vel</td><td><code>exp(−mean(‖v_des − v‖²) / 1.0²)</code></td><td class="num">+1.0</td></tr>
+                <tr><td>Body Angular Vel</td><td><code>exp(−mean(‖ω_des − ω‖²) / 3.14²)</code></td><td class="num">+1.0</td></tr>
+                <tr><td>Root Position / Orient</td><td><code>exp(−‖Δp_root‖²/0.3²)</code> / <code>exp(−‖ΔR_root‖²/0.4²)</code></td><td class="num">+0.5 / +0.5</td></tr>
+                <tr><td>Action Smoothness / Joint Limit</td><td><code>‖a_t − a_{t-1}‖²</code> / 超限绝对值求和</td><td class="num">−0.1 / −2.0</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+
+        <details class="fold">
+          <summary>Table A.5 · 完整超参表与回报加权重置采样（Return-Based Reset Sampling）</summary>
+          <ul>
+            <li><strong>优化与批大小</strong>：Adam（策略 <code>β=(0.9, 0.95)</code>），<code>lr = 2e-4</code>（单卡）/ <code>√2×2e-4</code>（双卡），250k iter 余弦衰减至 <code>0.03×</code>（总 320k iter）；世界模型每次更新 <code>10×2048</code> 窗口，策略每次 <code>4096</code> 条 32 步轨迹，梯度裁剪全局范数 <code>1.0</code> + 策略逐元素 <code>0.1</code>；<code>UTD = 0.4</code>。</li>
+            <li><strong>回报加权重置（App. D.1）</strong>：将动捕时间轴按 <code>1 s</code> 分桶，重置分布 = <code>50%</code> 均匀采样 + <code>40% softmax(−25 G_b/G_max)</code> 专攻低分难片段 + <code>10%</code> 历史 softmax 权重防遗忘。</li>
+            <li><strong>数据清洗（Table A.7）</strong>：原始 BONES-SEED <code>142,220</code> 条 → 名称关键词过滤（剔除楼梯/箱子/椅子/梯子等 <code>12,553</code> 条）→ MuJoCo FK 可行性过滤（剔除悬空/穿地/浮脚 <code>153</code> 条）→ 保留 <code>129,514</code> 条。</li>
+          </ul>
+        </details>
+      </section>
+
+      <section class="card" id="sec-redteam">
+        <div class="sec-head">
+          <h2>6. 红方反证点评与证据溯源</h2>
+          <span class="badge badge-muted">原文细则拆解 · 4 条硬伤</span>
+        </div>
+        <div class="callout callout-amber">
+          <ul class="risk-list">
+            <li><strong>核心评测测的是“训练集覆盖率”，而非零样本泛化（App. F.2）：</strong>论文在附录 F.2 明确承认，<code>129,514</code> 条 BONES-SEED 评测集是 SONIC 与 SuperMimic <strong>都训练过的动作</strong>（<em>“not generalization to new motions”</em>）；论文未在 HumanTracker 等未见动作集上报告零样本泛化分数。</li>
+            <li><strong>“&gt;1000×（~7,200×）GPU-h 差距”包含数据量与芯片代差混杂（§4.1）：</strong>SuperMimic 训练数据 <code>264.56 h</code> 比 SONIC 的 <code>611 h</code> 少 <code>2.3×</code>，且 H100 的 Tensor Core 峰值算力是 L40 的 <code>5.5×</code>；即便扣除这两项因子（约 <code>12.6×</code>）后仍有数百倍真实算法级加速，但宣传口径不可直接等同于同硬件同数据倍率。</li>
+            <li><strong>确定性世界模型无法处理瞬时外力推搡与复杂地形（App. A &amp; §6）：</strong>为保证确定性世界模型可拟合，作者<strong>删掉了 BeyondMimic 的 root-velocity 推搡扰动</strong>；全篇仅在<strong>平地</strong>训练（踢掉了 <code>12,706</code> 条含楼梯/箱子/椅子的片段），未覆盖非结构化地形与物体交互，且未引入真实机器人数据修正世界模型。</li>
+            <li><strong>单种子报告与多接口训练未闭环（§4, §6, App. G）：</strong>全文实验曲线未报告多种子方差（速度编码器也仅 1 个种子）；且下游速度奖励对共享解码器加了 <code>stop-gradient</code>，联合训练实际上等价于“先训跟踪器再冻结解码器训编码器”，尚未验证端到端多任务共训是否会互相干扰。</li>
+          </ul>
+        </div>
+
+        <details class="fold">
+          <summary>证据溯源与核验边界</summary>
+          <ul>
+            <li><strong>一手核验来源</strong>：本地完整原文 <code>arXiv:2610.28480v1</code>（共 19 页，含正文 §1–6、Eq. 1–3、Eq. A.1、Table 1、Table A.1–A.8 及 Fig. 1–7 / Fig. A.1）。</li>
+            <li><strong>开源复现生态</strong>：官方主页 <code>supermimic.github.io</code>；社区已有基于 mjlab / MuJoCo Warp 的开源复现 <code>CuboiLeo/SuperMimic-Reproduced</code>，以及后续提速工作 <code>BlinkMimic (2611.16422)</code> 与 <code>XMimic (2611.20452)</code>。</li>
+            <li><strong>原文未披露项</strong>：底层低增益 PD 具体逐关节数值 <code>K_p, K_d</code> 与动作缩放 <code>α</code> 引用 BeyondMimic 设定，本页未作臆造补全。</li>
+          </ul>
+        </details>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js" defer></script>
+</body>
+</html>

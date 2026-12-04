@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-04T07:37:22Z",
-  "count": 3,
+  "generatedAt": "2026-12-04T07:44:12Z",
+  "count": 4,
   "categories": {
     "surveys": "专题横评",
     "locomotion": "人形运动控制",
@@ -41,7 +41,6 @@
         "6. 红队审视与证据溯源"
       ],
       "keywords": [
-        "SuperMimic (2610.28480)",
         "DynaMimic (2611.32944)",
         "Holosoma-Tracker (2611.40248)",
         "第一代（Model-Free RL + Real2Sim / 引导扩散）",
@@ -80,7 +79,78 @@
         "2611.40248",
         "~10× / ~5×",
         "amazon-far/holosoma",
-        "2508.08241"
+        "2508.08241",
+        "Unitree 人形实机+仿真"
+      ]
+    },
+    {
+      "title": "SuperMimic：单卡 3 小时、算力降 1000× 的可微世界模型人形全身控制",
+      "summary": "CoRL 2026 Oral & Best Paper（UC Berkeley）。用单个确定性可微世界模型 f_ω 摊销全库刚体动力学，配合 H=32 步短时想象 BPTT 解析梯度与软存活权重 critic，单张 H100 3h 超越 128×L40 训 7 天的 SONIC，2×H100 9.8h 在 129,514 条 BONES-SEED 动作上实…",
+      "path": "notes/world-model/supermimic.html",
+      "category": "世界模型与 WAM",
+      "categorySlug": "world-model",
+      "tags": [
+        "Humanoid",
+        "SuperMimic",
+        "World Model",
+        "BPTT",
+        "MBRL",
+        "MuJoCo Warp",
+        "Unitree G1",
+        "CoRL 2026"
+      ],
+      "arxiv": "2610.28480",
+      "venue": "CoRL 2026 (Oral · Best Paper) · UC Berkeley",
+      "date": "2026-12-04",
+      "readMinutes": 8,
+      "headings": [
+        "2. Dyna 式三阶段闭环架构图（Fig. 2 & Alg. A.1）",
+        "3. 核心数学公式（MathML）与逐变量维度表",
+        "4. 核心定量评测、消融与算力拆解",
+        "5. 网络架构、奖励函数与训练超参（按需展开）",
+        "6. 红方反证点评与证据溯源"
+      ],
+      "keywords": [
+        "q−q₀",
+        "q̇",
+        "a_{t-1}",
+        "ηₜ",
+        "U[0.3, 1.2]",
+        "U[−0.01, 0.01] rad",
+        "±2.5/5/5 cm",
+        "k=8",
+        "H=32",
+        "22",
+        "44",
+        "总计 (129,514)",
+        "179",
+        "25",
+        "SuperMimic",
+        "RL 速度编码器",
+        "无 Critic 必败区",
+        "H ≤ 16",
+        "0.5–4 m/s",
+        "0.5 m/s",
+        "4 m/s",
+        "带 Critic 收益",
+        "H=16",
+        "0.5–2.4 s 内稳态恢复",
+        "过长视界反噬",
+        "3×",
+        "exp(−mean(‖p_des − p‖²) / 0.3²)",
+        "exp(−mean(‖log(R_des Rᵀ)‖²) / 0.4²)",
+        "exp(−mean(‖v_des − v‖²) / 1.0²)",
+        "exp(−mean(‖ω_des − ω‖²) / 3.14²)",
+        "exp(−‖Δp_root‖²/0.3²)",
+        "exp(−‖ΔR_root‖²/0.4²)",
+        "‖a_t − a_{t-1}‖²",
+        "优化与批大小",
+        "β=(0.9, 0.95)",
+        "lr = 2e-4",
+        "√2×2e-4",
+        "0.03×",
+        "10×2048",
+        "4096"
       ]
     },
     {

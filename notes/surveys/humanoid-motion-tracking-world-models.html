@@ -71,8 +71,8 @@
         <div class="callout callout-green">
           <div class="callout-title">定位说明：本文为 11 篇方向路线图总览（如需原文级逐公式/逐表深读，请进入对应 S 级精读页）</div>
           <ul>
-            <li>已上线 S 级原文深读：<a href="../motion/holomotion-v15-v21.html">HoloMotion v1.5 &amp; v2.1（83 GPU-h 10,103h MoE + 可微世界模型闭环 RL）</a> · <a href="../control/residual-mpc.html">Residual MPC（CusADi + cuDSS GPU 并行非线性 MPC）</a></li>
-            <li>待深读队列：<code>SuperMimic (2610.28480)</code>、<code>DynaMimic (2611.32944)</code>、<code>Holosoma-Tracker (2611.40248)</code></li>
+            <li>已上线 S 级原文深读：<a href="../world-model/supermimic.html">SuperMimic（单卡 3h · 算力降 1000× · 0/129,514 失败）</a> · <a href="../motion/holomotion-v15-v21.html">HoloMotion v1.5 &amp; v2.1</a> · <a href="../control/residual-mpc.html">Residual MPC</a></li>
+            <li>待深读队列：<code>DynaMimic (2611.32944)</code>、<code>Holosoma-Tracker (2611.40248)</code></li>
           </ul>
         </div>
         <p>人形全身动作跟踪（Whole-Body Motion Tracking）的核心矛盾一直很清晰：<strong>高自由度非光滑接触动力学难以直接求导</strong>，导致过去两年几乎清一色依赖无模型 PPO/AMP 暴力采样，单策略训练动辄数小时到数十小时、超参敏感且跨地形泛化困难。</p>
