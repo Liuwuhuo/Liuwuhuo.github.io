@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SONIC：超大规模动作跟踪驱动的自然人形全身控制基础模型</title>
+  <meta name="note-title" content="SONIC：1 亿帧动捕 × 128 卡扩展人形全身控制与 FSQ 通用运动 Token 基座" />
+  <meta name="description" content="Science Robotics / NVIDIA GEAR Lab（arXiv:2511.07820）。将逐帧稠密物理动作跟踪确立为人形控制可规模化基座任务，沿数据（611h / 1 亿+ 帧）、模型（42M 参数）与算力（128 GPU · 21k GPU-h）三轴同步扩展；提出三路异构编码器 + FSQ-32-32 通用运动 Token + 实时掩码运动学规划器，实现 99.2% 真机成功率并赋能 GR00T N1.5 VLA 全身手足协同移动操作（成功率较显式 SMPL 提升 +42 个百分点）。" />
+  <meta name="category" content="locomotion" />
+  <meta name="tags" content="Humanoid, SONIC, Motion Tracking, FSQ, BFM, VLA, GR00T, Unitree G1, Science Robotics" />
+  <meta name="date" content="2026-12-04" />
+  <meta name="arxiv" content="2511.07820" />
+  <meta name="venue" content="Science Robotics · NVIDIA GEAR Lab" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="sonic-deep.html">零基础全栈精讲版 →</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2511.07820" target="_blank" rel="noopener">arXiv:2511.07820</a>
+        <a class="chip-btn" href="https://github.com/NVlabs/GR00T-WholeBodyControl" target="_blank" rel="noopener">GitHub</a>
+        <a class="chip-btn" href="https://nvlabs.github.io/GEAR-SONIC/" target="_blank" rel="noopener">Project Page</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">目录导航</div>
+      <ul>
+        <li><a href="#sec-overview">1. 核心矛盾与三轴 Scaling</a></li>
+        <li><a href="#sec-arch">2. 全景架构与四频部署图</a></li>
+        <li><a href="#sec-math">3. 状态契约与公式全解</a></li>
+        <li><a href="#sec-bench">4. 原文同基准定量评测</a></li>
+        <li><a href="#sec-details">5. 超参细节与源码交叉审计</a></li>
+        <li><a href="#sec-redteam">6. 红方反证点评与溯源</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">人形运动控制与 BFM</span>
+          <span class="badge badge-green">Science Robotics · NVIDIA GEAR Lab</span>
+          <span class="badge badge-muted">Unitree G1 · 29-DoF · 50 Hz</span>
+          <span class="badge badge-muted">Isaac Lab · Jetson Orin TensorRT</span>
+        </div>
+        <h1>SONIC: Supersizing Motion Tracking for Natural Humanoid Whole-Body Control</h1>
+        <p class="subtitle">Zhengyi Luo†, Ye Yuan†, Tingwu Wang†, Chenran Li†, Fernando Castañeda† 等（Linxi "Jim" Fan‡ &amp; Yuke Zhu‡ 指导 · NVIDIA Isaac GR00T-WholeBodyControl 核心基座）。将<strong>逐帧稠密物理动作跟踪</strong>确立为人形机器人的“Next-Token Prediction”，沿<strong>611 小时 / 1 亿+ 帧动捕、42M 参数深层网络、128 卡 21k GPU-h</strong>三轴同步扩展，并通过<strong>三路专用编码器 + FSQ-32-32 通用运动 Token + 实时生成式运动学规划器</strong>统一手柄导航、VR 全身/三点遥操作、视频/文本/音乐驱动及 GR00T N1.5 VLA 自主手足协同控制。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">100M+ 帧 / 611h</div>
+            <div class="kpi-lbl">317,189 段动捕覆盖 33 大类 8,447 子类（开源 288h BONES-SEED）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">42M · 21k GPU-h</div>
+            <div class="kpi-lbl">128 卡 × 4,096 环境（524,288 并行）训 50k 轮，OOD 99.6% 成功</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">99.2% 真机成功</div>
+            <div class="kpi-lbl">124 段实机评测 123/124 通过（MPJPE-L 25.7 mm · Orin 1–2 ms）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">68% vs 27% (+42)</div>
+            <div class="kpi-lbl">VLA 预测 64d FSQ Token 较 81d 显式 SMPL 姿态成功率跃升</div>
+          </div>
+        </div>
+      </header>
+
+      <section class="card" id="sec-overview">
+        <h2>1. 核心矛盾、第一性原理与三轴 Scaling 账本</h2>
+        <p><strong>第一性原理破局（§1 &amp; §2.6）</strong>：为什么 GPT 与视觉扩散模型能靠堆数据与算力涌现通才，而传统人形控制一旦扩算力就迅速饱和甚至退化？作者给出了两组直接实证：① <strong>专项手工奖励上限窄</strong>——专为速度跟踪调优的 OpenHomie 在 8 卡（<code>95.0%</code> 存活率、<code>0.18 m/s</code> 误差）见顶，扩至 32 卡反而退化至 <code>91.2%</code> 存活率与 <code>0.29 m/s</code> 误差（Fig. S6），且步行奖励对跳舞、起身或全身操作毫无信息量；② <strong>对抗模仿判别信号随多样性稀释</strong>——AMP / ASE / CALM 的判别器需在整个动作分布上区分真假，数据覆盖越广判别反馈越模糊，极易陷入模式坍缩（Mode Collapse）。</p>
+        <p><strong>SONIC 的核心答案</strong>：唯有<strong>逐帧稠密物理动作跟踪（Motion Tracking）</strong>像大语言模型的 Next-Token Prediction 一样——每新增一条人类动捕的每一帧都提供明确、不饱和的物理目标姿态监督，完全免除逐任务手工调奖！为把“纯动作复刻器”转化为真正通用的行为基础模型（BFM），SONIC 进一步补齐两大系统支柱：<strong>实时生成式运动学规划器</strong>（将高层导航/风格/下蹲/拳击指令在 <code>~12 ms</code> 内转为物理可跟踪的短视界参考轨迹）与 <strong>FSQ-32-32 通用运动 Token 空间</strong>（统一机器人关节、人类 SMPL 与稀疏三点混合指令，直接对接 VR 与 VLA 大模型）。</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:18%">Scaling 维度</th>
+                <th style="width:28%">扫描梯度规格（50,000 次迭代）</th>
+                <th style="width:26%">关键工程配置</th>
+                <th>OOD 未见动作（Test-Content, 7,016 段）实测增益</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>数据规模</strong><br/><span style="color:var(--muted)">Data Volume</span></td>
+                <td class="num">4M → 10M → 22M → 100M+ 帧<br/>(20k → 50k → 110k → 317,189 段)</td>
+                <td>700h 原始动捕经 GMR + PyRoki 重定向并滤除楼梯/坐姿得 <code>611h</code>（50 Hz，8,447 子类；开源 <code>BONES-SEED</code> 含 142,220 段 / 288h / 522 演员）</td>
+                <td>成功率从 <span class="num">98.8%</span> 稳步升至 <span class="num best">99.6%</span>，<code>MPJPE-L</code> 从 <span class="num">24.4 mm</span> 降至 <span class="num best">23.8 mm</span>（Welch t 检验 P ≤ 0.011）</td>
+              </tr>
+              <tr>
+                <td><strong>模型容量</strong><br/><span style="color:var(--muted)">Model Size</span></td>
+                <td class="num">1.2M → 16M → 42M 参数</td>
+                <td>控制解码器 <code>𝒟_c</code> 与特权 Critic 均为 8 层深 MLP <code>[4096², 2048², 1024², 512²]</code>；三路编码器与 <code>𝒟_r</code> 为 <code>[2048, 1024, 512, 512]</code></td>
+                <td>OOD 增益最显著：成功率从 <span class="num">98.0%</span> 跃升至 <span class="num best">99.6%</span>，<code>MPJPE-L</code> 从 <span class="num">27.7 mm</span> 大降 <span class="num best">3.9 mm → 23.8 mm</span></td>
+              </tr>
+              <tr>
+                <td><strong>训练算力</strong><br/><span style="color:var(--muted)">Compute</span></td>
+                <td class="num">16 → 32 → 128 GPUs<br/>(~2k → 9k → 21k GPU-h · 7 天)</td>
+                <td>每卡 <code>4,096</code> 环境，128 卡高达 <strong><code>524,288</code> 并行环境</strong> × 24 步 rollout（单轮 1,258 万样本稳定大批量 PPO 梯度）</td>
+                <td>同为 50k 轮下渐近上限持续抬升：成功率 <span class="num">98.9% → 99.1% → 99.6%</span>，<code>MPJPE-L</code> <span class="num">26.6 → 25.3 → 23.8 mm</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="fold">
+          <summary>人形控制路线谱系与 SONIC 核心机制定位表（对比专项 RL / 对抗模仿 / 传统跟踪器）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>路线与代表工作</th>
+                  <th>监督信号本质</th>
+                  <th>扩数据/扩算力表现</th>
+                  <th>在线人→机重定向</th>
+                  <th>多模态与 VLA 手足协同</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>专项运动控制（OpenHomie, AMO）</td>
+                  <td>逐场景手工速度/姿态奖励</td>
+                  <td>8→32 卡性能饱和倒退（95.0%→91.2%）</td>
+                  <td>上肢独立 IK + 下肢分离控制</td>
+                  <td class="num">✗（上下肢解耦）</td>
+                </tr>
+                <tr>
+                  <td>对抗分布匹配（AMP, ASE, CALM）</td>
+                  <td>GAN 判别器真伪二分类奖励</td>
+                  <td>数据越杂判别越弱，易发生模式坍缩</td>
+                  <td>需预先离线重定向为机器人格式</td>
+                  <td class="num">✗</td>
+                </tr>
+                <tr>
+                  <td>中小规模动作跟踪（GMT, Any2Track, BeyondMimic）</td>
+                  <td>单模态机器人参考轨迹稠密跟踪</td>
+                  <td>多限于数小时公开集（LAFAN1 / AMASS）</td>
+                  <td>推理期仍依赖显式 IK 重定向管线</td>
+                  <td class="num">✗（缺统一潜接口）</td>
+                </tr>
+                <tr>
+                  <td><strong class="best">SONIC（本文 · BFM 基座）</strong></td>
+                  <td class="best">1 亿帧逐帧稠密跟踪 + 跨模态潜空间对齐</td>
+                  <td class="best">42M 参数 / 128 卡三轴单调增益无坍缩</td>
+                  <td class="best">ℰ_h 直读 SMPL 姿态流（免在线 IK）</td>
+                  <td class="num best">✓（64d FSQ 对接 GR00T N1.5）</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <section class="card" id="sec-arch">
+        <div class="sec-head">
+          <h2>2. 多模态通用 Token 闭环与机载四频异步架构图（Fig. 6 &amp; Fig. S1）</h2>
+          <span class="badge badge-muted">Jetson Orin 单卡闭环 · 100 / 10 / 50 / 500 Hz</span>
+        </div>
+        <div class="diag-head">
+          <div class="diag-legend">
+            <span class="leg-item"><span class="leg-dot" style="background:var(--accent);"></span>多模态生成器与三路编码器</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--amber);"></span>FSQ-32-32 通用 Token（VLA 接口）</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--purple);"></span>辅助重构与潜空间对齐</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--green);"></span>50 Hz 控制解码与 500 Hz 硬件闭环</span>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <svg class="diag-svg" viewBox="0 0 780 446" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="sn-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="sn-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="sn-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+              <marker id="sn-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+            </defs>
+
+            <!-- Zone 1: Motion Generators & Specialized Encoders -->
+            <rect x="10" y="22" width="464" height="250" class="zone"/>
+            <text x="20" y="38" class="t-lbl" style="fill:var(--accent);">① HETEROGENEOUS GENERATORS (10–100 Hz) &amp; SPECIALIZED ENCODERS</text>
+
+            <rect x="20" y="48" width="208" height="62" class="box"/>
+            <text x="30" y="64" class="t-k" style="fill:var(--accent);">KINEMATIC PLANNER · 10 Hz</text>
+            <text x="30" y="80" class="t-h">掩码补全 (~12 ms) + 阻尼弹簧</text>
+            <text x="30" y="96" class="t-s">输出 g_r: F_r=10 帧, Δt_r=0.1s</text>
+
+            <rect x="20" y="122" width="208" height="62" class="box"/>
+            <text x="30" y="138" class="t-k" style="fill:var(--accent);">PICO VR / GEM · 60–100 Hz</text>
+            <text x="30" y="154" class="t-h">SMPL 全身流 (87d) / 视频·文·音</text>
+            <text x="30" y="170" class="t-s">输出 g_h: F_h=10 帧, Δt_h=0.02s</text>
+
+            <rect x="20" y="196" width="208" height="64" class="box"/>
+            <text x="30" y="212" class="t-k" style="fill:var(--accent);">3-POINT VR + PLANNER</text>
+            <text x="30" y="228" class="t-h">头+双腕 SE(3) + 下肢参考</text>
+            <text x="30" y="244" class="t-s">输出 g_m: 当前上肢 + 10 帧下肢</text>
+
+            <rect x="252" y="48" width="210" height="62" class="box-mpc"/>
+            <text x="262" y="64" class="t-k" style="fill:var(--accent);">ROBOT ENCODER ℰ_r(g_r)</text>
+            <text x="262" y="80" class="t-h">MLP [2048, 1024, 512, 512]</text>
+            <text x="262" y="96" class="t-s">1.0 s 关节位速+朝向 (640d)</text>
+
+            <rect x="252" y="122" width="210" height="62" class="box-mpc"/>
+            <text x="262" y="138" class="t-k" style="fill:var(--accent);">HUMAN ENCODER ℰ_h(g_h)</text>
+            <text x="262" y="154" class="t-h">MLP [2048, 1024, 512, 512]</text>
+            <text x="262" y="170" class="t-s">0.2 s 3D 姿态流（免在线 IK）</text>
+
+            <rect x="252" y="196" width="210" height="64" class="box-mpc"/>
+            <text x="262" y="212" class="t-k" style="fill:var(--accent);">HYBRID ENCODER ℰ_m(g_m)</text>
+            <text x="262" y="228" class="t-h">MLP [2048, 1024, 512, 512]</text>
+            <text x="262" y="244" class="t-s">稀疏上肢三点 + 1.0 s 下肢</text>
+
+            <line x1="228" y1="79" x2="250" y2="79" class="arr-mpc" marker-end="url(#sn-b)"/>
+            <line x1="228" y1="153" x2="250" y2="153" class="arr-mpc" marker-end="url(#sn-b)"/>
+            <line x1="228" y1="228" x2="250" y2="228" class="arr-mpc" marker-end="url(#sn-b)"/>
+
+            <!-- Zone 2: Universal Token & Auxiliary Decoder -->
+            <rect x="496" y="22" width="274" height="250" class="zone"/>
+            <text x="506" y="38" class="t-lbl" style="fill:var(--amber);">② UNIVERSAL TOKEN &amp; AUX ALIGNMENT</text>
+
+            <rect x="508" y="50" width="250" height="74" class="box-blend"/>
+            <text x="518" y="66" class="t-k" style="fill:var(--amber);">FSQ-32-32 QUANTIZER (+ STE)</text>
+            <text x="518" y="83" class="t-h">2 Tokens × 32d = z ∈ ℝ⁶⁴ (32 级)</text>
+            <text x="518" y="99" class="t-s">直通梯度回传 PPO · 零码本坍缩</text>
+            <text x="518" y="113" class="t-s">GR00T VLA 直出 z(64)+手(14)=78d</text>
+
+            <rect x="534" y="150" width="224" height="110" class="box-env"/>
+            <text x="544" y="166" class="t-k" style="fill:var(--purple);">MOTION DECODER 𝒟_r(z) · 训练期</text>
+            <text x="544" y="183" class="t-h">MLP [2048, 1024, 512, 512]</text>
+            <text x="544" y="199" class="t-s">仅由 z 重构机器人参考 ĝ_r</text>
+            <text x="544" y="215" class="t-s">g_h 输入充当隐式人→机重定向</text>
+            <text x="544" y="231" class="t-s">λ_recon=0.01 · 对齐 ℒ_token (1.0)</text>
+            <text x="544" y="247" class="t-s">循环 ‖ℰ_r(𝒟_r(z_h))−z_r‖² (1.0)</text>
+
+            <!-- Planar non-crossing encoder-to-FSQ arrows -->
+            <path d="M 462 72 L 506 72" class="arr-mpc" marker-end="url(#sn-a)"/>
+            <path d="M 462 153 L 478 153 L 478 88 L 506 88" class="arr-mpc" marker-end="url(#sn-a)"/>
+            <path d="M 462 228 L 486 228 L 486 104 L 506 104" class="arr-mpc" marker-end="url(#sn-a)"/>
+            <line x1="646" y1="124" x2="646" y2="148" class="arr-dash" marker-end="url(#sn-p)"/>
+
+            <!-- Zone 3: 50 Hz Control Loop & 500 Hz Hardware -->
+            <rect x="10" y="294" width="760" height="122" class="zone"/>
+            <text x="20" y="310" class="t-lbl" style="fill:var(--green);">③ ONBOARD CONTROL LOOP (50 Hz TensorRT) &amp; COMMAND WRITER (500 Hz)</text>
+
+            <rect x="22" y="318" width="224" height="88" class="box"/>
+            <text x="32" y="334" class="t-k">PROPRIOCEPTION sₜᵖ ∈ ℝ⁹³⁰</text>
+            <text x="32" y="350" class="t-h">10 帧局部系历史 (93 × 10)</text>
+            <text x="32" y="366" class="t-s">gₜ(3)+ωₜ(3)+qₜ(29)+q̇ₜ(29)+aₜ₋₁(29)</text>
+            <text x="32" y="382" class="t-s">6D 连续旋转 · Ring Buffer 读取</text>
+
+            <rect x="272" y="318" width="254" height="88" class="box-rl"/>
+            <text x="282" y="334" class="t-k" style="fill:var(--green);">CONTROL DECODER 𝒟_c(z, sₜᵖ)</text>
+            <text x="282" y="350" class="t-h">8 层 MLP [4096², 2048², 1024², 512²]</text>
+            <text x="282" y="366" class="t-s">拼接 64 + 930 = 994d → aₜ ∈ ℝ²⁹</text>
+            <text x="282" y="382" class="t-s">Jetson Orin CUDA Graph 1–2 ms</text>
+
+            <rect x="552" y="318" width="206" height="88" class="box-blend"/>
+            <text x="562" y="334" class="t-k" style="fill:var(--amber);">UNITREE G1 · 500 Hz PD &amp; SAFE</text>
+            <text x="562" y="350" class="t-h">29-DoF 关节 PD + CRC32 校验</text>
+            <text x="562" y="366" class="t-s">f_n=10 Hz, ζ=2.0 低增益顺应</text>
+            <text x="562" y="382" class="t-s">急停纯阻尼 K_p=0, K_d=8</text>
+
+            <!-- Planar non-crossing token-to-decoder & closed-loop arrows -->
+            <path d="M 520 124 L 520 283 L 399 283 L 399 316" class="arr" style="stroke:var(--amber);" marker-end="url(#sn-a)"/>
+            <text x="528" y="286" class="t-lbl" style="fill:var(--amber);">通用 Token z ∈ ℝ⁶⁴（支持 ZMQ 直注免编码）</text>
+
+            <line x1="246" y1="362" x2="270" y2="362" class="arr-rl" marker-end="url(#sn-g)"/>
+            <line x1="526" y1="362" x2="550" y2="362" class="arr-rl" marker-end="url(#sn-g)"/>
+
+            <path d="M 655 406 L 655 426 L 134 426 L 134 408" class="arr-rl" style="stroke-dasharray:5 3;" marker-end="url(#sn-g)"/>
+            <text x="220" y="440" class="t-lbl" style="fill:var(--green);">硬件状态回调（IMU + 29 关节位速）与上步动作 aₜ₋₁ 实时回流 Ring Buffer</text>
+          </svg>
+        </div>
+      </section>
+
+      <section class="card" id="sec-math">
+        <div class="sec-head">
+          <h2>3. 系统状态契约、核心数学公式与 1:1 逐变量维度表</h2>
+          <span class="badge badge-muted">原文 §4.3–4.4 · Eqs. (1)–(8) · Table S1–S3</span>
+        </div>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>前置系统状态、坐标系与张量内存契约（核对自原文 §4.3 &amp; 源码 1e1ec4f）</span>
+            <span class="badge badge-muted">0 魔术数字 · 精确加法对账</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item">
+              <strong>1) 本体历史 <code>sₜᵖ ∈ ℝ⁹³⁰</code> 精确拆解：</strong>单帧 <code>93</code> 维 = 根局部系投影重力 <code>gₜ (3)</code> + 根局部角速度 <code>ωₜ (3)</code> + 关节位置 <code>qₜ (29)</code> + 关节速度 <code>q̇ₜ (29)</code> + 上一步动作 <code>aₜ₋₁ (29)</code>；拼接最近 <code>10</code> 帧历史得 <code>93 × 10 = 930</code> 维（源码 <code>local_dir_hist.yaml</code>）。
+            </div>
+            <div class="contract-item">
+              <strong>2) 局部系与航向对齐约定：</strong>策略输入全部在机器人<strong>骨盆局部坐标系</strong>下采用无奇异 <strong>6D 连续旋转表征</strong>；新动作启动时提取 IMU 当前偏航角做纯 Yaw 刚体旋转对齐；运动学规划器则保留全局旋转以兼容下蹲/爬行等航向退化姿态。
+            </div>
+            <div class="contract-item">
+              <strong>3) 三路异构前瞻窗口（均取 <code>10</code> 帧）：</strong>机器人指令 <code>g_r</code> 取 <code>Δt_r = 0.1 s</code>（前瞻 <code>1.0 s</code>，关节位速 <code>580d</code> + 锚点朝向 <code>60d = 640d</code>）；人类指令 <code>g_h</code> 取 <code>Δt_h = 0.02 s</code>（前瞻 <code>0.2 s</code>，PICO 流单帧 <code>87d = 21×3 + 4 + 2×3 + 2×7</code>）；混合指令 <code>g_m</code> 结合当前帧头腕三点 SE(3) 与未来 <code>1.0 s</code> 下肢轨迹。
+            </div>
+            <div class="contract-item">
+              <strong>4) 非对称 Actor-Critic 与 VLA 接口：</strong>Actor 控制解码器读取 <code>z(64) + sₜᵖ(930) = 994</code> 维；训练期特权 Critic 额外读取真实根线速度、全身刚体位姿及无噪观测；下游 GR00T N1.5 VLA 输出 <code>78</code> 维 = <code>64</code> 维 FSQ Token + <code>14</code> 维双灵巧手关节（<code>2 × 7</code>）。
+            </div>
+          </div>
+        </div>
+
+        <h3>3.1 多编码器 FSQ 量化、双解码映射与端到端四项联合损失（原文 Eqs. 1–4）</h3>
+        <p class="eq-bridge">同步准备同一源动作的三模态指令对 <code>(g_r, g_h, g_m)</code>，经各自编码器与有限标量量化器 FSQ 映射为 <code>64</code> 维通用运动 Token，并通过直通梯度估计器（STE）在单一循环内端到端联合优化 PPO 与三项跨模态潜空间正则：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Multi-Encoder FSQ Quantization, Dual Decoders &amp; End-to-End Loss</span><span>Eqs. (1)–(4)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">编码量化与解码</span>
+            <math display="block">
+              <msub><mi>z</mi><mi>r</mi></msub><mo>=</mo><mtext>FSQ</mtext><mo>(</mo><msub><mi>ℰ</mi><mi>r</mi></msub><mo>(</mo><msub><mi>g</mi><mi>r</mi></msub><mo>)</mo><mo>)</mo><mo>,</mo><mspace width="0.5em"/>
+              <msub><mi>z</mi><mi>h</mi></msub><mo>=</mo><mtext>FSQ</mtext><mo>(</mo><msub><mi>ℰ</mi><mi>h</mi></msub><mo>(</mo><msub><mi>g</mi><mi>h</mi></msub><mo>)</mo><mo>)</mo><mo>,</mo><mspace width="0.5em"/>
+              <msub><mi>z</mi><mi>m</mi></msub><mo>=</mo><mtext>FSQ</mtext><mo>(</mo><msub><mi>ℰ</mi><mi>m</mi></msub><mo>(</mo><msub><mi>g</mi><mi>m</mi></msub><mo>)</mo><mo>)</mo><mo>,</mo><mspace width="0.7em"/>
+              <msub><mi>a</mi><mi>t</mi></msub><mo>=</mo><msub><mi>𝒟</mi><mi>c</mi></msub><mo>(</mo><mi>z</mi><mo>,</mo><msubsup><mi>s</mi><mi>t</mi><mi>p</mi></msubsup><mo>)</mo><mo>,</mo><mspace width="0.5em"/>
+              <msub><mover><mi>g</mi><mo>^</mo></mover><mi>r</mi></msub><mo>=</mo><msub><mi>𝒟</mi><mi>r</mi></msub><mo>(</mo><mi>z</mi><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">端到端总损失</span>
+            <math display="block">
+              <mi>ℒ</mi><mo>=</mo>
+              <msub><mi>ℒ</mi><mtext>ppo</mtext></msub><mo>+</mo>
+              <msub><mi>λ</mi><mtext>recon</mtext></msub><msub><mi>ℒ</mi><mtext>recon</mtext></msub><mo>+</mo>
+              <msub><mi>ℒ</mi><mtext>token</mtext></msub><mo>+</mo>
+              <msub><mi>ℒ</mi><mtext>cycle</mtext></msub>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">重构与对齐项</span>
+            <math display="block">
+              <msub><mi>ℒ</mi><mtext>recon</mtext></msub><mo>=</mo>
+              <msup><mrow><mo>‖</mo><msub><mi>𝒟</mi><mi>r</mi></msub><mo>(</mo><msub><mi>z</mi><mi>r</mi></msub><mo>)</mo><mo>−</mo><msub><mi>g</mi><mi>r</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup><mo>+</mo>
+              <msup><mrow><mo>‖</mo><msub><mi>𝒟</mi><mi>r</mi></msub><mo>(</mo><msub><mi>z</mi><mi>h</mi></msub><mo>)</mo><mo>−</mo><msub><mi>g</mi><mi>r</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup><mo>+</mo>
+              <msup><mrow><mo>‖</mo><msub><mi>𝒟</mi><mi>r</mi></msub><mo>(</mo><msub><mi>z</mi><mi>m</mi></msub><mo>)</mo><mo>−</mo><msub><mi>g</mi><mi>r</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">成对与循环项</span>
+            <math display="block">
+              <msub><mi>ℒ</mi><mtext>token</mtext></msub><mo>=</mo>
+              <msup><mrow><mo>‖</mo><msub><mi>z</mi><mi>r</mi></msub><mo>−</mo><msub><mi>z</mi><mi>h</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup><mo>+</mo>
+              <msup><mrow><mo>‖</mo><msub><mi>z</mi><mi>r</mi></msub><mo>−</mo><msub><mi>z</mi><mi>m</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup><mo>+</mo>
+              <msup><mrow><mo>‖</mo><msub><mi>z</mi><mi>m</mi></msub><mo>−</mo><msub><mi>z</mi><mi>h</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mi>ℒ</mi><mtext>cycle</mtext></msub><mo>=</mo>
+              <msup><mrow><mo>‖</mo><msub><mi>ℰ</mi><mi>r</mi></msub><mo>(</mo><msub><mi>𝒟</mi><mi>r</mi></msub><mo>(</mo><msub><mi>z</mi><mi>h</mi></msub><mo>)</mo><mo>)</mo><mo>−</mo><msub><mi>z</mi><mi>r</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup>
+            </math>
+          </div>
+          <div class="eq-note">源码对账关键注记：原论文 Eq. (1) 省略了缩放系数写成四项等权相加，而官方仓库 <code>g1_recon_and_all_latent.yaml</code> 中真实系数为 <code>λ_recon = 0.01</code>（防止高维关节重构梯度淹没策略更新），其余三对潜空间对齐与重编码循环损失权重均为 <code>1.0</code>。移除 <code>ℒ_token + ℒ_cycle</code> 会导致跨编码器潜空间发散度暴增 <strong><code>8×</code></strong>（Fig. S7）。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>物理含义与设计要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>g</mi><mi>r</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>g</mi><mi>h</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>g</mi><mi>m</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>g</mi><mo>^</mo></mover><mi>r</mi></msub></math></td>
+                <td class="num"><math><msub><mi>F</mi><mi>r</mi></msub><mo>=</mo><msub><mi>F</mi><mi>h</mi></msub><mo>=</mo><msub><mi>F</mi><mi>m</mi></msub><mo>=</mo><mn>10</mn></math> 帧</td>
+                <td>机器人参考指令（<math><msub><mi>g</mi><mi>r</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>640</mn></msup></math>，<math><mn>0.1</mn><mtext> s</mtext></math> 步幅）、人类 3D SMPL 姿态流（<math><msub><mi>g</mi><mi>h</mi></msub></math>，<math><mn>0.02</mn><mtext> s</mtext></math> 步幅）、稀疏三点混合指令（<math><msub><mi>g</mi><mi>m</mi></msub></math>）及重构输出 <math><msub><mover><mi>g</mi><mo>^</mo></mover><mi>r</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>ℰ</mi><mi>r</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>ℰ</mi><mi>h</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>ℰ</mi><mi>m</mi></msub></math></td>
+                <td class="num">MLP [2048, 1024, 512, 512]</td>
+                <td>三路模态专用编码器（训练期按 <code>1:1:1</code> 等概率采样激活，推理期只跑当前输入源对应的单路编码器）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>z</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>r</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>h</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>m</mi></msub></math></td>
+                <td class="num"><math><msup><mi>ℝ</mi><mn>64</mn></msup></math>（2 Tokens × 32d, 32 级）</td>
+                <td>FSQ-32-32 量化后的通用运动 Token：将连续激活压入固定超立方体网格取整，前向离散、反向 STE 直通传梯度，无需码本 EMA 或 Commitment Loss。</td>
+              </tr>
+              <tr>
+                <td><math><msubsup><mi>s</mi><mi>t</mi><mi>p</mi></msubsup><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mi>t</mi></msub></math></td>
+                <td class="num"><math><msubsup><mi>s</mi><mi>t</mi><mi>p</mi></msubsup><mo>∈</mo><msup><mi>ℝ</mi><mn>930</mn></msup><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mi>t</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup></math></td>
+                <td>10 帧局部系本体感知历史（<math><mn>93</mn><mo>×</mo><mn>10</mn></math>）与 29 自由度关节 PD 目标角（训练期对角高斯标准差钳位在 <math><mo>[</mo><mn>0.001</mn><mo>,</mo><mn>0.5</mn><mo>]</mo></math>）。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>𝒟</mi><mi>c</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>𝒟</mi><mi>r</mi></msub></math></td>
+                <td class="num">8 层 MLP (994d→29d)<br/>4 层 MLP (64d→640d)</td>
+                <td><math><msub><mi>𝒟</mi><mi>c</mi></msub></math> 为全身控制解码器（<code>[4096,4096,2048,2048,1024,1024,512,512]</code>）；<math><msub><mi>𝒟</mi><mi>r</mi></msub></math> 为辅助机器人运动重构解码器，输入 <math><msub><mi>z</mi><mi>h</mi></msub></math> 时完成隐式人→机重定向。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ℒ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>λ</mi><mtext>recon</mtext></msub></math></td>
+                <td class="num"><math><msub><mi>λ</mi><mtext>recon</mtext></msub><mo>=</mo><mn>0.01</mn></math>（源码）</td>
+                <td>联合优化总损失：<math><msub><mi>ℒ</mi><mtext>ppo</mtext></msub></math> 更新编码器、量化器、<math><msub><mi>𝒟</mi><mi>c</mi></msub></math> 与 Critic；辅助三项更新编码器与 <math><msub><mi>𝒟</mi><mi>r</mi></msub></math>，使异构动作源坍缩至同一规律潜流形。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.2 全身指数核跟踪奖励与 1s 分箱失败率自适应采样（原文 §4.3 · Table S2 &amp; S3）</h3>
+        <p class="eq-bridge">无需针对走、跑、舞、爬手工设计不同奖励，全库 31.7 万段动捕共用同一套“7 项高斯指数核姿态/速度追踪 + 5 项物理平滑安全惩罚”，并配合 1 秒时间桶截断失败率采样攻克高难长尾片段：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Exponential Tracking Reward, Penalties &amp; Capped Bin-Adaptive Sampling</span><span>§4.3 · Table S2–S3</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">跟踪指数核</span>
+            <math display="block">
+              <msub><mi>r</mi><mi>t</mi></msub><mo>=</mo><mi>ℛ</mi><mo>(</mo><msubsup><mi>s</mi><mi>t</mi><mi>p</mi></msubsup><mo>,</mo><msubsup><mi>s</mi><mi>t</mi><mi>g</mi></msubsup><mo>)</mo><mo>+</mo><mi>𝒫</mi><mo>(</mo><msubsup><mi>s</mi><mi>t</mi><mi>p</mi></msubsup><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.65em"/>
+              <mi>ℛ</mi><mo>=</mo><mn>0.5</mn><mo>(</mo><msubsup><mi>r</mi><mtext>pos</mtext><mtext>root</mtext></msubsup><mo>+</mo><msubsup><mi>r</mi><mtext>ori</mtext><mtext>root</mtext></msubsup><mo>)</mo><mo>+</mo><mn>1.0</mn><mo>(</mo><msubsup><mi>r</mi><mtext>pos</mtext><mtext>body</mtext></msubsup><mo>+</mo><msubsup><mi>r</mi><mtext>ori</mtext><mtext>body</mtext></msubsup><mo>+</mo><msubsup><mi>r</mi><mtext>lin</mtext><mtext>body</mtext></msubsup><mo>+</mo><msubsup><mi>r</mi><mtext>ang</mtext><mtext>body</mtext></msubsup><mo>)</mo><mo>+</mo><mn>2.0</mn><mo>exp</mo><mrow><mo>(</mo><mo>−</mo><mfrac><mn>1</mn><mn>5</mn></mfrac><munder><mo>∑</mo><mrow><mi>k</mi><mo>∈</mo><mi>𝒦</mi></mrow></munder><mfrac><msup><mrow><mo>‖</mo><msubsup><mi>p</mi><mrow><mi>t</mi><mo>,</mo><mi>k</mi></mrow><mi>p</mi></msubsup><mo>−</mo><msubsup><mi>p</mi><mrow><mi>t</mi><mo>,</mo><mi>k</mi></mrow><mi>g</mi></msubsup><mo>‖</mo></mrow><mn>2</mn></msup><msup><mn>0.1</mn><mn>2</mn></msup></mfrac><mo>)</mo></mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">五项物理惩罚</span>
+            <math display="block">
+              <mi>𝒫</mi><mo>=</mo>
+              <mo>−</mo><mn>0.1</mn><msup><mrow><mo>‖</mo><msub><mi>a</mi><mi>t</mi></msub><mo>−</mo><msub><mi>a</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>‖</mo></mrow><mn>2</mn></msup>
+              <mo>−</mo><mn>10.0</mn><msubsup><mi>r</mi><mi>t</mi><mtext>jlim</mtext></msubsup>
+              <mo>−</mo><mn>0.1</mn><msubsup><mi>r</mi><mi>t</mi><mtext>contact</mtext></msubsup>
+              <mo>−</mo><mn>5</mn><mo>×</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>3</mn></mrow></msup><msubsup><mi>r</mi><mi>t</mi><mtext>shake</mtext></msubsup>
+              <mo>−</mo><mn>2.5</mn><mo>×</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>6</mn></mrow></msup><munder><mo>∑</mo><mrow><mi>k</mi><mo>∈</mo><mi>𝒜</mi></mrow></munder><msup><mrow><mo>‖</mo><msub><mover><mi>q</mi><mo>¨</mo></mover><mrow><mi>t</mi><mo>,</mo><mi>k</mi></mrow></msub><mo>‖</mo></mrow><mn>2</mn></msup>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">分箱采样分布</span>
+            <math display="block">
+              <msub><mover><mi>f</mi><mo>~</mo></mover><mi>b</mi></msub><mo>=</mo><mo>clip</mo><mo>(</mo><msub><mi>f</mi><mi>b</mi></msub><mo>,</mo><mspace width="0.2em"/><mn>0</mn><mo>,</mo><mspace width="0.2em"/><msub><mi>β</mi><mtext>cap</mtext></msub><mover><mi>f</mi><mo>¯</mo></mover><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mi>P</mi><mtext>samp</mtext></msub><mo>(</mo><mi>b</mi><mo>)</mo><mo>=</mo>
+              <mo>(</mo><mn>1</mn><mo>−</mo><msub><mi>α</mi><mtext>blend</mtext></msub><mo>)</mo><mfrac><msub><mover><mi>f</mi><mo>~</mo></mover><mi>b</mi></msub><mrow><munderover><mo>∑</mo><mrow><mi>n</mi><mo>=</mo><mn>1</mn></mrow><mi>B</mi></munderover><msub><mover><mi>f</mi><mo>~</mo></mover><mi>n</mi></msub></mrow></mfrac>
+              <mo>+</mo><mfrac><msub><mi>α</mi><mtext>blend</mtext></msub><mi>B</mi></mfrac>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>物理含义与设计要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>r</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>ℛ</mi><mo>,</mo><mspace width="0.2em"/><mi>𝒫</mi><mo>,</mo><mspace width="0.2em"/><msubsup><mi>s</mi><mi>t</mi><mi>g</mi></msubsup></math></td>
+                <td class="num">单步标量奖励；<math><mi>γ</mi><mo>=</mo><mn>0.99</mn></math></td>
+                <td>跟踪正奖励 <math><mi>ℛ</mi></math>（满分权重和 <math><mn>7.0</mn></math>）与物理惩罚 <math><mi>𝒫</mi></math>；各连杆位置/朝向/线速度/角速度核带宽分别为 <math><mn>0.3</mn><mtext> m</mtext><mo>,</mo><mn>0.4</mn><mtext> rad</mtext><mo>,</mo><mn>1.0</mn><mtext> m/s</mtext><mo>,</mo><mn>3.14</mn><mtext> rad/s</mtext></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mi>𝒦</mi><mo>,</mo><mspace width="0.2em"/><msubsup><mi>p</mi><mrow><mi>t</mi><mo>,</mo><mi>k</mi></mrow><mi>p</mi></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mi>p</mi><mrow><mi>t</mi><mo>,</mo><mi>k</mi></mrow><mi>g</mi></msubsup></math></td>
+                <td class="num"><math><mo>|</mo><mi>𝒦</mi><mo>|</mo><mo>=</mo><mn>5</mn></math>；核带宽 <math><mn>0.1</mn><mtext> m</mtext></math></td>
+                <td>5 个末端关键点（头、双腕、双踝）局部 3D 位置误差，赋予最高单项权重 <code>2.0</code> 与最窄带宽 <code>0.1 m</code>，强力锁死手部操作与落脚精度。</td>
+              </tr>
+              <tr>
+                <td><math><mi>𝒜</mi><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>q</mi><mo>¨</mo></mover><mrow><mi>t</mi><mo>,</mo><mi>k</mi></mrow></msub></math> 及五项惩罚</td>
+                <td class="num">权重 <math><mo>−</mo><mn>0.1</mn><mo>,</mo><mo>−</mo><mn>10</mn><mo>,</mo><mo>−</mo><mn>0.1</mn><mo>,</mo><mo>−</mo><mn>5</mn><mo>×</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>3</mn></mrow></msup><mo>,</mo><mo>−</mo><mn>2.5</mn><mo>×</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>6</mn></mrow></msup></math></td>
+                <td>依次抑制动作高频抖动、关节越限指示项 <math><msubsup><mi>r</mi><mi>t</mi><mtext>jlim</mtext></msubsup></math>、非腕踝连杆 <math><mo>&gt;</mo><mn>1.0</mn><mtext> N</mtext></math> 意外碰撞 <math><msubsup><mi>r</mi><mi>t</mi><mtext>contact</mtext></msubsup></math>、头腕 <math><mo>&gt;</mo><mn>1.5</mn><mtext> rad/s</mtext></math> 防抖 <math><msubsup><mi>r</mi><mi>t</mi><mtext>shake</mtext></msubsup></math> 及双踝集合 <math><mi>𝒜</mi></math> 的角加速度冲击。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>f</mi><mi>b</mi></msub><mo>,</mo><mspace width="0.2em"/><mover><mi>f</mi><mo>¯</mo></mover><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>f</mi><mo>~</mo></mover><mi>b</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>B</mi><mo>,</mo><mspace width="0.2em"/><mi>n</mi></math></td>
+                <td class="num">分箱时长 <math><mn>1</mn><mtext> s</mtext></math>（50 帧）</td>
+                <td>将全部动作切分为 <math><mi>B</mi></math> 个 1 秒桶（求和哑标 <math><mi>n</mi></math>），多卡同步统计每桶早停失败率 <math><msub><mi>f</mi><mi>b</mi></msub></math> 与全库均值 <math><mover><mi>f</mi><mo>¯</mo></mover></math>（早停判据：根高或末端高偏离参考 <math><mo>&gt;</mo><mn>0.25</mn><mtext> m</mtext></math>）。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>β</mi><mtext>cap</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>α</mi><mtext>blend</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>P</mi><mtext>samp</mtext></msub><mo>(</mo><mi>b</mi><mo>)</mo></math></td>
+                <td class="num"><math><msub><mi>β</mi><mtext>cap</mtext></msub><mo>=</mo><mn>200</mn><mo>,</mo><mspace width="0.2em"/><msub><mi>α</mi><mtext>blend</mtext></msub><mo>=</mo><mn>0.1</mn></math></td>
+                <td>上限倍数 <math><msub><mi>β</mi><mtext>cap</mtext></msub><mo>=</mo><mn>200</mn></math> 防止极少数脏数据坏帧垄断算力；<math><msub><mi>α</mi><mtext>blend</mtext></msub><mo>=</mo><mn>0.1</mn></math> 保留 10% 全库均匀采样防止遗忘简单步态（核对自 <code>motion_lib_base.py</code>）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.3 生成式运动学规划器：4× 时域下采样掩码 Token 迭代补全（原文 Eqs. 5–7）</h3>
+        <p class="eq-bridge">在无预先录制参考动作的交互场景（如手柄导航、任意高度下蹲、连续拳击）中，规划器以最近 4 帧历史与目标关键帧为双端边界约束，在 4 倍时域压缩潜空间内按余弦调度迭代解掩码生成 <code>0.8–2.4 s</code> 自然过渡轨迹：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Masked-Token Generative Kinematic Motion In-Betweening Planner</span><span>Eqs. (5)–(7)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">4× 下采样编码</span>
+            <math display="block">
+              <msubsup><mrow><mo>{</mo><msubsup><mi>z</mi><mi>k</mi><mtext>plan</mtext></msubsup><mo>}</mo></mrow><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mrow><mi>T</mi><mo>/</mo><mn>4</mn></mrow></msubsup>
+              <mo>=</mo>
+              <mtext>enc</mtext><mrow><mo>(</mo><msubsup><mrow><mo>{</mo><msub><mi>p</mi><mi>t</mi></msub><mo>,</mo><msub><mi>r</mi><mi>t</mi></msub><mo>}</mo></mrow><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><mi>T</mi></msubsup><mo>)</mo></mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">双端约束补全</span>
+            <math display="block">
+              <mi>h</mi><mo>=</mo>
+              <mi>ℱ</mi><mrow><mo>(</mo>
+                <msubsup><mrow><mo>{</mo><msub><mi>p</mi><mi>t</mi></msub><mo>,</mo><msub><mi>r</mi><mi>t</mi></msub><mo>}</mo></mrow><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><mn>4</mn></msubsup><mo>,</mo><mspace width="0.3em"/>
+                <msubsup><mrow><mo>{</mo><msub><mi>p</mi><mi>t</mi></msub><mo>,</mo><msub><mi>r</mi><mi>t</mi></msub><mo>}</mo></mrow><mrow><mi>t</mi><mo>=</mo><mi>T</mi><mo>−</mo><mn>4</mn></mrow><mi>T</mi></msubsup><mo>,</mo><mspace width="0.3em"/>
+                <msubsup><mrow><mo>{</mo><msubsup><mi>z</mi><mi>k</mi><mtext>plan</mtext></msubsup><mo>}</mo></mrow><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mrow><mi>T</mi><mo>/</mo><mn>4</mn></mrow></msubsup>
+              <mo>)</mo></mrow>
+              <mo>,</mo><mspace width="0.8em"/>
+              <mtext>Prob</mtext><mo>(</mo><msubsup><mi>z</mi><mi>k</mi><mtext>plan</mtext></msubsup><mo>)</mo><mo>=</mo><msub><mi>σ</mi><mtext>soft</mtext></msub><mo>(</mo><mi>h</mi><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">余弦解掩码率</span>
+            <math display="block">
+              <msub><mi>γ</mi><mtext>unmask</mtext></msub><mo>(</mo><mi>L</mi><mo>)</mo><mo>=</mo>
+              <mn>1.0</mn><mo>−</mo><mo>cos</mo><mrow><mo>(</mo><mfrac><mi>π</mi><mn>2</mn></mfrac><mo>·</mo><mfrac><mi>L</mi><msub><mi>L</mi><mtext>max</mtext></msub></mfrac><mo>)</mo></mrow>
+              <mspace width="0.8em"/><mo>(</mo><mi>L</mi><mo>=</mo><mn>1</mn><mo>,</mo><mo>…</mo><mo>,</mo><msub><mi>L</mi><mtext>max</mtext></msub><mo>)</mo>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>物理含义与设计要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>p</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>r</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>T</mi></math></td>
+                <td class="num"><math><mn>0.8</mn><mtext>–</mtext><mn>2.4</mn><mtext> s</mtext></math>（30 Hz 最多 64 帧）</td>
+                <td>第 <math><mi>t</mi></math> 帧骨盆相对关节构型 <math><msub><mi>p</mi><mi>t</mi></msub></math>（含全局旋转，克服爬行/深蹲航向奇异）与根位置 <math><msub><mi>r</mi><mi>t</mi></msub></math>（注意与奖励 <math><msub><mi>r</mi><mi>t</mi></msub></math> 按上下文区分）；输出经线性/SLERP 重采样至 50 Hz 并做 8 帧（160 ms）交叉淡入淡出。</td>
+              </tr>
+              <tr>
+                <td><math><msubsup><mi>z</mi><mi>k</mi><mtext>plan</mtext></msubsup></math></td>
+                <td class="num"><math><mi>T</mi><mo>/</mo><mn>4</mn></math> 个时域压缩潜码</td>
+                <td>规划器内部 4 倍时域下采样潜 Token（第 0 轮全部初始化为可学习掩码向量 <math><msub><mi>z</mi><mtext>masked</mtext></msub></math>，训练期掩码比例从 <math><mo>[</mo><mn>0</mn><mo>%</mo><mo>,</mo><mn>100</mn><mo>%</mo><mo>]</mo></math> 均匀采样）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ℱ</mi><mo>,</mo><mspace width="0.2em"/><mi>h</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>σ</mi><mtext>soft</mtext></msub></math></td>
+                <td class="num">Laptop &lt;5 ms · Orin ~12 ms</td>
+                <td>生成式主干网络 <math><mi>ℱ</mi></math>（Transformer / Conv1D）预测各位置分类对数几率 <math><mi>h</mi></math>，经 softmax 函数 <math><msub><mi>σ</mi><mtext>soft</mtext></msub></math> 给出置信度并优先固化高置信 Token。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>γ</mi><mtext>unmask</mtext></msub><mo>(</mo><mi>L</mi><mo>)</mo><mo>,</mo><mspace width="0.2em"/><mi>L</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>L</mi><mtext>max</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>π</mi></math></td>
+                <td class="num"><math><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math> 单调递增比例</td>
+                <td>第 <math><mi>L</mi></math> 步（共 <math><msub><mi>L</mi><mtext>max</mtext></msub></math> 步，圆周率常数 <math><mi>π</mi></math>）累积固化的 Token 比例；最高支持 <code>10 Hz</code>（每 100 ms）高频重规划，每种新风格仅需 1 段代表性动捕即可泛化全部过渡动作。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.4 临界阻尼弹簧根轨迹滤波与急停纯阻尼保护模式（原文 Eq. 8 &amp; App. S1.2）</h3>
+        <p class="eq-bridge">为防止操作员摇杆从 <code>+6.0 m/s</code> 瞬间反推至 <code>−6.0 m/s</code> 产生违反动量物理的目标关键帧，在平面位置与航向角上施加临界阻尼弹簧滤波取 <code>t = 1.0 s</code> 锚定关键帧，并在硬件底层配置零刚度纯阻尼安全停机保护：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Critically Damped Spring Keyframe Filter &amp; Pure-Damping Safety Mode</span><span>Eq. (8) &amp; App. S1.2</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">临界阻尼轨迹</span>
+            <math display="block">
+              <mi>x</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+              <mrow><mo>(</mo>
+                <msub><mi>x</mi><mi>T</mi></msub><mo>−</mo><msub><mi>x</mi><mn>0</mn></msub>
+                <mo>+</mo>
+                <mrow><mo>(</mo><msub><mi>v</mi><mn>0</mn></msub><mo>+</mo><mfrac><mi>c</mi><mn>2</mn></mfrac><mo>(</mo><msub><mi>x</mi><mi>T</mi></msub><mo>−</mo><msub><mi>x</mi><mn>0</mn></msub><mo>)</mo><mo>)</mo></mrow><mi>t</mi>
+              <mo>)</mo></mrow>
+              <mo>exp</mo><mrow><mo>(</mo><mo>−</mo><mfrac><mi>c</mi><mn>2</mn></mfrac><mi>t</mi><mo>)</mo></mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">阻尼与急停律</span>
+            <math display="block">
+              <msub><mi>c</mi><mtext>pos</mtext></msub><mo>=</mo><mn>5</mn><mo>ln</mo><mo>(</mo><mn>2</mn><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mi>c</mi><mtext>yaw</mtext></msub><mo>=</mo><mn>20</mn><mo>ln</mo><mo>(</mo><mn>2</mn><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mi>τ</mi><mtext>stop</mtext></msub><mo>=</mo><msub><mi>K</mi><mi>p</mi></msub><mo>(</mo><msub><mi>q</mi><mtext>des</mtext></msub><mo>−</mo><mi>q</mi><mo>)</mo><mo>−</mo><msub><mi>K</mi><mi>d</mi></msub><mover><mi>q</mi><mo>˙</mo></mover><mo>=</mo><mo>−</mo><mn>8</mn><mover><mi>q</mi><mo>˙</mo></mover>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量</th><th style="width:24%">维度 / 取值</th><th>物理含义与设计要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mi>x</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msub><mi>x</mi><mn>0</mn></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>x</mi><mi>T</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>v</mi><mn>0</mn></msub></math></td>
+                <td class="num">分别作用于根部 X, Y 与 Yaw</td>
+                <td>以当前初值 <math><msub><mi>x</mi><mn>0</mn></msub></math>、初速度 <math><msub><mi>v</mi><mn>0</mn></msub></math> 平滑过渡向指令目标 <math><msub><mi>x</mi><mi>T</mi></msub></math>（速度指令先积分 <math><mn>1.0</mn><mtext> s</mtext></math> 得 <math><msub><mi>x</mi><mi>T</mi></msub></math>），取 <math><mi>t</mi><mo>=</mo><mn>1.0</mn><mtext> s</mtext></math> 的滤波值放置目标关键帧（原文 Eq. 8 给出的闭式误差衰减表达式）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>c</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>c</mi><mtext>pos</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>c</mi><mtext>yaw</mtext></msub></math></td>
+                <td class="num"><math><mn>5</mn><mo>ln</mo><mo>(</mo><mn>2</mn><mo>)</mo><mo>≈</mo><mn>3.47</mn><mo>,</mo><mspace width="0.2em"/><mn>20</mn><mo>ln</mo><mo>(</mo><mn>2</mn><mo>)</mo><mo>≈</mo><mn>13.86</mn></math></td>
+                <td>平移与航向临界阻尼系数（航向响应比平移快 <math><mn>4</mn><mo>×</mo></math>，实现“先转身再加速”的自然步态动力学）。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>τ</mi><mtext>stop</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>K</mi><mi>p</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>K</mi><mi>d</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>q</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>q</mi><mo>˙</mo></mover></math></td>
+                <td class="num"><math><msub><mi>K</mi><mi>p</mi></msub><mo>=</mo><mn>0</mn><mo>,</mo><mspace width="0.2em"/><msub><mi>K</mi><mi>d</mi></msub><mo>=</mo><mn>8</mn><mtext> N·m·s/rad</mtext></math></td>
+                <td>触发关节超速看门狗或急停时立即切换至纯阻尼顺应力矩 <math><msub><mi>τ</mi><mtext>stop</mtext></msub></math>，既避免锁死刚度伤人，又避免断电瞬间自由瘫软砸地。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" id="sec-bench">
+        <div class="sec-head">
+          <h2>4. 原文同基准定量评测、量化器消融与 VLA 协同操作</h2>
+          <span class="badge badge-muted">全部数据直取原文 §2.1–2.5 · §4.7 · Fig. 2 · Table 1–3</span>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">跨跟踪器与真机评测（MuJoCo 统一判据 &amp; 124 段真机 · Fig. 2D–L）</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>方法 / 评测设定</th><th>OOD Content ↑</th><th>Repetition ↑</th><th>PHUMA (68k) ↑</th><th>MPJPE-L ↓</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong class="best">SONIC (42M, 128 GPU)</strong></td><td class="num best">98.5%</td><td class="num best">99.2%</td><td class="num best">97.2%</td><td class="num best">23.7 mm</td></tr>
+                  <tr><td>BeyondMimic (重训多动作)</td><td class="num">82.0%</td><td class="num">85.4%</td><td class="num">73.8%</td><td class="num">40.9 mm</td></tr>
+                  <tr><td>Any2Track (LaFAN)</td><td class="num">61.6%</td><td class="num">69.4%</td><td class="num">78.5%</td><td class="num">~104 mm</td></tr>
+                  <tr><td>GMT (AMASS)</td><td class="num">~53%</td><td class="num">~63%</td><td class="num">~35%</td><td class="num">~61 mm</td></tr>
+                  <tr><td><strong>Sim vs Real (124 段)</strong></td><td colspan="3">仿真 <span class="num">100% (124/124)</span> → 真机 <span class="num best">99.2% (123/124)</span></td><td class="num">22.3 → 25.7 mm</td></tr>
+                  <tr><td><strong>0–5 m/s 速度存活率</strong></td><td colspan="4"><strong class="best">SONIC 98.5% (197/200)</strong> vs 专项 OpenHomie <span class="num" style="color:var(--red)">43.0% (86/200)</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">Table 3 · 量化器与三路编码器同基准消融（Test-Content OOD）</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>消融组与配置</th><th>成功率 SR ↑</th><th>MPJPE-L ↓</th><th>Vel 误差 ↓</th><th>Acc 误差 ↓</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong class="best">[A] FSQ (128 卡默认)</strong></td><td class="num best">99.3%</td><td class="num best">26.6 mm</td><td class="num best">3.14</td><td class="num best">1.17</td></tr>
+                  <tr><td>[A] 多头 VQ-VAE (4×512)</td><td class="num">98.7%</td><td class="num">35.3 mm</td><td class="num">3.76</td><td class="num">1.37</td></tr>
+                  <tr><td>[B] FSQ-16-16 (32 卡)</td><td class="num">96.9%</td><td class="num">35.7 mm</td><td class="num">3.68</td><td class="num">1.26</td></tr>
+                  <tr><td>[B] FSQ-16-32 / FSQ-32-16</td><td class="num">98.3% / 98.3%</td><td class="num">29.7 / 30.3</td><td class="num">3.39 / 3.44</td><td class="num">1.21 / 1.22</td></tr>
+                  <tr><td><strong class="best">[B] FSQ-32-32 (32 卡)</strong></td><td class="num best">98.8%</td><td class="num best">27.5 mm</td><td class="num best">3.25</td><td class="num best">1.19</td></tr>
+                  <tr><td>[C] ℰ_r / ℰ_h / ℰ_m (128 卡)</td><td class="num best">99.6 / 99.6 / 99.2%</td><td class="num">23.8 / 24.4 / 26.5</td><td class="num">2.89 / 3.04 / 3.25</td><td class="num">1.12 / 1.24 / 1.22</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">Table 1A · GR00T N1.5 VLA 五项全身移动操作成功率（同量纲线性比例）</div>
+            <div class="metric-bar-row">
+              <span>抓海绵 Scrub (3,900 轨迹)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:95%;background:var(--green)"></div></div>
+              <span class="num best">95% (19/20)</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>苹果装盘 (3-Point, 300 轨迹)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:90%;background:var(--accent)"></div></div>
+              <span class="num best">90% (18/20)</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>抓胡萝卜 Carrot (随机桌高)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:75%;background:var(--accent)"></div></div>
+              <span class="num">75% (15/20)</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>脚踩踏板开垃圾桶 (200 轨迹)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:70%;background:var(--purple)"></div></div>
+              <span class="num">70% (7/10)</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>装电钻抱箱上架 (300 轨迹)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:70%;background:var(--purple)"></div></div>
+              <span class="num">70% (7/10)</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>捡罐→走→踩踏板→投桶五连招</span>
+              <div class="bar-track"><div class="bar-fill" style="width:60%;background:var(--amber)"></div></div>
+              <span class="num best">60% (6/10)</span>
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">Table 1B · VLA 动作空间消融：78d FSQ Token vs 81d 显式 SMPL 姿态</div>
+            <ul>
+              <li><strong>抓胡萝卜（Carrot pickup）</strong>：FSQ Token <strong class="best">75%</strong> vs 显式 SMPL <code>60%</code>（<strong>+15 pp</strong>）。</li>
+              <li><strong>单脚踩踏板开垃圾桶（Open trash can）</strong>：FSQ Token <strong class="best">70%</strong> vs 显式 SMPL <code>20%</code>（<strong>+50 pp</strong>）。</li>
+              <li><strong>捡易拉罐→导航→单脚踩开踏板→单手投桶（五连招）</strong>：FSQ Token <strong class="best">60%</strong> vs 显式 SMPL <strong style="color:var(--red)">0%</strong>（<strong>+60 pp</strong>）！</li>
+              <li><strong>三任务平均提升 +42 个百分点（68% vs 27%）</strong>：显式 81 维连续 SMPL 姿态会把 VLA 的微小回归抖动直接放大为危险失衡与航向跑偏；而紧致离散的 64 维 FSQ Token 将动作限制在预训练验证过的自然全身协同流形内，并且人类编码器 <code>ℰ_h</code> 与机器人编码器 <code>ℰ_r</code> 仅差 <code>0.6 mm</code>（24.4 vs 23.8 mm）。</li>
+            </ul>
+          </div>
+        </div>
+
+        <details class="fold">
+          <summary>原论文 4 张核心高清实证图（Fig. 6 全景架构 · Fig. 2 Scaling 与真机基准 · Fig. 5 VLA 连拍 · Fig. S1 四频部署）</summary>
+          <figure class="paper-fig">
+            <img src="../../assets/figs/sonic/fig6_overview.webp" alt="SONIC Fig. 6 多模态生成器、三路编码器、FSQ通用Token与双解码器架构图" loading="lazy" />
+            <figcaption><strong>Fig. 6：</strong>SONIC 多模态输入生成器（运动学规划器 / PICO VR / GEM 视频·文本·音乐模型）→ 机器人/混合/人类三路专用编码器 → FSQ 通用运动 Token → 控制解码器与辅助重构解码器。</figcaption>
+          </figure>
+          <figure class="paper-fig">
+            <img src="../../assets/figs/sonic/fig2_scaling.webp" alt="SONIC Fig. 2 数据模型算力三轴Scaling曲线、基线对比、OpenHomie速度对比与124段真机评测" loading="lazy" />
+            <figcaption><strong>Fig. 2：</strong>(A–C) 数据 4M→100M、参数 1.2M→42M、算力 2k→21k GPU-h 三轴扩展曲线；(D–G) 跨数据集跟踪对比；(H–J) 0–5 m/s 速度存活率碾压 OpenHomie（98.5% vs 43.0%，注意 H 中 5 m/s 指令实测速度约 ~2.0 m/s）；(K–L) 124 段真机部署成功率 99.2%，足部误差从仿真 29.0 mm 升至 53.7 mm。</figcaption>
+          </figure>
+          <div class="fig-grid">
+            <figure class="paper-fig">
+              <img src="../../assets/figs/sonic/fig5_vla_locomanip.webp" alt="SONIC Fig. 5 接入GR00T N1.5 VLA完成五类全身手足协同移动操作连拍" loading="lazy" />
+              <figcaption><strong>Fig. 5：</strong>GR00T N1.5 VLA 通过 64d FSQ Token 自主完成苹果装盘、抓胡萝卜/海绵、单脚踩踏板开垃圾桶、单脚踩盖同时单手投易拉罐、电钻装箱搬运上架。</figcaption>
+            </figure>
+            <figure class="paper-fig">
+              <img src="../../assets/figs/sonic/figs1_deploy.webp" alt="SONIC Fig. S1 Jetson Orin机载四线程多频异步架构与安全监控" loading="lazy" />
+              <figcaption><strong>Fig. S1：</strong>Jetson Orin 机载四线程多频异步架构：100 Hz 输入接口、10 Hz 运动学规划器、50 Hz 控制闭环、500 Hz 指令流发送器与六重硬件安全监控。</figcaption>
+            </figure>
+          </div>
+        </details>
+      </section>
+
+      <section class="card" id="sec-details">
+        <div class="sec-head">
+          <h2>5. PPO 超参、域随机化与官方源码交叉审计（按需展开）</h2>
+          <span class="badge badge-muted">Table S2, S4 &amp; NVlabs/GR00T-WholeBodyControl @ 1e1ec4f</span>
+        </div>
+
+        <details class="fold">
+          <summary>Table S2 &amp; Table S4 · 完整 PPO 训练超参与三类域随机化区间（含 11 kg 重物砸击抗扰）</summary>
+          <ul>
+            <li><strong>PPO 核心超参（Table S2）</strong>：每卡 <code>4,096</code> 环境 × <code>24</code> 步 rollout，每次更新 <code>5</code> epochs × <code>4</code> minibatches；折扣 <code>γ = 0.99</code>，GAE <code>λ = 0.95</code>，裁剪阈值 <code>0.2</code>，熵系数 <code>0.013</code>，价值损失系数 <code>1.0</code>；Actor 初始学习率 <code>2 × 10⁻⁵</code>、Critic 初始学习率 <code>1 × 10⁻³</code>（目标 KL <code>0.01</code> 自适应调整于 <code>[1 × 10⁻⁵, 2 × 10⁻⁴]</code>），最大梯度范数严控为 <code>0.1</code>；初始动作噪声标准差 <code>0.05</code>，钳位区间 <code>[0.001, 0.5]</code>。</li>
+            <li><strong>物理参数与外力推搡随机化（Table S4）</strong>：静摩擦 <code>μ_s ~ U[0.3, 1.6]</code>、动摩擦 <code>μ_d ~ U[0.3, 1.2]</code>、恢复系数 <code>e ~ U[0, 0.5]</code>、默认关节角偏置 <code>±0.01 rad</code>、基座质心偏移 <code>Δx ∈ [−7.5, 7.5] cm, Δy, Δz ∈ [−10, 10] cm</code>；周期性施加持续 <code>1–3 s</code> 的根速度推搡（线速度 <code>±0.5/±0.5/±0.2 m/s</code>，角速度横滚/俯仰 <code>±0.52 rad/s</code>、偏航 <code>±0.78 rad/s</code>）——实机测试中从头顶上方砸落 <strong><code>11 kg (25 lb)</code></strong> 重物无需专门恢复模块即可稳住继续跟踪（Fig. S5）。</li>
+            <li><strong>参考指令噪声注入（防规划器毛刺）</strong>：训练期对目标指令 <code>sₜᵍ</code> 主动叠加位置抖动（XY <code>±5 cm</code>、Z <code>±1 cm</code>）、姿态抖动（横滚/俯仰 <code>±0.1 rad</code>、偏航 <code>±0.2 rad</code>）、线速度抖动（XY <code>±0.5</code>、Z <code>±0.2 m/s</code>）与关节角抖动（<code>±0.1 rad</code>），使解码器天然免疫在线规划器与视觉姿态估计误差。</li>
+          </ul>
+        </details>
+
+        <details class="fold">
+          <summary>Paper-vs-Code 交叉审计：4 个论文未详述的工业级隐藏 Trick（NVlabs/GR00T-WholeBodyControl @ 1e1ec4f）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:21%">隐藏工程点</th>
+                  <th style="width:26%">论文表述 vs 源码真实实现</th>
+                  <th>对应源码路径与物理/工程作用解析</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>1) 重构损失缩放系数 <code>0.01</code></strong></td>
+                  <td>论文 Eq. (1) 写为四项等权相加；源码设 <code>g1_recon: 0.01</code>，其余三项潜对齐与循环损失均为 <code>1.0</code></td>
+                  <td><code>gear_sonic/config/aux_losses/universal_token/g1_recon_and_all_latent.yaml</code>：<code>g_r</code> 维度高达 640d，若不乘 <code>0.01</code> 降权，重构均方误差将远超 64d 潜对齐项并喧宾夺主干扰 PPO 策略梯度。</td>
+                </tr>
+                <tr>
+                  <td><strong>2) 三大未写入正文的数据增强与虚拟头点</strong></td>
+                  <td>① <code>cat_upper_body_poses: true (prob=0.5)</code>；② <code>freeze_frame_aug: true</code>；③ 头点 <code>torso_link + [0,0,+0.5m]</code></td>
+                  <td><code>sonic_release.yaml</code>：以 50% 概率将独立上肢动作随机嫁接到走/跑/深蹲下肢上（解锁边走边操作组合泛化）；加入静态定格帧增强确保遥操作员暂停时机器人稳站不晃；虚拟头关键点通过躯干连杆刚体偏移 <code>+0.5 m</code> 实现。</td>
+                </tr>
+                <tr>
+                  <td><strong>3) 三套实战权重变体与第 4 路编码器</strong></td>
+                  <td>除默认 <code>200 ms</code>（10 帧）版外，额外发布 <code>low_latency</code> 版、<code>sonic_v1_1</code> 版及第 4 路 <code>soma_mlp</code></td>
+                  <td><code>README.md</code> &amp; <code>sonic_v1_1.yaml</code>：<code>low_latency</code> 将前瞻砍至 <strong>4 帧（80 ms，<code>step1</code> 步幅）</strong>专攻低延迟遥操作与 VLA；<code>sonic_v1_1</code> 改用航向归一化朝向 + 手腕姿态随机化（部署时建议双踝俯仰电机 <code>4,10</code> 的 <code>Kp/Kd × 1.5</code>）彻底消除长时间遥操作朝向漂移。</td>
+                </tr>
+                <tr>
+                  <td><strong>4) 无锁切换、160 ms 淡入淡出与本体噪声表</strong></td>
+                  <td>论文 Table S4 漏列本体观测噪声；源码给出精确噪声区间与 C++ 零重编译注册表架构</td>
+                  <td><code>local_dir_hist.yaml</code> &amp; <code>gear_sonic_deploy/</code>：真实本体均匀噪声为 <code>base_ang_vel ±0.2, gravity ±0.05, joint_pos ±0.01, joint_vel ±0.5</code>；<code>MotionSequence</code> 原子指针切换自带编码器模式 ID（零人工切模式），重规划切换采用 8 帧（160 ms）线性/SLERP 交叉淡入淡出，且支持外部 ZMQ 直接注入 64d Token 跳过机载编码器。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <section class="card" id="sec-redteam">
+        <div class="sec-head">
+          <h2>6. 红方反证点评与四层证据溯源</h2>
+          <span class="badge badge-muted">原文实证边界 · 4 条硬核定量短板</span>
+        </div>
+        <div class="callout callout-amber">
+          <ul class="risk-list">
+            <li><strong>算力门槛极高（21,000 GPU-h · 128 卡跑满 7 天）：</strong>由于无模型 PPO 将刚体物理当黑盒做零阶似然比采样，每卡需开 4,096 环境共 52.4 万并行环境硬跑 5 万轮，学术界极难从头复现全量训练；后续可微世界模型工作（如 <code>SuperMimic</code>）在同源 <code>BONES-SEED</code> 子集上已证明利用一阶解析动力学雅可比可将训练算力压缩 <strong><code>&gt;1000×</code></strong>（单卡 H100 3 小时超越 SONIC）。</li>
+            <li><strong>足端接触 Sim-to-Real 误差翻倍（Fig. 2K）：</strong>在 124 段真机评测中，上半身跟踪几乎零损耗（仿真 <code>21.8 mm</code> → 真机 <code>22.2 mm</code>），但<strong>双脚局部误差从仿真的 <code>29.0 mm</code> 飙升至真机的 <code>53.7 mm</code>（暴增 <code>+85%</code>）</strong>，暴露出纯本体无足底力传感反馈与刚体地面接触建模在高频落脚冲击下的显著 Sim-to-Real 鸿沟。</li>
+            <li><strong>指令速度与真实可达速度严重背离 + 贴地持续接触动作失效（Fig. 2H &amp; Fig. S3）：</strong>尽管规划器接口允许输入 <code>0–6.0 m/s</code> 速度指令，但原文 <code>Fig. 2H</code> 实测曲线显示当指令给到 <code>5.0 m/s</code> 时，机器人真实达成速度仅约 <strong><code>~2.0 m/s</code></strong>（跟踪误差近 <code>3 m/s</code>）；且在 OOD 测试集中，<code>zombie crawl</code>（极低贴地爬行，超出运动学限位）与 <code>cross-legged sit</code>（盘腿静坐，需持续大面积地面接触）均直接跟踪失败（并在 <code>SuperMimic</code> Table A.8 评测中暴露出 22 条侧滚翻与 44 条空翻全败）。</li>
+            <li><strong>跨跟踪器基线对比非严格同源训练集 + 消融无多种子检验（§2.1 &amp; §4.8）：</strong>作者在 §2.1 坦承，BeyondMimic / Any2Track（训于 LaFAN）与 GMT（训于 AMASS）使用的源数据与重定向管线均小于 SONIC 的 <code>611 h</code> 私有全量库（仅公开 <code>288 h</code> BONES-SEED），因此 Fig. 2D–G 的领先幅度混杂了架构优势与私有海量数据红利；同时全部架构消融表（Table 3）仅跑单次评估无统计显著性检验，且未建模长期部署的能耗与热安全约束。</li>
+          </ul>
+        </div>
+
+        <details class="fold">
+          <summary>四层证据溯源与核验边界（Paper / Claim / Code / Inference）</summary>
+          <ul>
+            <li><strong>论文实测证据（Paper Direct Evidence）</strong>：一手 arXiv TeX 源码 <code>2511.07820</code>（<code>merged_source.tex</code> 全文与补充材料：Fig. 2/5/6/S1–S7、Eqs. 1–8、Table 1–3 及 Table S1–S4 全部定量数字）。</li>
+            <li><strong>作者单方宣称与口径提醒（Author Claim）</strong>：<code>0–6.0 m/s</code> 为运动学规划器的输入指令范围上限而非物理实测跑速（实测见 Fig. 2H）；跨基线对比（Fig. 2D–G）官方定义为跨数据集泛化与规模效应联合对比而非同训练集受控评测。</li>
+            <li><strong>源码实证（Code Evidence <code>NVlabs/GR00T-WholeBodyControl @ 1e1ec4f</code>）</strong>：核实了 <code>93 × 10 = 930d</code> 观测布局与噪声区间（<code>local_dir_hist.yaml</code>）、<code>g1_recon: 0.01</code> 真实权重（<code>g1_recon_and_all_latent.yaml</code>）、上肢拼接与静态帧增强（<code>sonic_release.yaml</code>）、<code>low_latency</code>（4 帧 / 80 ms）与 <code>sonic_v1_1</code> 变体（<code>README.md</code>）及分箱采样截断混合公式（<code>motion_lib_base.py</code>）。</li>
+            <li><strong>审稿推论与关联对照（Reviewer Inference）</strong>：与 <code>SuperMimic</code>（CoRL 2026）在公开 <code>BONES-SEED</code> 上的算力与翻滚/空翻失败率对照用于定位零阶无模型 PPO 在极高动态全身触地动作上的样本效率边界。</li>
+          </ul>
+        </details>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js" defer></script>
+</body>
+</html>

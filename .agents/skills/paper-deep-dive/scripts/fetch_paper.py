@@ -137,9 +137,10 @@ def _merge_tex(entry_tex: Path, root_dir: Path, visited: set[Path] | None = None
 
 def _discover_github_repos(*texts: str) -> list[str]:
     repos: list[str] = []
-    skip_owners = {"topics", "orgs", "settings", "features", "about"}
+    skip_owners = {"topics", "orgs", "settings", "features", "about", "goodfeli", "latex3", "pgf-tikz"}
     for t in texts:
-        for m in GITHUB_URL_RE.finditer(t or ""):
+        cleaned = re.sub(r"(?m)^\s*%.*$", "", t or "")
+        for m in GITHUB_URL_RE.finditer(cleaned):
             slug = m.group(1).rstrip(".,;)}]'\"")
             if slug.endswith(".git"):
                 slug = slug[:-4]
@@ -344,6 +345,18 @@ def cmd_convert_fig(args: argparse.Namespace) -> int:
                 im = bg
             else:
                 im = im.convert("RGB")
+            from PIL import ImageChops
+            bg_white = Image.new("RGB", im.size, (255, 255, 255))
+            diff = ImageChops.difference(im, bg_white).convert("L").point(lambda x: 255 if x > 8 else 0)
+            bbox = diff.getbbox()
+            if bbox:
+                pad = 16
+                im = im.crop((
+                    max(0, bbox[0] - pad),
+                    max(0, bbox[1] - pad),
+                    min(im.width, bbox[2] + pad),
+                    min(im.height, bbox[3] + pad),
+                ))
             if im.width > args.max_width:
                 im = im.resize((args.max_width, round(im.height * args.max_width / im.width)), Image.Resampling.LANCZOS)
             if out_path.suffix.lower() == ".webp":

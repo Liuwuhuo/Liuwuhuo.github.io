@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BFM-Zero 零基础全栈精讲：手把手读懂离策略无监督人形行为基础模型</title>
+  <meta name="note-title" content="BFM-Zero 零基础全栈精讲：从后继特征手算推导到 Unitree G1 零样本可提示控制" />
+  <meta name="description" content="面向零基础读者的 BFM-Zero (ICLR 2026) 教科书级全栈精讲：从传统 RL 为何陷入一任务一重训孤岛、人形 BFM 两大技术流派全景坐标、后继特征 3 状态走廊手算算例、超球面 SLERP 几何直觉，到 436/463 维张量拆解、四大核心方程推导与 LeCAR-Lab/BFM-Zero @ 05ad611 源码逐文件对账。" />
+  <meta name="category" content="rl" />
+  <meta name="tags" content="Tutorial, BFM-Zero, Unsupervised RL, Forward-Backward, Successor Features, Humanoid, Unitree G1, ICLR 2026" />
+  <meta name="date" content="2026-12-04" />
+  <meta name="arxiv" content="2511.04131" />
+  <meta name="venue" content="零基础全栈精讲版 · 配套源码走读 @ 05ad611" />
+  <meta name="edition" content="deep" />
+  <meta name="parent-note" content="notes/rl/bfm-zero.html" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="bfm-zero.html">← 切换至专家速查版</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2511.04131" target="_blank" rel="noopener">arXiv:2511.04131</a>
+        <a class="chip-btn" href="https://github.com/LeCAR-Lab/BFM-Zero" target="_blank" rel="noopener">GitHub</a>
+        <a class="chip-btn" href="https://lecar-lab.github.io/BFM-Zero/" target="_blank" rel="noopener">Project Page</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">精讲目录</div>
+      <ul>
+        <li><a href="#sec-prereq">0. 零基础前置概念地图</a></li>
+        <li><a href="#sec-why">1. 核心矛盾与四大破局</a></li>
+        <li><a href="#sec-loop">2. 非对称训练与推理闭环</a></li>
+        <li><a href="#sec-math">3. 张量布局与公式手推</a></li>
+        <li><a href="#sec-eng">4. 真机抗扰与少样本适配</a></li>
+        <li><a href="#sec-exp">5. 实验拐点与扩展规律</a></li>
+        <li><a href="#sec-code">6. 源码对账与逐文件走读</a></li>
+        <li><a href="#sec-redteam">7. 红方边界与阅读路线</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">零基础全栈精讲版</span>
+          <span class="badge badge-green">ICLR 2026 · CMU LeCAR-Lab × Meta FAIR × 清华姚班</span>
+          <span class="badge badge-muted">Unitree G1 · 29-DoF · 50 Hz</span>
+          <span class="badge badge-muted">配套源码走读 @ 05ad611</span>
+        </div>
+        <h1>BFM-Zero 零基础全栈精讲：从“后继特征”手算算例到真机零样本可提示人形控制</h1>
+        <p style="margin:0 0 8px;font-size:12px;color:var(--muted);">
+          原论文作者：Yitang Li<sup>*</sup>, Zhengyi Luo<sup>*</sup>, Tonghe Zhang<sup>$</sup>, Cunxi Dai<sup>$</sup>, Andrea Tirinzoni, Anssi Kanervisto, Haoyang Weng, Kris Kitani, Mateusz Guzek, Ahmed Touati, Alessandro Lazaric, Matteo Pirotta<sup>†</sup>, Guanya Shi<sup>†</sup>
+        </p>
+        <p class="subtitle">这是一份写给零强化学习/机器人背景工程师的自包含教科书级精讲。我们将先搞懂为什么传统强化学习“每换一个任务就要推倒重训”无法产生像大语言模型那样的预训练复利，用 3 个格子的手算数字算例彻底拆穿<strong>前向-后向（FB）无监督强化学习</strong>的数学魔术，再逐维核对 <code>436 / 463</code> 维张量加法、<code>440.5M → 31.9M</code> 非对称架构以及官方仓库 <code>LeCAR-Lab/BFM-Zero</code> 中论文未明写的工程细节。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">64d → 436d / 463d</div>
+            <div class="kpi-lbl">单帧本体 vs H=4 历史窗口 vs 31 刚体特权状态</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">S²⁵⁵ (半径 16)</div>
+            <div class="kpi-lbl">d=256 超球面统一嵌入奖励、目标姿态与动作</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">192M vs 6,800M</div>
+            <div class="kpi-lbl">离策略 UTD=16 较在策略 GMT 节省 34× 交互样本</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">440.5M → 31.9M</div>
+            <div class="kpi-lbl">训练期三路双集成 Critic vs 真机单 ResNet Actor</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- CHAPTER 0 -->
+      <section class="card" id="sec-prereq">
+        <div class="sec-head">
+          <h2>0. 零基础前置概念地图：为什么人形机器人急需“行为基础模型（BFM）”？</h2>
+          <span class="badge badge-muted">5 分钟打通 RL 痛点 · BFM 双流派 · 后继特征 · 超球面几何</span>
+        </div>
+
+        <h3>0.1 传统强化学习的死结：“一任务一奖励重训”为什么无法产生复利？</h3>
+        <p>在大语言模型（LLM）时代，我们早已习惯“预训练一个基座模型，测试时换一句 Prompt 就能写代码、做翻译、改简历，完全不用重训网络权重”。但在人形机器人全身控制（Whole-Body Control, WBC）里，主流的<strong>在策略强化学习（On-Policy PPO）</strong>长期困在手工作坊模式：</p>
+        <ul>
+          <li><strong>奖励在训练前就被焊死</strong>：想让 Unitree G1（全身 <code>29</code> 个关节电机，以 <code>50 Hz</code> 即每 <code>20 ms</code> 发送一次 PD 目标角 <code>a_t ∈ ℝ²⁹</code>）学会走路，工程师要手工调十几项奖励权重，在仿真器里跑几亿步；明天老板突然说“让它骨盆压低到离地 25 cm 蹲着走”或者“一边倒退一边把左手举过头顶”，对不起——旧策略的价值网络只认识旧奖励，你必须改完奖励代码、从零再烧几亿步仿真！</li>
+          <li><strong>纯动作跟踪器不是真正的“多面手”</strong>：近年大火的通用动作跟踪器（如 GMT、OmniH2O、BeyondMimic）虽然能模仿动捕视频，但它们的唯一接口是“喂一段完整的未来参考关节轨迹”。如果你手里没有现成的人类动捕片段，只给一个抽象目标（比如一个悬空静态姿势，或一行数学奖励 <code>r = 𝕀(手腕高度 &gt; 1m)</code>），跟踪器就束手无策；一旦机器人在真机上被踢倒偏离了参考时间步，跟踪器更会因为没见过倒地状态而疯狂抽搐报错。</li>
+        </ul>
+
+        <h3>0.2 全景坐标：人形机器人行为基础模型（BFM）的两大核心技术流派</h3>
+        <p>为了造出“一次预训练、多任务可提示（Promptable）”的人形行为基座模型，学术界在 2025–2026 年分化出两条截然不同的技术路线。读懂这张表，你就抓住了整个领域的坐标系：</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:20%">技术流派与代表作</th>
+                <th style="width:24%">核心原理与潜空间本质</th>
+                <th style="width:24%">预训练数据与算力特征</th>
+                <th>下游任务调用方式与核心边界</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>流派 A · 无监督 RL + FB 度量分解</strong><br/><code>FB-CPR / MetaMotivo</code><br/>(ICLR 2025, 虚拟人)</td>
+                <td>训练期<strong>不给特定任务奖励</strong>！对策略的未来状态访问分布做前向-后向（FB）双线性分解 <code>M ≈ FᵀBρ</code>，加判别器 CPR 约束人类风格。</td>
+                <td>无动作标签动捕库 + 离策略（Off-Policy）回放池高复用训练。</td>
+                <td>潜向量 <code>z</code> 严格对应线性奖励权重：<strong>零样本同时支持任意奖励函数闭式推断、单帧姿态到达、轨迹跟踪</strong>；但原版依赖上帝全状态，上不了真机。</td>
+              </tr>
+              <tr>
+                <td><strong class="best">流派 A · 实机里程碑</strong><br/><strong class="best">BFM-Zero (本文)</strong><br/>(ICLR 2026, G1 真机)</td>
+                <td class="best">将 FB-CPR 升级为<strong>非对称历史 Actor + 特权三路 Critic（含安全辅助 <code>Q_R</code>）</strong>，潜空间锚定在半径 <code>16</code> 的 <code>256</code> 维超球面。</td>
+                <td class="best">仅 <code>2.4h</code> LAFAN1（可扩展至 <code>8.9h</code>）<br/><code>192M</code> 交互步（比 GMT 省 <code>34×</code>）</td>
+                <td class="best"><strong>全球首个在 29-DoF 真实人形机上跑通无监督零样本三合一提示 + 少样本球面 CEM 适配的 BFM</strong>；当前限于平地盲视感知。</td>
+              </tr>
+              <tr>
+                <td><strong>流派 B · 大规模有监督动作跟踪</strong><br/><code>SONIC</code> (NVIDIA GEAR)</td>
+                <td>端到端在策略 PPO 显式最大化参考动作追踪奖励，用有限标量量化（FSQ <code>64d</code>）学习通用运动 Token。</td>
+                <td class="num">100M+ 帧（611h 动捕）<br/>128×L40 硬训 7 天 (~21k GPU-h)</td>
+                <td>极高保真复刻海量高难度动捕（含空翻滚翻），但需要为不同模态额外训练条件编码器，<strong>无法对任意新数学奖励做免训练闭式求解</strong>。</td>
+              </tr>
+              <tr>
+                <td><strong>流派 B · 掩码条件生成与蒸馏</strong><br/><code>BFM / ScaleBFM</code><br/>(上海 AI Lab 等)</td>
+                <td>第一阶段训动作跟踪专家，第二阶段用 CVAE 掩码蒸馏或 Humanoid Transformer 学多模态条件分布。</td>
+                <td>两阶段串行管线（PPO 在策略专家 + DAgger 在线蒸馏）。</td>
+                <td>擅长处理局部关节/速度掩码补全（如 VR 头显+手柄三点遥操作），但潜空间缺乏后继特征的价值函数线性可加性。</td>
+              </tr>
+              <tr>
+                <td><strong>流派 B · 后训练适配扩展</strong><br/><code>ECHO</code> / <code>Ada-BFM</code></td>
+                <td>冻结预训练基础 BFM，外挂上下文动力学残差模块（ECHO）或场景接触轻量适配器（Ada-BFM）。</td>
+                <td>少量真机/新场景交互微调外挂小网络。</td>
+                <td>专门修补重物负载动力学偏移或解锁坐椅子等场景交互；对比来看，BFM-Zero 连外挂网络都不训，直接在 <code>256</code> 维球面上搜一个点 <code>z*</code> 即可抗 4 kg 负重！</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>0.3 剥开核心数学魔术：什么是“后继特征（Successor Features）”与 FB 分解？</h3>
+        <div class="intuition-box">
+          <div class="intuition-title">生活直觉类比：把“路线怎么走（物理动力学）”和“去哪领奖金（任务奖励）”彻底拆开！</div>
+          <p style="margin:0 0 6px;">想象你是一位外卖骑手，城市里有成百上千个街区（机器人的状态 <code>s</code>）。传统强化学习只记一个总分 <code>Q(s, a)</code>：“在路口 <code>s</code> 往左拐 <code>a</code>，今天一共能赚 58 元”。一旦平台明天把奶茶店补贴改成火锅店补贴（奖励函数 <code>r(s)</code> 变了），你脑子里的“58 元”瞬间作废，必须重新跑几千单试错！</p>
+          <p style="margin:0;"><strong>后继度量（Successor Measure）换了一种聪明绝顶的记账法</strong>：我不记能赚多少钱，我只记一张<strong>“未来到访次数地图”<code>M(s' | s, a)</code></strong>——即“如果我按风格密码 <code>z</code> 骑车，未来会路过奶茶街几次、路过火锅街几次、路过写字楼几次”。到了第二天，不管老板临时宣布哪个街区发多少奖金 <code>r(s')</code>，我只需要拿<strong>【未来到访地图 <code>M</code>】×【今日各街区奖金表 <code>r</code>】做一次乘法相加</strong>，0.01 秒就能在脑子里直接算出哪种骑行密码 <code>z</code> 赚钱最多！而在连续高维空间里，<code>M</code> 是一张无穷大的表，<strong>前向-后向（FB）分解</strong>就是用两个神经网络的内积 <code>F(s, a, z)ᵀ B(s')</code> 把这张无穷大地图压缩成 <code>256</code> 维向量点积！</p>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">3 状态玩具手算算例：亲手算一遍 FB 如何“零样本”秒解全新奖励！</div>
+          <p style="margin:0 0 6px;">假设极简机器人只有 3 个离散状态：<code>S₁ = 站立</code>、<code>S₂ = 深蹲</code>、<code>S₃ = 举双手</code>，时间折扣因子 <code>γ = 0.5</code>，潜空间维度 <code>d = 2</code>。假设后向网 <code>B</code> 已经把三个状态编码成 2 维特征（且满足正交白化）：<code>B(S₁) = [1, 0]ᵀ</code>，<code>B(S₂) = [0, 1]ᵀ</code>，<code>B(S₃) = [0.6, 0.8]ᵀ</code>。</p>
+          <ul style="margin:0;">
+            <li><strong>第 1 步（看懂前向网 F 存的是什么）</strong>：假设在潜码 <code>z_A</code> 下，策略从 <code>S₁</code> 做动作 <code>a₁</code> 后的转移序列永远停留在深蹲：<code>t=0: S₂, t=1: S₂, t=2: S₂…</code>。那么累计折扣特征和就是 <code>F(S₁, a₁, z_A) = 1·B(S₂) + 0.5·B(S₂) + 0.25·B(S₂) + … = 2 × [0, 1]ᵀ = [0, 2]ᵀ</code>。而另一个动作 <code>a₂</code> 会永远停在举双手 <code>S₃</code>，于是 <code>F(S₁, a₂, z_B) = 2 × [0.6, 0.8]ᵀ = [1.2, 1.6]ᵀ</code>。</li>
+            <li><strong>第 2 步（测试时突然空降一个新任务奖励！）</strong>：现在用户临时写了一个从未见过的组合奖励：<strong>“既要深蹲又要举手”</strong>，给三个状态打分为 <code>r(S₁) = 0, r(S₂) = +1, r(S₃) = +2</code>。</li>
+            <li><strong>第 3 步（零样本算潜码 z_r 与价值 Q，全程不重训！）</strong>：按公式对各状态求加权和：<code>z_r_raw = 0·B(S₁) + 1·B(S₂) + 2·B(S₃) = [0, 1]ᵀ + [1.2, 1.6]ᵀ = [1.2, 2.6]ᵀ</code>。直接做点积预测真实回报（暂不缩放到球面以便核对精确值）：
+              对于动作 <code>a₁</code>（去深蹲）：<code>Fᵀ z_r_raw = [0, 2] · [1.2, 2.6]ᵀ = 5.2</code>；对于动作 <code>a₂</code>（去举手）：<code>Fᵀ z_r_raw = [1.2, 1.6] · [1.2, 2.6]ᵀ = 1.44 + 4.16 = 5.6</code>！策略一眼比出 <code>5.6 &gt; 5.2</code>，立刻零样本选择去往 <code>S₃</code> 的策略！</li>
+          </ul>
+        </div>
+
+        <h3>0.4 几何直觉：为什么要把潜向量锁在半径 √d = 16 的超球面上？为什么必须用 SLERP？</h3>
+        <p>在 BFM-Zero 中，所有潜向量 <code>z ∈ ℝ²⁵⁶</code> 都经过投影函数 <code>project_z(u) = √256 · u / ‖u‖₂ = 16 · u / ‖u‖₂</code> 死死约束在半径为 <code>16</code> 的超球面上（平均每一维的平方恰好为 <code>1</code>，与标准高斯白噪声单维方差对齐，神经网络输入尺度最健康）。这也直接决定了我们<strong>融合两种动作技能时绝不能用普通直线平均，而必须用球面线性插值（SLERP）</strong>：</p>
+        <div class="svg-wrap">
+          <svg class="diag-svg" viewBox="0 0 720 190" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="sp-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="sp-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--red)"/>
+              </marker>
+            </defs>
+
+            <!-- Left Geometric Circle -->
+            <rect x="14" y="12" width="320" height="166" class="box"/>
+            <text x="26" y="30" class="t-k" style="fill:var(--accent);">HYPERSPHERE GEOMETRY · ‖z‖₂ = √256 = 16</text>
+            <path d="M 86 154 A 96 96 0 0 1 258 82" fill="none" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="4 3"/>
+            <!-- Geodesic SLERP Arc -->
+            <path d="M 106 78 A 96 96 0 0 1 238 78" fill="none" stroke="var(--green)" stroke-width="2.4"/>
+            <!-- Chord LERP Line -->
+            <line x1="106" y1="78" x2="238" y2="78" stroke="var(--red)" stroke-width="1.6" stroke-dasharray="4 3"/>
+            <!-- Origin vectors -->
+            <circle cx="172" cy="148" r="3.5" fill="var(--muted)"/>
+            <text x="160" y="166" class="t-lbl">原点 0</text>
+            <line x1="172" y1="148" x2="106" y2="78" stroke="var(--accent)" stroke-width="1.5"/>
+            <line x1="172" y1="148" x2="238" y2="78" stroke="var(--accent)" stroke-width="1.5"/>
+            <line x1="172" y1="74" x2="172" y2="54" stroke="var(--green)" stroke-width="1.8" marker-end="url(#sp-g)"/>
+            <line x1="172" y1="148" x2="172" y2="82" stroke="var(--red)" stroke-width="1.6" marker-end="url(#sp-r)"/>
+
+            <circle cx="106" cy="78" r="4.5" fill="var(--accent)"/>
+            <text x="52" y="74" class="t-s" style="fill:var(--accent);">z₀ (走路, ‖z₀‖=16)</text>
+            <circle cx="238" cy="78" r="4.5" fill="var(--accent)"/>
+            <text x="244" y="74" class="t-s" style="fill:var(--accent);">z₁ (挥手, ‖z₁‖=16)</text>
+            <text x="132" y="44" class="t-h" style="fill:var(--green);">SLERP 中点 (‖z‖=16)</text>
+            <text x="180" y="94" class="t-s" style="fill:var(--red);">直线中点 ‖z‖=11.3 (跌出训练分布!)</text>
+
+            <!-- Right Explanation Box -->
+            <rect x="352" y="12" width="354" height="166" class="box-rl"/>
+            <text x="366" y="32" class="t-k" style="fill:var(--green);">为什么球面约束 + SLERP 是零样本技能合成的关键？</text>
+            <text x="366" y="54" class="t-s">1. 防止尺度爆炸：奖励乘以 100 倍（100·r）并不会改变最优策略，</text>
+            <text x="366" y="71" class="t-s">   球面归一化自动消除了奖励绝对量纲，只保留“任务方向”。</text>
+            <text x="366" y="93" class="t-s">2. Actor 训练时 100% 样本都落在半径 16 的球壳表面，球壳内部是</text>
+            <text x="366" y="110" class="t-s">   神经网络从未见过的“真空盲区（Out-of-Manifold）”。</text>
+            <text x="366" y="132" class="t-s">3. 当 z₀ ⊥ z₁（夹角 Ω=90°）时，直线平均 0.5(z₀+z₁) 模长缩水为</text>
+            <text x="366" y="149" class="t-s">   16 / √2 ≈ 11.31；而 SLERP 沿大圆弧以 sin(45°)/sin(90°) = 0.707</text>
+            <text x="366" y="165" class="t-s">   加权，始终贴紧半径 16 球面，零样本合成丝滑过渡动作！</text>
+          </svg>
+        </div>
+      </section>
+
+      <!-- CHAPTER 1 -->
+      <section class="card" id="sec-why">
+        <div class="sec-head">
+          <h2>1. 核心矛盾与四大 Sim-to-Real 破局设计：如何从虚拟动画走向真实铁疙瘩？</h2>
+          <span class="badge badge-muted">原文 §1 &amp; §2.2 · Fig. 2 · 34× 样本效率之谜</span>
+        </div>
+        <p>前作 <code>FB-CPR / MetaMotivo</code> 在仿真虚拟人上大获成功，但一旦想放进一台重达 35 公斤、装有 29 个高减速比电机的真实 <strong>Unitree G1</strong> 身体里，立刻撞上四堵高墙：<strong>① 真机没有动作捕捉天眼提供全身 31 个连杆的三维坐标和线速度（部分可观测）；② 电机打到极限位置会出现剧烈非线性抖动甚至烧毁硬件；③ 仿真器的地面摩擦和连杆质心永远算不准真机误差；④ 几千个并行仿真环境的吞吐如果喂给传统单步离策略算法会慢如蜗牛。</strong></p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">破局 1 &amp; 2：非对称历史-特权架构 + 独立安全 Critic Q_R</div>
+            <p style="margin:0;font-size:12.4px;"><strong>演员蒙眼凭记忆、裁判开天眼判分</strong>：部署到真机的 Actor <code>π</code> 只准看真机 IMU 与关节编码器能测到的过去 <code>H=4</code> 步本体状态-动作历史 <code>o_t,H ∈ ℝ⁴³⁶</code>（通过历史隐式辨识当前地面滑不滑、身上有没有挂重物）；而只在仿真训练期存在的 <code>F, Q_D, Q_R, B, D</code> 全部开放上帝视角读取 <code>s_t ∈ ℝ⁴⁶³</code> 特权刚体状态。同时，<strong>绝不把关节限位/打滑惩罚硬塞进 FB 表示损失里破坏度量分解</strong>，而是单独训练第三路安全 Critic <code>Q_R</code> 在策略更新端做软约束护栏！</p>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">破局 3 &amp; 4：大规模并行 UTD=16 离策略 + 30% 摔倒起跑</div>
+            <p style="margin:0;font-size:12.4px;">为什么在策略 <code>GMT</code> 要跑 <code>6,800M</code>（68 亿）步，而 BFM-Zero 只用 <code>≈192M–200M</code>（2 亿）步就全面反超、<strong>省下 <code>34×</code> 样本</strong>？因为在策略 PPO 每更新一次就把刚采的数据全扔掉；而 BFM-Zero 用 <code>1,024</code> 个并行环境把交互存入 <code>5M</code> 容量回放池 <code>𝒟</code>，每采一步连做 <code>UTD = 16</code> 次大批量（<code>1024</code>）梯度更新，且<strong>重新标记（Relabeling）不同潜码 <code>z</code> 反复榨干同一条物理轨迹的价值</strong>！外加 <code>30%</code> 概率随机摔倒姿势开局，逼着机器人在回放池里把“怎么像人一样从地上爬起来”练成了肌肉本能。</p>
+          </div>
+        </div>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/bfm-zero/fig2_pipeline.webp" alt="BFM-Zero Fig. 2 预训练三路Critic、零样本三模态推理与少样本潜空间适配全景架构图" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 2 · BFM-Zero 三阶段全栈架构原图走读：</strong>先看左侧蓝色框（<strong>Pre-Training</strong>）：策略在带域随机化的环境中交互写入橙色回放池，同时无标签动捕经 <code>B</code> 编码送入判别器；<code>Q_D</code>（黄，人类风格）、<code>Q_R</code>（红，关节限位安全）与 <code>Q_F</code>（紫，FB 后继表征）三路价值相加共同更新蓝色策略网络。再看右上绿色框（<strong>Zero-Shot Inference</strong>）：冻结策略后，奖励（如骨盆高约 25 cm）、单帧目标姿态、连续动作片段统统投射到同一个绿色超球面上提取 <code>z</code> 直接驱动真机。最后看右下黄色框（<strong>Few-Shot Adaptation</strong>）：遇到极端新环境时，直接在球面上把橙色初始点/曲线搜索挪到蓝色最优点/曲线即可完成适配。</figcaption>
+        </figure>
+      </section>
+
+      <!-- CHAPTER 2 -->
+      <section class="card" id="sec-loop">
+        <div class="sec-head">
+          <h2>2. 非对称离策略训练与端侧推理闭环：一轮 UTD 更新里到底发生了什么？</h2>
+          <span class="badge badge-muted">Alg. 1 &amp; fb_cpr_aux/agent.py · 440.5M 训练脚手架 → 31.9M 实机 ONNX</span>
+        </div>
+        <p>很多读者第一次看到 Table 2 的参数表会被吓一跳：总参数量高达 <strong><code>440.5M</code></strong>（如果算上四套 EMA 目标网络甚至有 <code>846.2M</code>），机载小电脑怎么跑得动 <code>50 Hz</code> 实时控制？答案是：<strong>那 <code>408.6M</code> 全是训练期留在服务器上的“教练团脚手架”，真正导出成 ONNX 拷进 Unitree G1 肚子里的只有单个 <code>31.9M</code> 参数的 Actor <code>π</code>！</strong>下面我们用零交叉数据流图看清每一轮梯度迭代的精确五步闭环：</p>
+
+        <div class="diag-head">
+          <div class="diag-legend">
+            <span class="leg-item"><span class="leg-dot" style="background:var(--purple);"></span>Step 1: 编码专家 &amp; 更判别器 D</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--accent);"></span>Step 2: 重标 z &amp; 更前向/后向 F, B</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--amber);"></span>Step 3–4: 更双辅助 Q_D, Q_R</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--green);"></span>Step 5: 三路聚合更 Actor π &amp; EMA</span>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <svg class="diag-svg" viewBox="0 0 740 286" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="lp-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+              <marker id="lp-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="lp-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+              <marker id="lp-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+            </defs>
+
+            <!-- Top EMA Soft Update Banner -->
+            <path d="M 624 52 L 624 20 L 310 20 L 310 50" class="arr-rl" style="stroke-dasharray:5 3;" marker-end="url(#lp-g)"/>
+            <text x="330" y="14" class="t-lbl" style="fill:var(--green);">每步末尾软更新四组 EMA 目标网 (F̄, B̄, Q̄_D, Q̄_R), τ_critic = 0.005</text>
+
+            <!-- Step 1 -->
+            <rect x="14" y="52" width="162" height="106" class="box-env"/>
+            <text x="24" y="69" class="t-k" style="fill:var(--purple);">STEP 1 · 判别器 D (2.9M)</text>
+            <text x="24" y="86" class="t-h">专家编码 + GAN 更新</text>
+            <text x="24" y="103" class="t-s">采 128 段×8 帧动捕 w ∈ ℳ</text>
+            <text x="24" y="119" class="t-s">z_τ = project_z(mean B(w))</text>
+            <text x="24" y="135" class="t-s">判别 (w,z_τ) vs 在线 (w_i,z_i)</text>
+            <text x="24" y="150" class="t-s">加梯度惩罚 GP (λ_gp = 10)</text>
+
+            <!-- Step 2 -->
+            <rect x="202" y="52" width="174" height="106" class="box-mpc"/>
+            <text x="212" y="69" class="t-k" style="fill:var(--accent);">STEP 2 · 表征 F(135.8M) &amp; B(0.2M)</text>
+            <text x="212" y="86" class="t-h">混合重标 z + FB 度量 TD</text>
+            <text x="212" y="103" class="t-s">采样混合 z (球面均匀/目标/专家)</text>
+            <text x="212" y="119" class="t-s">非对角 Bellman + 对角单步内积</text>
+            <text x="212" y="135" class="t-s">+ λ_ortho=100 正交防坍缩</text>
+            <text x="212" y="150" class="t-s">+ Σ_B⁻¹ 隐式奖励 Q 一致性损失</text>
+
+            <!-- Step 3 & 4 -->
+            <rect x="402" y="52" width="146" height="106" class="box-blend"/>
+            <text x="412" y="69" class="t-k" style="fill:var(--amber);">STEP 3–4 · Q_D &amp; Q_R</text>
+            <text x="412" y="86" class="t-h">双集成辅助价值回归</text>
+            <text x="412" y="103" class="t-s">r^D = log D − log(1−D)</text>
+            <text x="412" y="119" class="t-s">r^aux 经在线归一化器缩放</text>
+            <text x="412" y="135" class="t-s">双网络目标扣 0.5·|Q₁−Q₂|</text>
+            <text x="412" y="150" class="t-s">各 134.8M 特权双 ResNet</text>
+
+            <!-- Step 5 -->
+            <rect x="574" y="52" width="152" height="106" class="box-rl"/>
+            <text x="584" y="69" class="t-k" style="fill:var(--green);">STEP 5 · ACTOR π (31.9M)</text>
+            <text x="584" y="86" class="t-h">自适应尺度三路策略梯度</text>
+            <text x="584" y="103" class="t-s">仅输入 o_t,H(436) + z(256)</text>
+            <text x="584" y="119" class="t-s">w_scale = |Q_fb|.mean()</text>
+            <text x="584" y="135" class="t-s">最大化 Q_fb + w(λ_D Q_D</text>
+            <text x="584" y="150" class="t-s">+ λ_R Q_R) → 导出 ONNX</text>
+
+            <!-- Bottom Shared Data Bus (Online Buffer D) -->
+            <rect x="14" y="196" width="712" height="68" class="box"/>
+            <text x="26" y="215" class="t-k" style="fill:var(--accent);">ONLINE REPLAY BUFFER 𝒟 (5,000,000 步 · 每次采样 Batch n = 1,024) + OBS NORMALIZER</text>
+            <text x="26" y="234" class="t-s">每采 1 个并行环境步连续执行 UTD = 16 轮上述 Step 1→5 更新；优先采样高 EMD 难动作片段：p(m) ∝ 2^(max(0.5, min(EMD(m), 2)) · 4)</text>
+            <text x="26" y="251" class="t-s">端侧推理彻底剥离 Step 1–4 全部 408.6M 特权模块，仅保留右上角 31.9M Actor π 以 50 Hz 闭环控制真机关节！</text>
+
+            <!-- Clean Horizontal Pipeline Arrows -->
+            <line x1="176" y1="105" x2="200" y2="105" class="arr-dash" marker-end="url(#lp-p)"/>
+            <line x1="376" y1="105" x2="400" y2="105" class="arr-mpc" marker-end="url(#lp-b)"/>
+            <line x1="548" y1="105" x2="572" y2="105" class="arr" style="stroke:var(--amber);" marker-end="url(#lp-a)"/>
+
+            <!-- Clean Vertical Feeds from Shared Replay Buffer Bus -->
+            <line x1="95" y1="196" x2="95" y2="160" class="arr-dash" marker-end="url(#lp-p)"/>
+            <line x1="289" y1="196" x2="289" y2="160" class="arr-mpc" marker-end="url(#lp-b)"/>
+            <line x1="475" y1="196" x2="475" y2="160" class="arr" style="stroke:var(--amber);" marker-end="url(#lp-a)"/>
+            <line x1="650" y1="160" x2="650" y2="194" class="arr-rl" marker-end="url(#lp-g)"/>
+          </svg>
+        </div>
+
+        <div class="callout callout-green">
+          <div class="callout-title">新手最易忽略的精妙设计：为什么后向网 B 和判别器 D 坚决不看“历史”也不看“动作”？</div>
+          <p style="margin:0;">仔细观察 Table 2：前向网 <code>F</code> 和两个辅助 Critic <code>Q_D, Q_R</code> 输入的都是 4 帧历史加动作 <code>(o_t,H, s_t, a_t, z)</code>，唯独<strong>后向网 <code>B</code>（<code>0.2M</code>）和判别器 <code>D</code>（<code>2.9M</code>）只吃干干净净的单帧状态 <code>(o_t, s_t)</code></strong>！原因有二：① 我们的参考动捕库 <code>ℳ</code> 是从人类动作重定向来的<strong>纯运动学姿态序列，根本没有机器人电机力矩或 PD 目标动作标签</strong>，如果 <code>B</code> 或 <code>D</code> 需要输入动作 <code>a_t</code>，动捕数据就喂不进去了；② 测试期做“单帧目标姿态到达”时，用户只给一张静态照片转换出的单帧姿态 <code>(o_g, s_g)</code>，根本没有前后历史帧，单帧输入设计让 <code>z_g = project_z(B(o_g, s_g))</code> 天然成立！</p>
+        </div>
+      </section>
+
+      <!-- CHAPTER 3 -->
+      <section class="card" id="sec-math">
+        <div class="sec-head">
+          <h2>3. 张量内存布局条与核心数学公式手把手推导</h2>
+          <span class="badge badge-muted">原文 §2.1–2.2 · Eq. (1)–(2) · Alg. 1 · 100% 零魔术数字</span>
+        </div>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>阅读公式前的全局张量与坐标系契约（Unitree G1 · 29-DoF · 50 Hz / 200 Hz）</span>
+            <span class="badge badge-muted">源码 bfm_zero_obs.yaml 逐维对账</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item">
+              <strong>1) 局部朝向归一化契约：</strong>控制步长 <code>0.02 s</code>（<code>50 Hz</code>），仿真步长 <code>0.005 s</code>（<code>200 Hz</code>）。除根部离地高度 <code>z_root</code> 外，所有刚体位置、旋转与速度均转换至<strong>当前面朝方向（Facing Direction）与骨盆根位置局部系</strong>，消除全局平面平移与偏航角敏感性。
+            </div>
+            <div class="contract-item">
+              <strong>2) 本体单帧 64d 与历史窗口 436d：</strong>单帧本体 <code>o_t ∈ ℝ⁶⁴</code> 含相对关节角 <code>29</code> + 关节角速度 <code>29</code> + 缩放根角速度 <code>3</code> + 投影重力 <code>3</code>（<code>29+29+3+3=64</code>）；<code>H=4</code> 历史窗口 <code>o_t,H ∈ ℝ⁴³⁶</code> 为过去 4 步状态动作对 <code>(64+29)×4 = 372</code> 加当前帧 <code>64</code>（<code>372+64=436</code>）。
+            </div>
+            <div class="contract-item">
+              <strong>3) 特权仿真状态 463d 精确破解：</strong>源自 <code>bfm_zero_obs.yaml:68</code>：G1 含 <code>30</code> 个刚体连杆 + <code>1</code> 个扩展体 = <code>31</code> 个局部刚体，每体拼 <code>[局部位置(3), 6D旋转(6), 线速度(3), 角速度(3)] = 15</code> 维，<code>15×31 − 3 − 1 + 1 = 462</code> 维（扣除骨盆自身局部位置零向量等 3+1 冗余）再加 <code>root_height(1)</code>，总计 <code>463</code> 维！
+            </div>
+            <div class="contract-item">
+              <strong>4) 超球面潜空间与目标网记号：</strong>潜码 <code>z ∈ Z = {z ∈ ℝ²⁵⁶ : ‖z‖₂ = √256 = 16}</code>；带顶横线的符号（<code>F̄, B̄, Q̄_D, Q̄_R</code>）统一表示无梯度回传（<code>stop-gradient</code>）的指数滑动平均目标网络。
+            </div>
+          </div>
+        </div>
+
+        <p style="font-size:12.4px;color:var(--muted);margin-bottom:4px;"><strong>一维张量内存拼接条图解</strong>：把每一个数字是怎么加出来的彻底摊开在桌面上：</p>
+        <div class="mem-strip">
+          <div class="mem-seg" style="border-top-color:var(--accent);">
+            <div class="mem-seg-k">o_t ∈ ℝ⁶⁴（单帧本体可观测）</div>
+            <div class="mem-seg-v"><code>q_t − q̄</code>(29) + <code>q̇_t</code>(29) + <code>ω_t^root / 4</code>(3) + 投影重力 <code>g_t</code>(3) = <strong>64</strong></div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--green);">
+            <div class="mem-seg-k">o_t,H ∈ ℝ⁴³⁶（H=4 本体状态-动作历史）</div>
+            <div class="mem-seg-v">4 步历史 <code>[o(64) + a(29)] × 4 = 372</code> ＋ 当前帧 <code>o_t(64)</code> = <strong>436</strong>（配 <code>z ∈ ℝ²⁵⁶</code> 喂 Actor）</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--purple);">
+            <div class="mem-seg-k">s_t ∈ ℝ⁴⁶³（仿真器特权全身刚体状态）</div>
+            <div class="mem-seg-v">31 刚体 × <code>[pos(3)+rot6d(6)+vel(3)+ang(3)]</code> 扣冗余 = <code>462</code> ＋ <code>z_root</code>(1) = <strong>463</strong></div>
+          </div>
+        </div>
+
+        <h3>3.1 公式组 (1)：FB 后继度量双线性分解与线性奖励诱导（原文 §2.1 · Eq. 1）</h3>
+        <p class="eq-bridge">将策略 <code>π_z</code> 从当前状态动作对出发在未来所有时刻访问状态 <code>s'</code> 的累积折扣概率，近似分解为前向特征 <code>F</code> 与后向特征 <code>B</code> 相对于参考分布 <code>ρ</code> 的双线性密度比：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Forward-Backward Successor Measure Factorization &amp; Linear Reward Space</span><span>Eq. (1) &amp; §2.1</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">后继度量分解</span>
+            <math display="block">
+              <msup><mi>M</mi><msub><mi>π</mi><mi>z</mi></msub></msup><mo>(</mo><mi mathvariant="normal">d</mi><msup><mi>s</mi><mo>′</mo></msup><mo>∣</mo><mi>s</mi><mo>,</mo><mi>a</mi><mo>)</mo>
+              <mo>:</mo><mo>=</mo>
+              <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mn>∞</mn></munderover>
+              <msup><mi>γ</mi><mi>t</mi></msup><mi>Pr</mi><mo>(</mo><msub><mi>s</mi><mi>t</mi></msub><mo>∈</mo><mi mathvariant="normal">d</mi><msup><mi>s</mi><mo>′</mo></msup><mo>∣</mo><mi>s</mi><mo>,</mo><mi>a</mi><mo>,</mo><msub><mi>π</mi><mi>z</mi></msub><mo>)</mo>
+              <mo>≈</mo>
+              <mi>F</mi><msup><mrow><mo>(</mo><mi>s</mi><mo>,</mo><mi>a</mi><mo>,</mo><mi>z</mi><mo>)</mo></mrow><mo>⊤</mo></msup><mi>B</mi><mo>(</mo><msup><mi>s</mi><mo>′</mo></msup><mo>)</mo><mspace width="0.15em"/><mi>ρ</mi><mo>(</mo><mi mathvariant="normal">d</mi><msup><mi>s</mi><mo>′</mo></msup><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">白化特征与 Q 值</span>
+            <math display="block">
+              <mi>ϕ</mi><mo>(</mo><mi>s</mi><mo>)</mo><mo>=</mo>
+              <msup><mrow><mo>(</mo><msub><mi>𝔼</mi><mi>ρ</mi></msub><mo>[</mo><mi>B</mi><mo>(</mo><mi>s</mi><mo>)</mo><mi>B</mi><msup><mrow><mo>(</mo><mi>s</mi><mo>)</mo></mrow><mo>⊤</mo></msup><mo>]</mo><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>B</mi><mo>(</mo><mi>s</mi><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mi>r</mi><mi>z</mi></msub><mo>(</mo><mi>s</mi><mo>)</mo><mo>=</mo><mi>ϕ</mi><msup><mrow><mo>(</mo><mi>s</mi><mo>)</mo></mrow><mo>⊤</mo></msup><mi>z</mi>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msubsup><mi>Q</mi><mi>r</mi><msub><mi>π</mi><mi>z</mi></msub></msubsup><mo>(</mo><mi>s</mi><mo>,</mo><mi>a</mi><mo>)</mo><mo>≈</mo><mi>F</mi><msup><mrow><mo>(</mo><mi>s</mi><mo>,</mo><mi>a</mi><mo>,</mo><mi>z</mi><mo>)</mo></mrow><mo>⊤</mo></msup><msub><mi>z</mi><mi>r</mi></msub>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:21%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msup><mi>M</mi><msub><mi>π</mi><mi>z</mi></msub></msup><mo>,</mo><mspace width="0.2em"/><mi>Pr</mi><mo>,</mo><mspace width="0.2em"/><mi mathvariant="normal">d</mi><msup><mi>s</mi><mo>′</mo></msup></math></td>
+                <td>未来状态访问测度</td>
+                <td>执行策略 <math><msub><mi>π</mi><mi>z</mi></msub></math> 时未来落入状态微元 <math><mi mathvariant="normal">d</mi><msup><mi>s</mi><mo>′</mo></msup></math> 的折扣总次数（即第 0 章讲的“未来到访地图”）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>s</mi><mo>,</mo><mspace width="0.2em"/><msup><mi>s</mi><mo>′</mo></msup><mo>,</mo><mspace width="0.2em"/><mi>a</mi><mo>,</mo><mspace width="0.2em"/><mi>γ</mi></math></td>
+                <td class="num"><math><msub><mi>s</mi><mi>t</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>463</mn></msup><mo>,</mo><mspace width="0.2em"/><mi>a</mi><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup><mo>,</mo><mspace width="0.2em"/><mi>γ</mi><mo>=</mo><mn>0.98</mn></math></td>
+                <td>起点状态、未来被访问状态、29 关节目标动作与折扣因子（<math><mi>γ</mi><mo>=</mo><mn>0.98</mn></math> 对应约 50 步即 1 秒有效前瞻跨度）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>z</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>r</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>π</mi><mi>z</mi></msub></math></td>
+                <td class="num"><math><mi>z</mi><mo>∈</mo><msup><mi>ℝ</mi><mn>256</mn></msup><mo>,</mo><mspace width="0.2em"/><msub><mrow><mo>‖</mo><mi>z</mi><mo>‖</mo></mrow><mn>2</mn></msub><mo>=</mo><mn>16</mn></math></td>
+                <td>超球面上的技能提示密码 <math><mi>z</mi></math>、由下游奖励 <math><mi>r</mi></math> 算出的专属密码 <math><msub><mi>z</mi><mi>r</mi></msub></math> 以及通用条件策略 <math><msub><mi>π</mi><mi>z</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mi>F</mi><mo>(</mo><mi>s</mi><mo>,</mo><mi>a</mi><mo>,</mo><mi>z</mi><mo>)</mo></math></td>
+                <td class="num">2×ResNet (135.8M) → <math><msup><mi>ℝ</mi><mn>256</mn></msup></math></td>
+                <td>前向映射网络：回答“从当前状态出发做动作 <math><mi>a</mi></math>，未来累计会收获什么样的特征组合”。</td>
+              </tr>
+              <tr>
+                <td><math><mi>B</mi><mo>(</mo><msup><mi>s</mi><mo>′</mo></msup><mo>)</mo><mo>,</mo><mspace width="0.2em"/><mi>ρ</mi></math></td>
+                <td class="num">MLP (0.2M) → <math><msup><mi>ℝ</mi><mn>256</mn></msup></math></td>
+                <td>后向映射网络：回答“要抵达目标状态 <math><msup><mi>s</mi><mo>′</mo></msup></math>，对应的低频任务坐标是什么”；<math><mi>ρ</mi></math> 为回放池状态分布。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ϕ</mi><mo>(</mo><mi>s</mi><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msub><mi>r</mi><mi>z</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>r</mi><mo>,</mo><mspace width="0.2em"/><msubsup><mi>Q</mi><mi>r</mi><msub><mi>π</mi><mi>z</mi></msub></msubsup></math></td>
+                <td class="num"><math><mi>ϕ</mi><mo>∈</mo><msup><mi>ℝ</mi><mn>256</mn></msup><mo>,</mo><mspace width="0.2em"/><mi>Q</mi><mo>∈</mo><mi>ℝ</mi></math></td>
+                <td>白化后的基奖励特征 <math><mi>ϕ</mi></math>、潜码隐含的线性奖励 <math><msub><mi>r</mi><mi>z</mi></msub><mo>=</mo><msup><mi>ϕ</mi><mo>⊤</mo></msup><mi>z</mi></math>，以及任意奖励 <math><mi>r</mi></math> 下的动作价值（直接等于内积 <math><msup><mi>F</mi><mo>⊤</mo></msup><msub><mi>z</mi><mi>r</mi></msub></math>）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="intuition-box">
+          <div class="intuition-title">一分钟看懂式间衔接：为什么 Eq. (1) 两边积分就能推出 Q_r ≈ Fᵀ z_r？</div>
+          <p style="margin:0;">按强化学习定义，任意奖励 <code>r(s')</code> 的 Q 值就是“未来去往每个状态的折扣次数 × 那个状态的奖励”之和：<code>Q_r = ∫ M(ds'|s,a) r(s')</code>。把 Eq. (1) 的 <code>M ≈ F(s,a,z)ᵀ B(s') ρ(ds')</code> 直接代进去，因为 <code>F(s,a,z)</code> 跟积分变量 <code>s'</code> 无关，直接提到积分号外面：<code>Q_r ≈ F(s,a,z)ᵀ (∫ B(s') r(s') ρ(ds')) = F(s,a,z)ᵀ 𝔼_ρ[r(s') B(s')]</code>！看，括号里那团期望跟动作无关，它就是我们要找的零样本任务密码 <code>z_r = 𝔼_ρ[r(s') B(s')]</code>！</p>
+        </div>
+
+        <h3>3.2 公式组 (2)：非对称 FB 时序差分、正交防坍缩与 Q 一致性损失（App. B · Eq. 2）</h3>
+        <p class="eq-bridge">未知分布密度 <code>ρ(ds')</code> 根本算不出来，怎么拿神经网络去拟合 Eq. (1)？诀窍是利用后继度量的 Bellman 方程“未来访问 = 下一步真实到达 + γ × 从下一步出发的未来访问”，通过 mini-batch 里的“对角线真实下一步 vs 非对角线跨样本目标态”消掉未知密度：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Asymmetric Off-Policy FB Loss with Orthonormality &amp; Q-Consistency</span><span>App. B · Eq. (2)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">度量 TD 项</span>
+            <math display="block">
+              <msub><mi>ℓ</mi><mtext>td</mtext></msub><mo>=</mo>
+              <mfrac><mn>1</mn><mrow><mn>2</mn><mi>n</mi><mo>(</mo><mi>n</mi><mo>−</mo><mn>1</mn><mo>)</mo></mrow></mfrac>
+              <munder><mo>∑</mo><mrow><mi>i</mi><mo>≠</mo><mi>k</mi></mrow></munder>
+              <msup><mrow><mo>(</mo><mi>F</mi><msup><mrow><mo>(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>,</mo><msub><mi>a</mi><mi>i</mi></msub><mo>,</mo><msub><mi>z</mi><mi>i</mi></msub><mo>)</mo></mrow><mo>⊤</mo></msup><mi>B</mi><mo>(</mo><msubsup><mi>o</mi><mi>k</mi><mo>′</mo></msubsup><mo>,</mo><msubsup><mi>s</mi><mi>k</mi><mo>′</mo></msubsup><mo>)</mo><mo>−</mo><mi>γ</mi><mover><mi>F</mi><mo>¯</mo></mover><msup><mrow><mo>(</mo><msubsup><mi>x</mi><mi>i</mi><mo>′</mo></msubsup><mo>,</mo><msubsup><mi>a</mi><mi>i</mi><mo>′</mo></msubsup><mo>,</mo><msub><mi>z</mi><mi>i</mi></msub><mo>)</mo></mrow><mo>⊤</mo></msup><mover><mi>B</mi><mo>¯</mo></mover><mo>(</mo><msubsup><mi>o</mi><mi>k</mi><mo>′</mo></msubsup><mo>,</mo><msubsup><mi>s</mi><mi>k</mi><mo>′</mo></msubsup><mo>)</mo><mo>)</mo></mrow><mn>2</mn></msup>
+              <mo>−</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>
+              <mi>F</mi><msup><mrow><mo>(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>,</mo><msub><mi>a</mi><mi>i</mi></msub><mo>,</mo><msub><mi>z</mi><mi>i</mi></msub><mo>)</mo></mrow><mo>⊤</mo></msup><mi>B</mi><mo>(</mo><msubsup><mi>o</mi><mi>i</mi><mo>′</mo></msubsup><mo>,</mo><msubsup><mi>s</mi><mi>i</mi><mo>′</mo></msubsup><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">正交与 Q 损失</span>
+            <math display="block">
+              <msub><mi>ℓ</mi><mtext>fb</mtext></msub><mo>(</mo><mi>F</mi><mo>,</mo><mi>B</mi><mo>)</mo><mo>=</mo>
+              <msub><mi>ℓ</mi><mtext>td</mtext></msub>
+              <mo>+</mo><msub><mi>λ</mi><mtext>ortho</mtext></msub>
+              <mrow><mo>[</mo>
+                <mfrac><mn>1</mn><mrow><mn>2</mn><mi>n</mi><mo>(</mo><mi>n</mi><mo>−</mo><mn>1</mn><mo>)</mo></mrow></mfrac>
+                <munder><mo>∑</mo><mrow><mi>i</mi><mo>≠</mo><mi>k</mi></mrow></munder>
+                <msup><mrow><mo>(</mo><mi>B</mi><msup><mrow><mo>(</mo><msubsup><mi>o</mi><mi>i</mi><mo>′</mo></msubsup><mo>,</mo><msubsup><mi>s</mi><mi>i</mi><mo>′</mo></msubsup><mo>)</mo></mrow><mo>⊤</mo></msup><mi>B</mi><mo>(</mo><msubsup><mi>o</mi><mi>k</mi><mo>′</mo></msubsup><mo>,</mo><msubsup><mi>s</mi><mi>k</mi><mo>′</mo></msubsup><mo>)</mo><mo>)</mo></mrow><mn>2</mn></msup>
+                <mo>−</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>
+                <msubsup><mrow><mo>‖</mo><mi>B</mi><mo>(</mo><msubsup><mi>o</mi><mi>i</mi><mo>′</mo></msubsup><mo>,</mo><msubsup><mi>s</mi><mi>i</mi><mo>′</mo></msubsup><mo>)</mo><mo>‖</mo></mrow><mn>2</mn><mn>2</mn></msubsup>
+              <mo>]</mo></mrow>
+              <mo>+</mo><mfrac><msub><mi>λ</mi><mi>q</mi></msub><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>
+              <msup><mrow><mo>(</mo><mi>F</mi><msup><mrow><mo>(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>,</mo><msub><mi>a</mi><mi>i</mi></msub><mo>,</mo><msub><mi>z</mi><mi>i</mi></msub><mo>)</mo></mrow><mo>⊤</mo></msup><msub><mi>z</mi><mi>i</mi></msub><mo>−</mo><mover><mi>B</mi><mo>¯</mo></mover><msup><mrow><mo>(</mo><msubsup><mi>o</mi><mi>i</mi><mo>′</mo></msubsup><mo>,</mo><msubsup><mi>s</mi><mi>i</mi><mo>′</mo></msubsup><mo>)</mo></mrow><mo>⊤</mo></msup><msubsup><mi>Σ</mi><mover><mi>B</mi><mo>¯</mo></mover><mrow><mo>−</mo><mn>1</mn></mrow></msubsup><msub><mi>z</mi><mi>i</mi></msub><mo>−</mo><mi>γ</mi><mover><mi>F</mi><mo>¯</mo></mover><msup><mrow><mo>(</mo><msubsup><mi>x</mi><mi>i</mi><mo>′</mo></msubsup><mo>,</mo><msubsup><mi>a</mi><mi>i</mi><mo>′</mo></msubsup><mo>,</mo><msub><mi>z</mi><mi>i</mi></msub><mo>)</mo></mrow><mo>⊤</mo></msup><msub><mi>z</mi><mi>i</mi></msub><mo>)</mo></mrow><mn>2</mn></msup>
+            </math>
+          </div>
+          <div class="eq-note">源码核对：<code>fb/agent.py:242–271</code> 将 batch 内 <code>1024 × 1024</code> 矩阵 <code>M = F Bᵀ</code> 拆成非对角掩码项 <code>fb_offdiag</code> 与对角项 <code>fb_diag</code>，并用 <code>torch.linalg.solve(cov, B, left=False)</code> 精确求解 <code>B Σ_B⁻¹</code>（修正了论文排版漏印的逆号）。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:21%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>ℓ</mi><mtext>fb</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>ℓ</mi><mtext>td</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>n</mi></math></td>
+                <td class="num"><math><mi>n</mi><mo>=</mo><mn>1024</mn></math></td>
+                <td>FB 总训练损失、度量时序差分损失与批大小；一次矩阵相乘即可并行算出 <math><mn>1024</mn><mo>×</mo><mn>1023</mn></math> 对跨样本目标残差。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>x</mi><mi>i</mi></msub><mo>,</mo><mspace width="0.2em"/><msubsup><mi>x</mi><mi>i</mi><mo>′</mo></msubsup></math></td>
+                <td class="num"><math><mo>(</mo><msub><mi>o</mi><mrow><mi>i</mi><mo>,</mo><mi>H</mi></mrow></msub><mo>,</mo><msub><mi>s</mi><mi>i</mi></msub><mo>)</mo><mo>∈</mo><msup><mi>ℝ</mi><mrow><mn>436</mn><mo>+</mo><mn>463</mn></mrow></msup></math></td>
+                <td>喂给前向网 <math><mi>F</mi></math> 的当前与下一时刻特权扩展观测（同时包含 4 帧本体历史与 463 维仿真真实刚体状态）。</td>
+              </tr>
+              <tr>
+                <td><math><msubsup><mi>o</mi><mi>i</mi><mo>′</mo></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mi>s</mi><mi>i</mi><mo>′</mo></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mi>o</mi><mi>k</mi><mo>′</mo></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mi>s</mi><mi>k</mi><mo>′</mo></msubsup></math></td>
+                <td class="num"><math><msup><mi>ℝ</mi><mn>64</mn></msup><mo>×</mo><msup><mi>ℝ</mi><mn>463</mn></msup></math>（共 527d）</td>
+                <td>喂给后向网 <math><mi>B</mi></math> 的单帧状态对：下标 <math><mi>i</mi></math> 是当前样本真实跳到的下一帧（拉高内积），下标 <math><mi>k</mi><mo>≠</mo><mi>i</mi></math> 是随机抽来的未来候选目标帧（匹配折扣自举）。</td>
+              </tr>
+              <tr>
+                <td><math><msubsup><mi>a</mi><mi>i</mi><mo>′</mo></msubsup><mo>,</mo><mspace width="0.2em"/><mover><mi>F</mi><mo>¯</mo></mover><mo>,</mo><mspace width="0.2em"/><mover><mi>B</mi><mo>¯</mo></mover></math></td>
+                <td class="num"><math><msubsup><mi>a</mi><mi>i</mi><mo>′</mo></msubsup><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup></math>；EMA 目标网</td>
+                <td>由 Actor 在下一观测上采样的动作，以及不回传梯度的滑动平均目标网络 <math><mover><mi>F</mi><mo>¯</mo></mover><mo>,</mo><mover><mi>B</mi><mo>¯</mo></mover></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>λ</mi><mtext>ortho</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>λ</mi><mi>q</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>Σ</mi><mover><mi>B</mi><mo>¯</mo></mover></msub></math></td>
+                <td class="num"><math><msub><mi>λ</mi><mtext>ortho</mtext></msub><mo>=</mo><mn>100</mn><mo>,</mo><mspace width="0.2em"/><msub><mi>Σ</mi><mover><mi>B</mi><mo>¯</mo></mover></msub><mo>∈</mo><msup><mi>ℝ</mi><mrow><mn>256</mn><mo>×</mo><mn>256</mn></mrow></msup></math></td>
+                <td>正交损失系数（强迫 <math><mi>B</mi></math> 各维互不相关且模长均衡）与隐式 Q 值 Bellman 辅助损失权重；<math><msub><mi>Σ</mi><mover><mi>B</mi><mo>¯</mo></mover></msub></math> 为批内 <math><mi>B</mi></math> 的经验协方差矩阵。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">为什么必须加 λ_ortho = 100 的正交正则项？不加会发生什么灾难？</div>
+          <p style="margin:0 0 5px;">如果只优化第一行 <code>ℓ_td</code>，假设网络耍赖皮直接输出全零：<code>F ≡ 0, B ≡ 0</code>——你会发现平方项 <code>(0 − 0)² = 0</code>，线性项 <code>−0 = 0</code>，梯度瞬间消失（表征坍缩）！或者 <code>B</code> 的 256 个维度全都学成一模一样的特征（秩坍缩为 1）。</p>
+          <p style="margin:0;">加上括号里的正交项 <code>(1/2) 𝔼[(B(s_i)ᵀ B(s_k))²] − 𝔼[‖B(s_i)‖²]</code> 后，对 <code>B</code> 的协方差矩阵 <code>C = 𝔼[B Bᵀ]</code> 求导，它的全局唯一极小值点恰好是单位矩阵 <strong><code>C = I_256</code></strong>（追踪一下 <code>(1/2)‖C − I‖_F² = (1/2)Tr(C²) − Tr(C) + const</code>，展开就和公式一模一样）！这不仅彻底堵死了全零坍缩，还顺带让 Eq. (1) 里的白化矩阵 <code>(𝔼[BBᵀ])⁻¹ ≈ I⁻¹ = I</code>，使测试期零样本姿态到达直接简化为 <code>z_g ∝ B(o_g, s_g)</code>，连矩阵求逆都省了！</p>
+        </div>
+
+        <h3>3.3 公式组 (3)：潜条件判别器 CPR、安全 Critic 与三路融合 Actor（§2.2 &amp; Alg. 1）</h3>
+        <p class="eq-bridge">为了让学出的 256 维潜空间既贴合自然人类体态、又绝不踩踏真实电机的力矩与关节角度红线，训练期并联挂载风格判别链路 <code>D → Q_D</code> 与安全约束链路 <code>Q_R</code>：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Conditional Policy Regularization (CPR), Safety Critic &amp; 3-Way Actor Loss</span><span>§2.2 &amp; Alg. 1</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">专家潜码与判别器</span>
+            <math display="block">
+              <msub><mi>z</mi><mi>τ</mi></msub><mo>=</mo><msqrt><mi>d</mi></msqrt><mspace width="0.15em"/>
+              <mfrac><mrow><munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><msub><mi>T</mi><mtext>seq</mtext></msub></munderover><mi>B</mi><mo>(</mo><msub><mi>w</mi><mi>t</mi></msub><mo>)</mo></mrow><msub><mrow><mo>‖</mo><munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><msub><mi>T</mi><mtext>seq</mtext></msub></munderover><mi>B</mi><mo>(</mo><msub><mi>w</mi><mi>t</mi></msub><mo>)</mo><mo>‖</mo></mrow><mn>2</mn></msub></mfrac>
+              <mo>,</mo><mspace width="0.7em"/>
+              <mi>ℒ</mi><mo>(</mo><mi>D</mi><mo>)</mo><mo>=</mo>
+              <mo>−</mo><msub><mi>𝔼</mi><mrow><mi>τ</mi><mo>∼</mo><mi>ℳ</mi></mrow></msub><mo>[</mo><mo>log</mo><mi>D</mi><mo>(</mo><mi>w</mi><mo>,</mo><msub><mi>z</mi><mi>τ</mi></msub><mo>)</mo><mo>]</mo>
+              <mo>−</mo><msub><mi>𝔼</mi><mrow><mo>(</mo><mi>w</mi><mo>,</mo><mi>z</mi><mo>)</mo><mo>∼</mo><mi>𝒟</mi></mrow></msub><mo>[</mo><mo>log</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>D</mi><mo>(</mo><mi>w</mi><mo>,</mo><mi>z</mi><mo>)</mo><mo>)</mo><mo>]</mo>
+              <mo>+</mo><msub><mi>λ</mi><mtext>gp</mtext></msub><mi>GP</mi><mo>(</mo><mi>D</mi><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">双辅助 Critic TD</span>
+            <math display="block">
+              <msubsup><mi>r</mi><mi>i</mi><mi>D</mi></msubsup><mo>=</mo><mo>log</mo><mi>D</mi><mo>(</mo><msub><mi>w</mi><mi>i</mi></msub><mo>,</mo><msub><mi>z</mi><mi>i</mi></msub><mo>)</mo><mo>−</mo><mo>log</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>D</mi><mo>(</mo><msub><mi>w</mi><mi>i</mi></msub><mo>,</mo><msub><mi>z</mi><mi>i</mi></msub><mo>)</mo><mo>)</mo>
+              <mo>,</mo><mspace width="0.6em"/>
+              <mi>ℒ</mi><mo>(</mo><msub><mi>Q</mi><mi>D</mi></msub><mo>)</mo><mo>=</mo><msub><mi>𝔼</mi><mi>𝒟</mi></msub><mrow><mo>[</mo><msup><mrow><mo>(</mo><msub><mi>Q</mi><mi>D</mi></msub><mo>−</mo><msubsup><mi>r</mi><mi>i</mi><mi>D</mi></msubsup><mo>−</mo><mi>γ</mi><msub><mover><mi>Q</mi><mo>¯</mo></mover><mi>D</mi></msub><mo>)</mo></mrow><mn>2</mn></msup><mo>]</mo></mrow>
+              <mo>,</mo><mspace width="0.6em"/>
+              <mi>ℒ</mi><mo>(</mo><msub><mi>Q</mi><mi>R</mi></msub><mo>)</mo><mo>=</mo><msub><mi>𝔼</mi><mi>𝒟</mi></msub><mrow><mo>[</mo><msup><mrow><mo>(</mo><msub><mi>Q</mi><mi>R</mi></msub><mo>−</mo><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><msub><mi>N</mi><mtext>aux</mtext></msub></munderover><msubsup><mi>r</mi><mi>k</mi><mtext>aux</mtext></msubsup><mo>−</mo><mi>γ</mi><msub><mover><mi>Q</mi><mo>¯</mo></mover><mi>R</mi></msub><mo>)</mo></mrow><mn>2</mn></msup><mo>]</mo></mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">三路非对称 Actor</span>
+            <math display="block">
+              <mi>ℒ</mi><mo>(</mo><mi>π</mi><mo>)</mo><mo>=</mo>
+              <mo>−</mo><msub><mi>𝔼</mi><mrow><mo>(</mo><msub><mi>o</mi><mrow><mi>t</mi><mo>,</mo><mi>H</mi></mrow></msub><mo>,</mo><msub><mi>s</mi><mi>t</mi></msub><mo>)</mo><mo>∼</mo><mi>𝒟</mi><mo>,</mo><mspace width="0.15em"/><mi>z</mi><mo>∼</mo><mi>ν</mi><mo>,</mo><mspace width="0.15em"/><msub><mi>u</mi><mi>t</mi></msub><mo>∼</mo><mi>π</mi><mo>(</mo><msub><mi>o</mi><mrow><mi>t</mi><mo>,</mo><mi>H</mi></mrow></msub><mo>,</mo><mi>z</mi><mo>)</mo></mrow></msub>
+              <mrow><mo>[</mo>
+                <mi>F</mi><msup><mrow><mo>(</mo><msub><mi>x</mi><mi>t</mi></msub><mo>,</mo><msub><mi>u</mi><mi>t</mi></msub><mo>,</mo><mi>z</mi><mo>)</mo></mrow><mo>⊤</mo></msup><mi>z</mi>
+                <mo>+</mo><msub><mi>w</mi><mtext>scale</mtext></msub><mspace width="0.1em"/><msub><mi>λ</mi><mi>D</mi></msub><msub><mi>Q</mi><mi>D</mi></msub><mo>(</mo><msub><mi>x</mi><mi>t</mi></msub><mo>,</mo><msub><mi>u</mi><mi>t</mi></msub><mo>,</mo><mi>z</mi><mo>)</mo>
+                <mo>+</mo><msub><mi>w</mi><mtext>scale</mtext></msub><mspace width="0.1em"/><msub><mi>λ</mi><mi>R</mi></msub><msub><mi>Q</mi><mi>R</mi></msub><mo>(</mo><msub><mi>x</mi><mi>t</mi></msub><mo>,</mo><msub><mi>u</mi><mi>t</mi></msub><mo>,</mo><mi>z</mi><mo>)</mo>
+              <mo>]</mo></mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:21%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mi>τ</mi><mo>∼</mo><mi>ℳ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>T</mi><mtext>seq</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>w</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>τ</mi></msub></math></td>
+                <td class="num"><math><msub><mi>T</mi><mtext>seq</mtext></msub><mo>=</mo><mn>8</mn><mo>,</mo><mspace width="0.2em"/><mi>w</mi><mo>=</mo><mo>(</mo><mi>o</mi><mo>,</mo><mi>s</mi><mo>)</mo><mo>∈</mo><msup><mi>ℝ</mi><mn>527</mn></msup></math></td>
+                <td>从无标签动捕库 <math><mi>ℳ</mi></math> 抽出的 8 帧连续片段、单帧状态对 <math><mi>w</mi></math>，以及用 <math><mi>B</mi></math> 编码平均后投射到半径 16 球面的专家意图潜码 <math><msub><mi>z</mi><mi>τ</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mi>D</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>λ</mi><mtext>gp</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>GP</mi><mo>,</mo><mspace width="0.2em"/><msubsup><mi>r</mi><mi>i</mi><mi>D</mi></msubsup></math></td>
+                <td class="num">MLP (2.9M) → <math><mo>(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>)</mo></math>；<math><msub><mi>λ</mi><mtext>gp</mtext></msub><mo>=</mo><mn>10</mn></math></td>
+                <td><strong>潜条件</strong>判别器（注意它同时看状态 <math><mi>w</mi></math> 和意图 <math><mi>z</mi></math>，不仅要求动作像人，还要求动作和当前意图密码 <math><mi>z</mi></math> 对得上号！）；对数几率输出构成风格奖励 <math><msubsup><mi>r</mi><mi>i</mi><mi>D</mi></msubsup></math>。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>Q</mi><mi>D</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>Q</mi><mo>¯</mo></mover><mi>D</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>Q</mi><mi>R</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>Q</mi><mo>¯</mo></mover><mi>R</mi></msub></math></td>
+                <td class="num">各 134.8M 双集成 → <math><mi>ℝ</mi></math></td>
+                <td>拟人风格价值网与硬件安全价值网（及其 EMA 目标网），评估长远来看动作是否自然、是否会触发打滑或撞限位。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>N</mi><mtext>aux</mtext></msub><mo>,</mo><mspace width="0.2em"/><msubsup><mi>r</mi><mi>k</mi><mtext>aux</mtext></msubsup><mo>,</mo><mspace width="0.2em"/><mi>𝒟</mi></math></td>
+                <td class="num">6–8 项惩罚；<math><mo>|</mo><mi>𝒟</mi><mo>|</mo><mo>≈</mo><mn>5</mn><mtext>M</mtext></math></td>
+                <td>安全惩罚项集合（关节位置/力矩超限、动作突变率、脚底打滑、踝横滚、自碰撞）与 500 万步在线回放缓冲池 <math><mi>𝒟</mi></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ℒ</mi><mo>(</mo><mi>π</mi><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msub><mi>o</mi><mrow><mi>t</mi><mo>,</mo><mi>H</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>u</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>ν</mi></math></td>
+                <td class="num"><math><msub><mi>o</mi><mrow><mi>t</mi><mo>,</mo><mi>H</mi></mrow></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>436</mn></msup><mo>,</mo><mspace width="0.2em"/><msub><mi>u</mi><mi>t</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup></math></td>
+                <td>Actor 损失函数；<math><mi>π</mi></math> 仅凭本体历史 <math><msub><mi>o</mi><mrow><mi>t</mi><mo>,</mo><mi>H</mi></mrow></msub></math> 和混合采样潜码 <math><mi>z</mi><mo>∼</mo><mi>ν</mi></math> 输出动作 <math><msub><mi>u</mi><mi>t</mi></msub></math>，靠三路特权 Critic 的解析导数联合雕琢权重。</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>λ</mi><mi>D</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>λ</mi><mi>R</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>w</mi><mtext>scale</mtext></msub></math></td>
+                <td class="num">表 1: <math><mn>0.05</mn><mo>/</mo><mn>0.02</mn></math>；源码自适应</td>
+                <td>风格与安全权重系数；源码中 <math><msub><mi>w</mi><mtext>scale</mtext></msub><mo>=</mo><mtext>mean</mtext><mo>(</mo><mo>|</mo><msup><mi>F</mi><mo>⊤</mo></msup><mi>z</mi><mo>|</mo><mo>)</mo></math> 动态锚定主任务 Q 值尺度，防止后期 <math><msup><mi>F</mi><mo>⊤</mo></msup><mi>z</mi></math> 变大冲垮安全护栏。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.4 公式组 (4)：测试期零样本三模态提示、少样本适配与 SLERP 插值（§2.2 &amp; §3.3–3.4）</h3>
+        <p class="eq-bridge">训练结束后，无论下游来的是数学奖励公式、单张目标姿势还是整段舞蹈参考序列，全都用同一个后向网 <code>B</code> 翻译成半径 <code>16</code> 球面上的坐标喂给冻结策略 <code>π</code>：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Zero-Shot 3-in-1 Prompting, Few-Shot Latent Search &amp; Geodesic SLERP</span><span>§2.2 &amp; §3.3–3.4</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">零样本三模态提示</span>
+            <math display="block">
+              <msub><mi>z</mi><mi>r</mi></msub><mo>=</mo><msqrt><mi>d</mi></msqrt><mspace width="0.1em"/>
+              <mfrac><mrow><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><msub><mi>N</mi><mtext>inf</mtext></msub></munderover><msub><mi>w</mi><mi>i</mi></msub><mi>r</mi><mo>(</mo><msub><mi>s</mi><mi>i</mi></msub><mo>)</mo><mi>B</mi><mo>(</mo><msub><mi>o</mi><mi>i</mi></msub><mo>,</mo><msub><mi>s</mi><mi>i</mi></msub><mo>)</mo></mrow><msub><mrow><mo>‖</mo><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><msub><mi>N</mi><mtext>inf</mtext></msub></munderover><msub><mi>w</mi><mi>i</mi></msub><mi>r</mi><mo>(</mo><msub><mi>s</mi><mi>i</mi></msub><mo>)</mo><mi>B</mi><mo>(</mo><msub><mi>o</mi><mi>i</mi></msub><mo>,</mo><msub><mi>s</mi><mi>i</mi></msub><mo>)</mo><mo>‖</mo></mrow><mn>2</mn></msub></mfrac>
+              <mo>,</mo><mspace width="0.65em"/>
+              <msub><mi>z</mi><mi>g</mi></msub><mo>=</mo><msqrt><mi>d</mi></msqrt><mspace width="0.1em"/>
+              <mfrac><mrow><mi>B</mi><mo>(</mo><msub><mi>o</mi><mi>g</mi></msub><mo>,</mo><msub><mi>s</mi><mi>g</mi></msub><mo>)</mo></mrow><msub><mrow><mo>‖</mo><mi>B</mi><mo>(</mo><msub><mi>o</mi><mi>g</mi></msub><mo>,</mo><msub><mi>s</mi><mi>g</mi></msub><mo>)</mo><mo>‖</mo></mrow><mn>2</mn></msub></mfrac>
+              <mo>,</mo><mspace width="0.65em"/>
+              <msub><mi>z</mi><mi>t</mi></msub><mo>=</mo><msqrt><mi>d</mi></msqrt><mspace width="0.1em"/>
+              <mfrac><mrow><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mi>t</mi></mrow><mrow><mi>t</mi><mo>+</mo><msub><mi>H</mi><mtext>look</mtext></msub></mrow></munderover><mi>B</mi><mo>(</mo><msub><mi>o</mi><mi>k</mi></msub><mo>,</mo><msub><mi>s</mi><mi>k</mi></msub><mo>)</mo></mrow><msub><mrow><mo>‖</mo><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mi>t</mi></mrow><mrow><mi>t</mi><mo>+</mo><msub><mi>H</mi><mtext>look</mtext></msub></mrow></munderover><mi>B</mi><mo>(</mo><msub><mi>o</mi><mi>k</mi></msub><mo>,</mo><msub><mi>s</mi><mi>k</mi></msub><mo>)</mo><mo>‖</mo></mrow><mn>2</mn></msub></mfrac>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">少样本适配与插值</span>
+            <math display="block">
+              <mi>J</mi><mo>(</mo><mi>z</mi><mo>)</mo><mo>=</mo>
+              <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>T</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+              <mrow><mo>(</mo><msub><mi>r</mi><mtext>task</mtext></msub><mo>(</mo><msub><mi>s</mi><mi>t</mi></msub><mo>)</mo><mo>−</mo><msub><mi>α</mi><mi>R</mi></msub><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><msub><mi>N</mi><mtext>aux</mtext></msub></munderover><msubsup><mi>r</mi><mi>k</mi><mtext>aux</mtext></msubsup><mo>(</mo><msub><mi>o</mi><mi>t</mi></msub><mo>,</mo><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo><mo>)</mo></mrow>
+              <mo>,</mo><mspace width="0.75em"/>
+              <mi>SLERP</mi><mo>(</mo><msub><mi>z</mi><mn>0</mn></msub><mo>,</mo><msub><mi>z</mi><mn>1</mn></msub><mo>;</mo><mi>α</mi><mo>)</mo><mo>=</mo>
+              <mfrac><mrow><mo>sin</mo><mo>(</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>α</mi><mo>)</mo><mi>Ω</mi><mo>)</mo></mrow><mrow><mo>sin</mo><mi>Ω</mi></mrow></mfrac><msub><mi>z</mi><mn>0</mn></msub>
+              <mo>+</mo>
+              <mfrac><mrow><mo>sin</mo><mo>(</mo><mi>α</mi><mi>Ω</mi><mo>)</mo></mrow><mrow><mo>sin</mo><mi>Ω</mi></mrow></mfrac><msub><mi>z</mi><mn>1</mn></msub>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:21%">变量</th><th style="width:24%">维度 / 取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>N</mi><mtext>inf</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>w</mi><mi>i</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>r</mi></msub></math></td>
+                <td class="num"><math><msub><mi>N</mi><mtext>inf</mtext></msub><mo>=</mo><mn>400,000</mn></math></td>
+                <td>零样本奖励推断：在 40 万个存盘状态上给新奖励 <math><mi>r</mi><mo>(</mo><msub><mi>s</mi><mi>i</mi></msub><mo>)</mo></math> 打分并加权平均 <math><mi>B</mi></math> 向量（源码取 <math><msub><mi>w</mi><mi>i</mi></msub><mo>=</mo><mtext>softmax</mtext><msub><mrow><mo>(</mo><mn>10</mn><mi>r</mi><mo>)</mo></mrow><mi>i</mi></msub></math> 聚焦高分帧），离线算好一个固定 <math><msub><mi>z</mi><mi>r</mi></msub></math> 即可上真机！</td>
+              </tr>
+              <tr>
+                <td><math><mo>(</mo><msub><mi>o</mi><mi>g</mi></msub><mo>,</mo><msub><mi>s</mi><mi>g</mi></msub><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>g</mi></msub></math></td>
+                <td class="num"><math><msub><mi>z</mi><mi>g</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>256</mn></msup><mo>,</mo><mspace width="0.2em"/><msub><mrow><mo>‖</mo><msub><mi>z</mi><mi>g</mi></msub><mo>‖</mo></mrow><mn>2</mn></msub><mo>=</mo><mn>16</mn></math></td>
+                <td>零样本目标姿态到达：本质是把奖励设为脉冲函数 <math><mi>r</mi><mo>(</mo><mi>s</mi><mo>)</mo><mo>=</mo><msub><mn>1</mn><mrow><mi>s</mi><mo>=</mo><msub><mi>s</mi><mi>g</mi></msub></mrow></msub></math> 的特例，求和瞬间退化为单帧 <math><mi>B</mi><mo>(</mo><msub><mi>o</mi><mi>g</mi></msub><mo>,</mo><msub><mi>s</mi><mi>g</mi></msub><mo>)</mo></math>！</td>
+              </tr>
+              <tr>
+                <td><math><msub><mi>H</mi><mtext>look</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>t</mi></msub></math></td>
+                <td class="num">仿真 <math><mn>8</mn></math> 帧 / 真机 <math><mn>3</mn></math> 帧</td>
+                <td>零样本动作跟踪：在每一帧 <math><mi>t</mi></math> 往前多看 <math><msub><mi>H</mi><mtext>look</mtext></msub></math> 帧求平均得到时变指令流 <math><mo>{</mo><msub><mi>z</mi><mi>t</mi></msub><mo>}</mo></math>，提前给身体留出发力加速余量。</td>
+              </tr>
+              <tr>
+                <td><math><mi>J</mi><mo>(</mo><mi>z</mi><mo>)</mo><mo>,</mo><mspace width="0.2em"/><mi>T</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>r</mi><mtext>task</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>α</mi><mi>R</mi></msub></math></td>
+                <td class="num"><math><mi>T</mi><mo>=</mo><mn>500</mn></math> 步（10 s）</td>
+                <td>少样本适配评估回报：把网络彻底冻死，只把 <math><mn>256</mn></math> 维向量 <math><mi>z</mi></math> 当旋钮，用 CEM 或双退火采样几局寻优，同时扣掉安全惩罚防搜出危险动作。</td>
+              </tr>
+              <tr>
+                <td><math><mi>SLERP</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mn>0</mn></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mn>1</mn></msub><mo>,</mo><mspace width="0.2em"/><mi>α</mi><mo>,</mo><mspace width="0.2em"/><mi>Ω</mi></math></td>
+                <td class="num"><math><mi>α</mi><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo><mo>,</mo><mspace width="0.2em"/><mi>Ω</mi><mo>=</mo><mo>arccos</mo><mo>(</mo><mfrac><mrow><msubsup><mi>z</mi><mn>0</mn><mo>⊤</mo></msubsup><msub><mi>z</mi><mn>1</mn></msub></mrow><mi>d</mi></mfrac><mo>)</mo></math></td>
+                <td>超球面大圆测地线插值与夹角 <math><mi>Ω</mi></math>（注意因 <math><mo>‖</mo><msub><mi>z</mi><mn>0</mn></msub><mo>‖</mo><mo>=</mo><mo>‖</mo><msub><mi>z</mi><mn>1</mn></msub><mo>‖</mo><mo>=</mo><msqrt><mi>d</mi></msqrt></math>，余弦内积需除以 <math><mi>d</mi><mo>=</mo><mn>256</mn></math>）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- CHAPTER 4 -->
+      <section class="card" id="sec-eng">
+        <div class="sec-head">
+          <h2>4. 从真机强抗扰自然起身到 4 kg 负重球面适配：硬件落地全解析</h2>
+          <span class="badge badge-muted">原文 §3.2–3.4 · Fig. 4–7 · 为什么它比传统控制器更像“真人”？</span>
+        </div>
+
+        <h3>4.1 惊艳现象解密：只喂一个死板的静态 T-pose 潜码，被拽倒后为什么能自己爬起来？</h3>
+        <p>在真机抗扰测试（§3.2 Fig. 5）中，研究人员给 Unitree G1 输入的指令全程<strong>只有一个静止站立 T-pose 的常向量 <code>z_T</code></strong>（既没有切换成“起身控制器”，也没有外部状态机干预）。但当人类上去猛踢它的小腿、重推胸口、甚至强行把它拽翻在地板上时，G1 展现出了高度拟人的顺应恢复：</p>
+        <ul>
+          <li><strong>受到猛推时</strong>：它不会像传统高刚度控制器那样死撑脚踝然后直挺挺拍在地上，而是本能地收拢双臂、连续迈出几步小跑缓冲卸力，稳住重心后再慢悠悠重新张开双臂回到 T-pose。</li>
+          <li><strong>被拽倒在地时</strong>：它主动放弃当前帧对 T-pose 的生硬模仿，先翻身屈膝、单手撑地像人类一样柔和站起，最后再恢复 T-pose！</li>
+          <li><strong>底层机理</strong>：因为 <code>Q_F = F(o_t,H, s_t, a_t, z_T)ᵀ z_T</code> 优化的是<strong>未来长期折扣访问 <code>z_T</code> 的总次数</strong>，加上训练时有 <code>30%</code> 摔倒开局与判别器 <code>Q_D</code> 的人类动作流形引力——在地板上时，唯有先调动技能库里的“人类撑地起身”过渡到站立态，才能在后续几百步持续拿到 T-pose 的高内积回报！</li>
+        </ul>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/bfm-zero/fig5_disturbance.webp" alt="BFM-Zero Fig. 5 Unitree G1 真机踢腿稳立、猛推后撤一步缓冲与被拽倒在地自然撑地起身回T-pose" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 5 · Unitree G1 真机强力抗扰实拍（单一静态 T-pose 潜码驱动）：</strong>(a) 猛踢小腿瞬间稳住下盘；(b) 胸口遭受重推时顺势向后撤步卸力；(c) 被强行拽倒躺地后，自主调用无监督学出的人类起身技能流形，平滑爬起并复位至 T-pose。</figcaption>
+        </figure>
+
+        <h3>4.2 少样本球面潜空间适配：挂载未建模 4 kg 胸前重物，不改一行权重怎么救场？</h3>
+        <p>当真机遭遇超出训练域随机化范围的剧烈物理突变——比如往 G1 胸前刚性绑上一块 <strong><code>4 kg</code> 铁块</strong>并要求它做“金鸡独立（单腿站立，右脚离地 <code>&gt; 0.15 m</code> 且无碰撞）”时，原本在空载下算出的零样本潜码 <code>z_init</code> 因为重心严重前倾，不到 <strong><code>5 秒</code></strong>就会失衡撞上周围物体。</p>
+        <p>如果重训 <code>31.9M</code> 策略网络不仅耗时且容易破坏原有通用技能。BFM-Zero 直接把神经网络当成黑盒冻结，在半径 <code>16</code> 的 <code>256</code> 维超球面上启动<strong>交叉熵方法（CEM）提示词搜索</strong>：以 <code>z_init</code> 为球面高斯均值采样一批候选潜码 → 评估稀疏任务奖励减安全惩罚 <code>J(z)</code> → 取精英样本更新球面均值。仅需寥寥数轮迭代找到 <code>z*</code>（实质是在球面上找到了一个“身体微微后仰以抵消胸前 4 kg 铁块力矩”的等效平衡意图），真机单腿平衡立刻突破 <strong><code>15 秒</code></strong>！同理，在地面摩擦突变下的跳跃动作上，用双退火粒子轨迹优化（<code>N=2048</code> 粒子，温度 <code>β₁=0.85, β₂=0.9</code>，<code>M=6</code> 轮）微调潜码序列 <code>z_0..T-1</code>，关键点跟踪误差立降 <strong><code>29.1%</code></strong>。</p>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/bfm-zero/fig6_adaptation.webp" alt="BFM-Zero Fig. 6 胸挂4kg负重单腿站CEM少样本适配前后对比与跳跃轨迹优化误差下降曲线" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 6 · 少样本超球面潜空间适配实证：</strong>(a) 胸前刚性挂载 <code>4 kg</code> 额外负重单腿站：适配前（左）因质心前移在 <code>&lt; 5 s</code> 内发生碰撞，经球面 CEM 搜索最优提示 <code>z*</code> 后（右）稳立超过 <code>15 s</code>；(b) 变摩擦跳跃动作经 6 轮双退火潜码轨迹优化，追踪回报单调攀升、关键点误差下降 <code>29.1%</code>。</figcaption>
+        </figure>
+      </section>
+
+      <!-- CHAPTER 5 -->
+      <section class="card" id="sec-exp">
+        <div class="sec-head">
+          <h2>5. 像审稿人一样读懂实验表、潜空间维度跷跷板与架构扩展律</h2>
+          <span class="badge badge-muted">原文 §3.1 · App. E–H Table 4–8 · Fig. 12–19</span>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">主实验与 GMT 同基准对比（Fig. 3 &amp; Table 8）</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>模型与测试环境</th><th>数据集</th><th>Track ↓</th><th>Rwd ↑</th><th>Pose ↓</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>BFM-Zero-<em>priv</em> (无 DR 上界)</td><td>LAFAN1</td><td class="num">1.0749</td><td class="num">299.3</td><td class="num">1.0291</td></tr>
+                  <tr><td><strong>BFM-Zero</strong> · Isaac (DR)</td><td>LAFAN1</td><td class="num">1.1015</td><td class="num">221.9</td><td class="num">1.1387</td></tr>
+                  <tr><td><strong>BFM-Zero</strong> · MuJoCo (DR)</td><td>LAFAN1</td><td class="num best">1.0789</td><td class="num">207.3</td><td class="num">1.1041</td></tr>
+                  <tr><td><strong>BFM-Zero</strong> · MuJoCo (DR)</td><td>AMASS (175 段)</td><td class="num best">1.0342</td><td class="num">207.3</td><td class="num">1.4735</td></tr>
+                  <tr><td>GMT (6,800M 步在策略)</td><td>LAFAN1 / AMASS</td><td class="num" style="color:var(--red)">2.2425 / 1.9064</td><td class="num">不支持</td><td class="num">不支持</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p style="margin:4px 0 0;font-size:11.8px;color:var(--muted);">审稿看点：零样本跨物理引擎（IsaacLab → MuJoCo）各项退化均 <code>&lt; 7%</code>；相比耗时 68 亿步的 GMT，BFM-Zero 仅用 2 亿步就把跟踪误差砍半，且在倒地/推搡等 GMT 必挂场景下稳健恢复。</p>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">Unitree G1 真机 6 组动作实测 vs 仿真误差 ↓（Table 7）</div>
+            <div class="metric-bar-row">
+              <span>仿真无 DR (sim-nodr)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:55.5%;background:var(--green)"></div></div>
+              <span class="num best">0.7764</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>仿真带 DR (sim-dr)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:57.5%;background:var(--accent)"></div></div>
+              <span class="num">0.8041</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>真机：Walk slowly / Dance-2</span>
+              <div class="bar-track"><div class="bar-fill" style="width:66.7%;background:var(--purple)"></div></div>
+              <span class="num">0.866 / 1.000</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>真机 6 组动作平均</span>
+              <div class="bar-track"><div class="bar-fill" style="width:81.5%;background:var(--amber)"></div></div>
+              <span class="num">1.1408</span>
+            </div>
+            <div class="metric-bar-row">
+              <span>真机最难：Marching 高抬腿</span>
+              <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--red)"></div></div>
+              <span class="num">1.3989</span>
+            </div>
+            <p style="margin:8px 0 0;font-size:11.8px;color:var(--muted);">把总 L2 误差 <code>1.1408 − 0.8041 = 0.3367</code> 均摊到 G1 的 <code>29</code> 个关节上，<strong>真机比仿真每个关节平均仅多偏了 <code>0.0117 rad</code>（不到 <code>0.7°</code>）</strong>！</p>
+          </div>
+        </div>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/bfm-zero/fig_scaling.webp" alt="BFM-Zero Rebuttal Fig. 12 MLP与ResNet在40M至680M参数及LAFAN1+AMASS不同混合比例下的跟踪与奖励扩展曲线" loading="lazy" />
+          <figcaption><strong>原论文 Rebuttal Fig. 12 · 模型架构（MLP vs ResNet）与动捕数据混合比例扩展律：</strong>上排为测试集动作跟踪误差 <code>E_mpjpe ↓</code>（越低越好），下排为基于 600k LAFAN1 样本的零样本奖励回报 <code>Return ↑</code>（越高越好）。左列纯 MLP 从 <code>40M</code> 扩至 <code>180M</code> 时不仅性能早早饱和，且多随机种子出现训练发散；右列 ResNet 从 <code>60M</code> 平滑扩展至 <code>680M</code>（3/6/9 残差块，1024/2048 宽度）。注意颜色图例揭示的数据规律：纯绿色线（仅用 <code>6.5h</code> AMASS）虽然跟踪尚可，但<strong>下排零样本奖励回报断崖垫底（~150–190）</strong>；而只要混入橙色 <code>2.4h</code> LAFAN1（如 <code>25%–100% mix</code> 蓝色系曲线），即可同时兼得约 <code>0.71</code> 的低跟踪误差与 <code>250–280</code> 的高奖励回报！</figcaption>
+        </figure>
+      </section>
+
+      <!-- CHAPTER 6 -->
+      <section class="card" id="sec-code">
+        <div class="sec-head">
+          <h2>6. Paper-vs-Code 交叉审计与官方源码逐文件走读（LeCAR-Lab/BFM-Zero @ 05ad611）</h2>
+          <span class="badge badge-muted">一手代码逐行核对 · 揭秘 4 大未写进论文正文的工程细节</span>
+        </div>
+        <p>官方开源仓库基于 <code>HumanoidVerse</code> 与 Meta <code>FB-CPR</code> 架构深度定制。如果你准备复现或二次开发 BFM-Zero，强烈建议按以下 <strong>1 → 8 顺序</strong>阅读核心代码文件：</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:6%">顺序</th>
+                <th style="width:31%">源码文件路径（<code>humanoidverse/</code>）</th>
+                <th style="width:26%">核心类 / 函数 / 配置项</th>
+                <th>对应论文模块与阅读重点</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="num best">01</td>
+                <td><code>config/obs/bfm_zero_obs.yaml</code></td>
+                <td><code>actor_obs</code>, <code>history_actor</code>, <code>max_local_self</code></td>
+                <td>核对 <code>64d</code> 本体、<code>H=4</code> 历史与第 68 行 <code>463d</code> 特权刚体状态精确算式及传感器噪声幅度。</td>
+              </tr>
+              <tr>
+                <td class="num best">02</td>
+                <td><code>config/rewards/reward_bfm_zero.yaml</code></td>
+                <td><code>reward_scales</code>, <code>reward_limit</code>, <code>reward_penalty_reward_names</code></td>
+                <td>核对喂给安全辅助 Critic <code>Q_R</code> 的真实惩罚项与 <code>0.95</code> 位置/速度/力矩软限位阈值。</td>
+              </tr>
+              <tr>
+                <td class="num best">03</td>
+                <td><code>agents/fb/model.py</code></td>
+                <td><code>FBModel</code>, <code>project_z</code>, <code>reward_wr_inference</code>, <code>tracking_inference</code></td>
+                <td>定义 <code>√d</code> 超球面归一化 <code>project_z</code>，以及测试期零样本奖励、目标与前瞻动作跟踪三大闭式映射。</td>
+              </tr>
+              <tr>
+                <td class="num best">04</td>
+                <td><code>agents/fb/agent.py</code></td>
+                <td><code>FBAgent.update_fb</code>, <code>get_targets_uncertainty</code></td>
+                <td>实现 App. B Eq. (2) 四项 FB 损失（对角/非对角掩码、正交损失、<code>torch.linalg.solve</code> 协方差求逆）及双集成不确定性惩罚。</td>
+              </tr>
+              <tr>
+                <td class="num best">05</td>
+                <td><code>agents/fb_cpr/agent.py</code></td>
+                <td><code>FBcprAgent</code>, <code>encode_expert</code>, <code>sample_mixed_z</code></td>
+                <td>实现潜条件判别器对抗损失（含梯度惩罚 <code>GP=10</code>）、专家 8 帧轨迹编码与三源混合 <code>z</code> 重标记。</td>
+              </tr>
+              <tr>
+                <td class="num best">06</td>
+                <td><code>agents/fb_cpr_aux/model.py</code> &amp; <code>agent.py</code></td>
+                <td><code>FBcprAuxModel</code>, <code>FBcprAuxAgent.update_aux_critic</code>, <code>update_actor</code></td>
+                <td><strong>BFM-Zero 核心增量文件</strong>：构建安全辅助 Critic <code>_aux_critic</code>、在线辅助奖励归一化器与自适应尺度三路 Actor 更新。</td>
+              </tr>
+              <tr>
+                <td class="num best">07</td>
+                <td><code>train.py</code> &amp; <code>utils/helpers.py</code></td>
+                <td><code>TrainConfig</code>, <code>get_backward_observation</code>, <code>export_meta_policy_as_onnx</code></td>
+                <td>主训练循环、无动作动捕转特权观测映射，以及剥离 Critic 单独导出 <code>31.9M</code> Actor ONNX 部署模型。</td>
+              </tr>
+              <tr>
+                <td class="num best">08</td>
+                <td><code>reward_inference.py</code> &amp; <code>tracking_inference.py</code></td>
+                <td><code>RewardWrapperHV</code>, <code>main</code></td>
+                <td>离线子采样回放池生成 24+ 项运动/举臂/蹲坐任务的 <code>reward_locomotion.pkl</code>，以及跨 IsaacSim/MuJoCo 追踪回放。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Paper-vs-Code 四大隐藏工程细节交叉审计表（复现成败胜负手！）</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:21%">隐藏工程机制</th>
+                <th style="width:23%">论文印刷公式 / 表格</th>
+                <th style="width:28%">源码真实代码定位（<code>@ 05ad611</code>）</th>
+                <th>为什么不这么写就会训崩或上真机失败？</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>① 动态尺度对齐 <code>scale_reg</code> 与在线归一化</strong></td>
+                <td>Alg. 1 写死固定常数 <code>Fᵀz + α_D Q_D + α_R Q_R</code>，未提辅助奖励归一化</td>
+                <td><code>fb_cpr_aux/agent.py:167, 276–281</code>：<code>aux_reward = _aux_reward_normalizer(aux_reward)</code>；<code>weight = Q_fb.abs().mean().detach()</code> 乘到 <code>Q_D</code> 与 <code>Q_R</code> 上</td>
+                <td>训练初期与后期 <code>Q_fb = Fᵀz</code> 的数值尺度可相差数倍；动态乘上 <code>mean(|Q_fb|)</code> 保证了无论表征幅值如何漂移，人类风格与硬件安全始终维持恒定的梯度话语权比例。</td>
+              </tr>
+              <tr>
+                <td><strong>② 三路双网络集成悲观扣减（Pessimism Penalty）</strong></td>
+                <td>Alg. 1 注释省略了双网络聚合公式</td>
+                <td><code>fb_cpr_aux/agent.py:24, 228, 265–274</code> 调 <code>get_targets_uncertainty</code>：输出 <code>mean(Q₁,Q₂) − 0.5 · |Q₁ − Q₂|</code></td>
+                <td>在 <code>UTD = 16</code> 离策略高强度更新下，Actor 极易钻单个 Critic 的外推漏洞刷虚高分；对 <code>F, Q_D, Q_R</code> 全部扣减 <code>0.5</code> 倍双网分歧度，相当于给未探索动作贴上保守罚单。</td>
+              </tr>
+              <tr>
+                <td><strong>③ 真机安全惩罚权重 5× 放大与力矩锁</strong></td>
+                <td>Table 3 印出 <code>Action Rate = -0.1</code>，且全表无力矩惩罚项</td>
+                <td><code>reward_bfm_zero.yaml:11, 15, 27</code>：<code>penalty_action_rate: -0.5 # need to be tuned up to -0.5 for real robot</code>，并启用 <code>limits_torque: -5.0</code>（<code>soft_torque_limit: 0.95</code>）与 <code>penalty_torques: -1e-6</code></td>
+                <td>源码作者亲手留下的注释道破天机：仿真里 <code>-0.1</code> 看不出毛病，但真机电机遇到高频动作跳变会剧烈震颤发热，必须把动作变化率惩罚调猛 5 倍至 <code>-0.5</code> 并锁住 95% 峰值力矩！</td>
+              </tr>
+              <tr>
+                <td><strong>④ Softmax 温度加权奖励推断与四元数重排</strong></td>
+                <td>§2.2 写为线性均值 <code>(1/N) ∑ r_i B(s_i)</code>；未提仿真器四元数惯例冲突</td>
+                <td><code>reward_inference.py:159</code> 指定 <code>reward_wr_inference</code>（<code>fb/model.py:150</code> 乘 <code>F.softmax(10 * reward, dim=0)</code>）；<code>tracking_inference.py:110</code> 执行 <code>ref_body_rots[[3, 0, 1, 2]]</code></td>
+                <td>稀疏任务在回放池里 99% 样本 <code>r ≈ 0</code>，乘 <code>softmax(10r)</code> 指数提纯高分样本防止噪声淹没信号；而动捕库四元数存 <code>xyzw</code>、IsaacSim 读 <code>wxyz</code>，漏掉下标重排会导致初始姿态瞬间拧麻花摔倒！</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="fold">
+          <summary>官方仓库快速复现命令速查（Git LFS 拉取、uv 环境、训练与免 IsaacLab 的 MuJoCo 零样本推理）</summary>
+          <p style="margin:0 0 6px;font-size:12.2px;color:var(--muted);">1. 克隆仓库并拉取 LFS 动捕数据包（<code>lafan_29dof_10s-clipped.pkl</code> 用于训练，<code>lafan_29dof.pkl</code> 用于评测）与 <code>uv</code> 依赖：</p>
+          <p style="margin:0 0 8px;"><code>git clone https://github.com/LeCAR-Lab/BFM-Zero.git &amp;&amp; cd BFM-Zero &amp;&amp; git lfs install &amp;&amp; git lfs pull &amp;&amp; uv sync</code></p>
+          <p style="margin:0 0 6px;font-size:12.2px;color:var(--muted);">2. 启动 BFM-Zero 离策略无监督预训练（大显存机器可将 <code>buffer_device</code> 设为 <code>cuda:0</code>；50–100M 步后 <code>eval/emd</code> 应低于 <code>0.75</code>）：</p>
+          <p style="margin:0 0 8px;"><code>uv run python -m humanoidverse.train</code></p>
+          <p style="margin:0 0 6px;font-size:12.2px;color:var(--muted);">3. 零样本三模态推理与自动导出部署级 <code>ONNX</code>（加上 <code>--simulator mujoco</code> 无需安装重型 IsaacLab 即可直接做 Sim2Sim 验证与录屏）：</p>
+          <p style="margin:0 0 4px;"><code>uv run python -m humanoidverse.tracking_inference --model_folder ./model --simulator mujoco --save_mp4</code></p>
+          <p style="margin:0 0 4px;"><code>uv run python -m humanoidverse.goal_inference --model_folder ./model --simulator mujoco --save_mp4</code></p>
+          <p style="margin:0;"><code>uv run python -m humanoidverse.reward_inference --model_folder ./model --simulator mujoco --save_mp4</code></p>
+        </details>
+      </section>
+
+      <!-- CHAPTER 7 -->
+      <section class="card" id="sec-redteam">
+        <div class="sec-head">
+          <h2>7. 红方硬核定量反证、证据边界与进阶阅读路线</h2>
+          <span class="badge badge-muted">审稿人挑刺视角 · 4 条带真实实验数字的硬伤边界</span>
+        </div>
+
+        <div class="callout callout-amber">
+          <div class="callout-title">入坑与改进前必读的 4 大硬核定量瓶颈（全部源自原论文 §3.1, §4 与 Rebuttal App. E）</div>
+          <ul class="risk-list">
+            <li><strong>① Sim-to-Real 评估指标倒挂悖论（App. E.2 · Fig. 15）：</strong>在仿真器里跑消融时，<strong>把安全辅助 Critic <code>Q_R</code> 彻底删掉，仿真得分居然全面上涨</strong>（Tracking 误差从 <code>0.9806</code> 降到更优的 <code>0.9572</code>，Goal 从 <code>0.9673</code> 降到 <code>0.9664</code>，Reward 从 <code>273.1</code> 涨到 <code>287.9</code>）！然而这个“仿真状元”一上 Unitree G1 真机就因大动作打满电机非线性死区、落脚歪斜而原地失控。这意味着<strong>光看仿真 MPJPE 调参会直接把算法往真机不可用的沟里带</strong>。</li>
+            <li><strong>② 稀疏奖励零样本推断被域随机化（DR）拖累暴跌 25.86%（§3.1 &amp; Fig. 13–14）：</strong>开启 DR 与非对称部分可观测后，跟踪仅掉 <code>2.47%</code>，但<strong>零样本奖励回报从 <code>299.3</code> 猛跌至 <code>221.9</code>（<code>−25.86%</code>）</strong>，在 <code>move-ego-0-0</code> 等稀疏任务上不同子采样批次甚至偶发崩溃。Rebuttal 揭开了原因：回放池样本混杂随机推搡与摩擦噪声污染了 <code>B(s_i)</code> 积分；若改用干净的 LAFAN1 专家缓冲做推断虽能追回高分，却又推不出“低姿蹲走 / 原地自转”等专家动捕里没录过的非常规动作！</li>
+            <li><strong>③ 潜空间维度 d 的“跟踪 vs 零样本奖励”跷跷板（App. E.3 · Table 6）：</strong>把潜空间维度从 <code>256</code> 扩到 <code>1024</code> 时，动作跟踪误差一路刷新最佳（<code>0.9806 → 0.9232 → 0.8986</code>），但零样本奖励推断在 <code>d = 512</code> 登顶（<code>307.40</code>）后，于 <strong><code>d = 1024</code> 突然跌回 <code>252.35</code></strong>。高维球面上一次蒙特卡洛回归的方差随维度急剧恶化，必须再跑 20 轮 × 1,024 种群的在线 CEM 搜索才能救回高维潜空间的真正潜力。</li>
+            <li><strong>④ 仅 2.4 小时平地盲视感知天花板（§3, §4 &amp; Table 4）：</strong>主模型动捕先验仅靠 <code>2.4 小时</code> LAFAN1（862 个 10s 切片），且策略网络完全没有深度相机、激光雷达高程图或手部触觉输入——它是一个优秀的“平地盲视体操运动员”，但目前还看不见面前的台阶、桌椅和待抓取物体。</li>
+          </ul>
+        </div>
+
+        <h3>新手推荐三站式进阶阅读路线</h3>
+        <ul>
+          <li><strong>第 1 站 · 理论地基：Touati et al. (2021/2023) &amp; FB-CPR / MetaMotivo (ICLR 2025)</strong>——深入理解前向-后向后继度量为何能在不给任何奖励的前提下学出最优策略族，以及潜条件判别器 CPR 的 Jensen-Shannon 变分推导。</li>
+          <li><strong>第 2 站 · 实机破局：BFM-Zero（ICLR 2026，本文）</strong>——掌握非对称历史-特权解耦、大规模并行 <code>UTD=16</code> 离策略配方与三路 Critic 自适应融合（日常查阅公式与表格可一键切回顶栏 <a href="bfm-zero.html">专家速查版</a>）。</li>
+          <li><strong>第 3 站 · 横向视野对比：SONIC / BeyondMimic / SuperMimic</strong>——对比“无监督 FB 潜空间闭式奖励推断”与“大规模跟踪 + 可微世界模型 BPTT”两条技术树在算力成本、动作极限动态性与任务提示灵活性上的深层取舍。</li>
+        </ul>
+
+        <details class="fold">
+          <summary>四层证据溯源与核验边界（论文实证 / 作者宣称 / 源码实证 / 审稿推论）</summary>
+          <ul>
+            <li><strong>[论文实证]</strong>：<code>arXiv:2511.04131</code>（ICLR 2026 完整 TeX 源码 <code>merged_source.tex</code>，涵盖正文 §1–4、附录 A–H 全部公式、算法伪代码 Alg. 1 及 Table 1–8 定量实验）。</li>
+            <li><strong>[作者宣称]</strong>：Unitree G1 真机全部演示（跟踪、姿态到达、奖励组合、猛推/拽倒抗扰恢复）均出自<strong>同一个预训练模型权重</strong>；Booster T1 跨人形泛化已在仿真中同超参验证（App. D Fig. 11）。</li>
+            <li><strong>[源码实证]</strong>：官方仓库 <code>LeCAR-Lab/BFM-Zero @ 05ad611</code> 实测核验了 <code>463</code> 维特权状态构成、<code>cov</code> 线性方程组求逆、<code>scale_reg</code> 动态权重、<code>0.5</code> 双集成悲观系数、<code>-0.5</code> 真机动作平滑系数及 <code>reward_wr_inference</code> 温度加权细节。</li>
+            <li><strong>[审稿推论]</strong>：第 0.3 节 3 状态手算算例与第 0.4 节超球面几何对比系基于论文 Eq. (1) 与 SLERP 定义构造的教学辅助推导，旨在降低零基础读者理解门槛。</li>
+          </ul>
+        </details>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js" defer></script>
+</body>
+</html>
