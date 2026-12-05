@@ -24,8 +24,9 @@ ROOT = Path(__file__).resolve().parent.parent
 NOTES_DIR = ROOT / "notes"
 
 STANDARD_OPERATORS = {
-    "𝔼", "ℝ", "ℤ", "𝒩", "max", "min", "exp", "log", "sin", "cos", "tanh",
-    "clip", "diag", "Top", "MoE", "entmax", "BCE", "KL", "MSE", "sigmoid",
+    "𝔼", "ℝ", "ℤ", "ℂ", "𝒩", "max", "min", "exp", "log", "ln", "sin", "cos", "tanh",
+    "clip", "diag", "Top", "MoE", "entmax", "BCE", "KL", "MSE", "sigmoid", "symlog", "sign", "sg",
+    "Tr", "Re", "Im", "mod", "gcd", "CNOT", "QFT", "EMA",
     "shared", "valid", "dense", "cmd", "des", "res", "residual", "sim",
     "root", "torso", "MPC", "RNEA", "QP", "WM", "BPTT",
 }

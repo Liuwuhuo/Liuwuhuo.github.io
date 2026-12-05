@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>专题精讲：从零读懂世界模型（World Models）——从大脑预测机器、Dreamer 与 JEPA 到视频生成与具身智能</title>
+  <meta name="note-title" content="专题精讲：从零读懂世界模型（World Models）——从大脑预测机器、Dreamer 与 JEPA 到视频生成与具身智能" />
+  <meta name="description" content="面向零基础与跨方向读者的世界模型自包含深度专题：从人脑反事实预测直觉与手算玩具算例出发，厘清潜空间表征派（DreamerV3 / V-JEPA 2）、像素交互生成派（Genie 3 / Cosmos / Sora）与具身可微物理派（SuperMimic / WAM）三大路线，打通核心方程、复合误差界与工程落地。" />
+  <meta name="category" content="world-model" />
+  <meta name="tags" content="World Model, DreamerV3, JEPA, V-JEPA 2, Genie 3, Cosmos, MBRL, Physical AI" />
+  <meta name="date" content="2026-12-05" />
+  <meta name="arxiv" content="none" />
+  <meta name="venue" content="全景通识专题 · 零基础直达具身前沿" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn" href="https://arxiv.org/abs/1803.10122" target="_blank" rel="noopener">Ha &amp; Schmidhuber '18</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2301.04104" target="_blank" rel="noopener">DreamerV3 Nature '25</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2506.09985" target="_blank" rel="noopener">V-JEPA 2 '25</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2501.03575" target="_blank" rel="noopener">Cosmos '25</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">专题目录</div>
+      <ul>
+        <li><a href="#sec-prereq">0. 到底什么是世界模型？</a></li>
+        <li><a href="#sec-schools">1. 三大学派与世纪路线之争</a></li>
+        <li><a href="#sec-arch">2. 三大主流架构内部数据流</a></li>
+        <li><a href="#sec-math">3. 四大基石方程与复合误差</a></li>
+        <li><a href="#sec-matrix">4. 十大里程碑横评与效率图</a></li>
+        <li><a href="#sec-embodied">5. 机器人与智驾四大落地法</a></li>
+        <li><a href="#sec-hands-on">6. 开源实战三级进阶路线</a></li>
+        <li><a href="#sec-redteam">7. 红队审视：四大未解死穴</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">全景通识旗舰专题</span>
+          <span class="badge badge-green">零基础直达 Physical AI 前沿</span>
+          <span class="badge badge-muted">2018–2026 十年脉络</span>
+          <span class="badge badge-muted">含 2 组手算算例 + 4 大基石方程</span>
+        </div>
+        <h1>从零读懂世界模型（World Models）：从大脑预测机器、Dreamer 与 JEPA 到视频生成与具身物理智能</h1>
+        <p class="subtitle">为什么大语言模型能写诗做奥数，却很难预判“抽掉底层积木后整座塔往哪边倒”？为什么图灵奖得主 Yann LeCun 直言“靠 Sora 式像素生成做世界模型注定走弯路”，而 DeepMind（Genie 3）与 NVIDIA（Cosmos）仍在重金押注交互视频基座？本专题不堆砌玄学术语，用生活物理直觉、两道可亲手验算的数字算例与四组自包含核心方程，带你一次性打通<strong>潜空间表征派（The Map）</strong>、<strong>像素交互生成派（The Mirror）</strong>与<strong>具身可微动力学派（The Law）</strong>的底层逻辑与工程实践。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">sₜ₊₁ ~ p(s | sₜ, aₜ)</div>
+            <div class="kpi-lbl">核心定义：回答“如果我现在做动作 aₜ，下一刻世界会变成什么样”的反事实模拟器</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">3 大技术学派</div>
+            <div class="kpi-lbl">潜空间预测（Dreamer/JEPA）· 时空像素生成（Genie/Cosmos）· 可微物理（SuperMimic）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">256× 时空降维</div>
+            <div class="kpi-lbl">现代 3D 因果 Tokenizer（4×8×8）将 720p@24fps 视频流压至实时交互算力甜点</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">H = 15–32 步</div>
+            <div class="kpi-lbl">受限于 Lipschitz 复合误差指数放大，短视界想象 + 终端价值 V(s_H) 成业界铁律</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 0 -->
+      <section class="card" id="sec-prereq">
+        <div class="sec-head">
+          <h2>0. 到底什么是世界模型？从棒球外野手的大脑“内部物理模拟器”讲起</h2>
+          <span class="badge badge-muted">第一性原理 · 四大概念辨析 · 手算算例 1</span>
+        </div>
+
+        <h3>0.1 为什么“看清了再反应”在真实物理世界里必输无疑？</h3>
+        <p>早在 1943 年，认知心理学家 Kenneth Craik 在《解释的本质》中就提出了一个石破天惊的假说：生物大脑并不是一台被动把感官刺激映射成肌肉抽搐的反射机器，而是在颅骨内部维护着一个<strong>外部物理世界的小型工作模型（Small-scale model of external reality）</strong>——它能在真正迈出脚步之前，先在脑海里试演各种行动方案、预见危险并择优执行。</p>
+
+        <div class="intuition-box">
+          <div class="intuition-title">生活直觉：150 km/h 棒球、闭眼倒水与高速公路预判刹车的共同秘密</div>
+          <p style="margin:0 0 6px;">职业棒球赛场上，击球手挥棒打出的棒球时速高达 <code>150 km/h</code>（每秒飞行 <code>41.7 m</code>）。生理学测量表明，光线打在人类视网膜上、经视神经传入视觉皮层处理、再向手臂肌肉发出运动指令，整条神经通路存在至少 <strong><code>~100 ms</code> 的硬生理延迟</strong>——在这 <code>0.1</code> 秒里，棒球已经往前飞出了整整 <strong><code>4.17 米</code></strong>！如果你靠“看清球此刻在哪儿，再把手伸向哪儿”的条件反射去接球，你的手套永远慢半拍抓空。</p>
+          <p style="margin:0;">人类之所以能稳稳接住高速飞球、闭着眼仅凭水流声变高就能在茶杯溢出前 <code>0.3</code> 秒收手、开车看到前车前轮微微向左偏转 <code>3°</code> 就能意识到“如果我不松油门，<code>1.5</code> 秒后两车就会擦碰”，是因为你的大脑每时每刻都在后台高速运行一个<strong>动作条件反事实预测器</strong>：<code>下一刻的世界状态 = f(当前世界状态, 我准备采取的动作)</code>。<strong>把这个“能响应动作干预的内部因果模拟器”用神经网络学出来，就是人工智能中的世界模型（World Model）。</strong></p>
+        </div>
+
+        <h3>0.2 一表厘清 AI 圈最易混淆的四个概念：LLM vs VLA vs 无模型 RL vs 世界模型</h3>
+        <p>今天几乎所有多模态大模型宣传稿都在提“理解物理世界”，但它们在数学建模的对象上有着本质分水岭。用一句话区分：<strong>策略模型回答“我现在该干什么（<code>oₜ → aₜ</code>）”，而世界模型回答“如果我这么干，世界接下来会怎样演化（<code>sₜ, aₜ → sₜ₊₁</code>）”</strong>：</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:18%">范式名称</th>
+                <th style="width:24%">核心数学映射</th>
+                <th style="width:28%">学习信号与决策机制</th>
+                <th>面对真实物理交互的根本短板 / 优势</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>大语言模型（LLM）</strong><br /><span style="color:var(--muted);font-size:11px;">GPT / Claude / DeepSeek</span></td>
+                <td class="num"><math><mi>P</mi><mo>(</mo><msub><mi>w</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>∣</mo><msub><mi>w</mi><mrow><mn>1</mn><mo>:</mo><mi>t</mi></mrow></msub><mo>)</mo></math></td>
+                <td>自回归预测下一个离散文本 Token；拥有极强的人类符号逻辑与百科常识。</td>
+                <td>文字是人类对物理结果的事后高度抽象摘要，丢失了三维空间几何、连续接触力矩、动量守恒与摩擦锥等高频物理细节。</td>
+              </tr>
+              <tr>
+                <td><strong>VLA / 反应式策略</strong><br /><span style="color:var(--muted);font-size:11px;">RT-2 / OpenVLA / π₀</span></td>
+                <td class="num"><math><msub><mi>a</mi><mi>t</mi></msub><mo>=</mo><msub><mi>π</mi><mi>ψ</mi></msub><mo>(</mo><msub><mi>o</mi><mi>t</mi></msub><mo>,</mo><mtext>lang</mtext><mo>)</mo></math></td>
+                <td>看当前相机图 + 语言指令，经模仿学习直接输出动作块（快思考 System 1 条件反射）。</td>
+                <td><strong>不显式推演未来多步后果</strong>：一旦遇到演示数据之外的打滑或遮挡，无法在脑内“试错排雷”，容易一条道走到黑。</td>
+              </tr>
+              <tr>
+                <td><strong>无模型强化学习</strong><br /><span style="color:var(--muted);font-size:11px;">Model-Free RL（PPO / SAC）</span></td>
+                <td class="num"><math><msub><mi>π</mi><mi>ψ</mi></msub><mo>(</mo><msub><mi>a</mi><mi>t</mi></msub><mo>∣</mo><msub><mi>o</mi><mi>t</mi></msub><mo>)</mo><mo>,</mo><mspace width="0.25em"/><mi>Q</mi><mo>(</mo><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo></math></td>
+                <td>把环境当成<strong>不可求导的纯黑盒</strong>，靠在仿真/真机里千万次摔打收集标量奖励，用零阶策略梯度硬背肌肉反射。</td>
+                <td>样本效率极低（动辄上亿步交互），且学到的策略与特定奖励函数死死绑定——<strong>换一个任务目标就得推倒重训</strong>。</td>
+              </tr>
+              <tr>
+                <td><strong>世界模型（World Model）</strong><br /><span style="color:var(--muted);font-size:11px;">DreamerV3 / V-JEPA 2 / SuperMimic</span></td>
+                <td class="num"><math><msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>∼</mo><msub><mi>p</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>∣</mo><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo></math></td>
+                <td>直接把<strong>环境本身的因果转移规律</strong>学进可微神经网络；规律与具体任务奖励解耦。</td>
+                <td>解锁两大超能力：① 测试期在脑海里<strong>零风险彩排上千条轨迹（MPC 规划）</strong>；② 训练期顺着可微动力学<strong>直接反传一阶解析梯度（BPTT）</strong>，算力骤降百倍至千倍！</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>0.3 手算玩具算例 1：结冰路面刹停在悬崖边——为什么“脑内彩排 2 步”能实现零摔车？</h3>
+        <p>很多初学者会问：<em>“既然世界模型也是从交互数据里学的，无模型 RL 也是从交互数据里学的，凭什么世界模型能省下几百倍样本、还能避免掉进从未去过的悬崖？”</em>下面我们用一道只需加减法就能手算的 1D 结冰路面小车算例，把这层窗户纸彻底捅破：</p>
+
+        <div class="worked-box">
+          <div class="worked-title">手算算例 1 · 1D 结冰悬崖刹停：2 步安全区经验如何推演出从未见过的救命急刹？</div>
+          <p style="margin:0 0 6px;"><strong>环境与物理设定</strong>：一辆小车在结冰直道上行驶，第 <code>t</code> 秒的状态由<strong>位置 <code>xₜ</code></strong> 和<strong>速度 <code>vₜ</code></strong> 组成；驾驶员每秒可选择三档动作 <code>aₜ ∈ {−1（全力刹车）, 0（滑行）, +1（踩油门）}</code>。真实离散物理定律为：</p>
+          <p style="margin:0 0 6px;font-family:var(--font-mono);color:var(--text);">位置更新：xₜ₊₁ = xₜ + vₜ ，　速度更新：vₜ₊₁ = vₜ + aₜ</p>
+          <p style="margin:0 0 6px;"><strong>任务目标与生死红线</strong>：悬崖边缘就在 <code>x = 2</code>（一旦 <code>x ≥ 3</code> 小车立刻坠崖报废！），要求小车<strong>稳稳停在悬崖观景台 <code>(x = 2, v = 0)</code></strong>。</p>
+          <ul style="margin:4px 0 6px;">
+            <li><span class="step-badge">阶段 1 · 安全区学物理</span>小车最初只在远离悬崖的安全平地 <code>x ≤ 1</code> 随便试了 2 次（例如在 <code>x=0, v=0</code> 踩油门 <code>a=+1</code> 变成 <code>x=0, v=1</code>；再滑行 <code>a=0</code> 变成 <code>x=1, v=1</code>）。它<strong>一次都没去过 <code>x=2</code> 或 <code>x=3</code>，一次都没摔下过悬崖</strong>，但通过回归拟合，世界模型已经轻松学出平移不变的运动规律 <code>x̂ₜ₊₁ = xₜ + vₜ, v̂ₜ₊₁ = vₜ + aₜ</code>！</li>
+            <li><span class="step-badge">阶段 2 · 临崖危机时刻</span>此刻小车正处于 <strong><code>(x₀ = 1, v₀ = 1)</code></strong>——距离悬崖边仅剩 1 米，还带着 <code>1 m/s</code> 的前冲惯性！如果交给没在悬崖摔过上百次的无模型 RL 策略，看见“目标 <code>x = 2</code> 还在前方”，极大概率继续踩油门或滑行，结果下一秒冲到 <code>x = 2</code> 时速度来不及归零，第 2 秒必然坠崖。</li>
+            <li><span class="step-badge">阶段 3 · 脑内 2 步反事实彩排</span>拥有世界模型的小车<strong>一厘米都不需要真往悬崖开</strong>，直接在内存里枚举当前三档动作 <code>a₀</code> 推演未来 2 步：
+              <br />① <strong>脑内试演方案 A（踩油门 <code>a₀ = +1</code>）</strong>：第 1 步到 <code>(x₁ = 1+1 = 2, v₁ = 1+1 = 2)</code>；哪怕第 2 步立刻急刹 <code>a₁ = −1</code>，位置也会冲到 <code>x₂ = 2 + 2 = 4 ≥ 3</code> → <strong>判定坠崖，枪毙！</strong>
+              <br />② <strong>脑内试演方案 B（空挡滑行 <code>a₀ = 0</code>）</strong>：第 1 步恰好到目标点 <code>x₁ = 2</code>，但速度仍是 <code>v₁ = 1</code>！由于结冰惯性，哪怕第 2 步踩死刹车 <code>a₁ = −1</code>，第 2 秒位置依然按 <code>x₂ = x₁ + v₁ = 2 + 1 = 3</code> 冲出悬崖 → <strong>判定坠崖，枪毙！</strong>
+              <br />③ <strong>脑内试演方案 C（提前 1 米反直觉急刹 <code>a₀ = −1</code>）</strong>：第 1 步借着原有惯性滑到 <code>x₁ = 1 + 1 = 2</code>，同时速度刚好减为 <code>v₁ = 1 − 1 = 0</code>；第 2 步选空挡 <code>a₁ = 0</code>，状态定格在 <strong><code>(x₂ = 2, v₂ = 0)</code></strong> → <strong>完美刹停在悬崖边，零坠崖一次通关！</strong></li>
+          </ul>
+          <p style="margin:0;color:var(--muted);font-size:12.1px;"><strong>算例点睛</strong>：这就是世界模型最迷人的第一性原理——<strong>物理定律比特定任务的成功轨迹更容易泛化</strong>。哪怕从未亲身掉下悬崖，只要学会了局部动力学 <code>f(s, a)</code> 并在脑海向前多看 2 步，智能体就能涌现出“提前减速”的远见。</p>
+        </div>
+      </section>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-schools">
+        <div class="sec-head">
+          <h2>1. 世界模型的“世纪路线之争”：画抽象地图（The Map）、造像素宇宙（The Mirror）还是嵌物理定律（The Law）？</h2>
+          <span class="badge badge-muted">LeCun vs 视频生成派 · 2018–2026 三大学派全景</span>
+        </div>
+
+        <p>2024 年初 OpenAI 发布文生视频模型 Sora 并冠以“World Simulator（世界模拟器）”之名后，AI 界爆发了一场持续至今的顶级路线论战：以图灵奖得主 <strong>Yann LeCun</strong> 为代表的表征派尖锐批评<em>“靠逐像素预测视频帧来构建世界模型注定是一条死胡同”</em>；而 Google DeepMind（Genie 系列）、NVIDIA（Cosmos）以及自动驾驶巨头 Waymo 却依然投入数万张 GPU 训练十亿至百亿参数的交互视频生成基座。与此同时，在人形机器人控制领域，以 <a href="supermimic.html">SuperMimic</a> 为代表的可微物理状态世界模型异军突起，以单卡 3 小时击穿传统强化学习数万卡时的算力高墙。</p>
+
+        <p><strong>到底谁是对的？答案是：双方都在解决“世界模型”拼图的不同切面！</strong>如果我们从“预测目标所在的空间”与“服务下游的方式”切入，2018–2026 年的所有工作可以干净利落地归入<strong>三大互补学派</strong>：</p>
+
+        <div class="mem-strip">
+          <div class="mem-seg" style="border-top-color:var(--accent);">
+            <div class="mem-seg-k">学派 A · 潜空间表征派（The Map）</div>
+            <div class="mem-seg-v"><strong>代表</strong>：DreamerV3 · MuZero · TD-MPC2 · V-JEPA 2<br /><strong>主张</strong>：丢弃像素噪点，只画低维“因果战术地图”服务决策</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--purple);">
+            <div class="mem-seg-k">学派 B · 像素交互生成派（The Mirror）</div>
+            <div class="mem-seg-v"><strong>代表</strong>：Genie 3 · NVIDIA Cosmos · UniSim · Sora<br /><strong>主张</strong>：构建逼真平行宇宙，服务视觉闭环评测与数据合成</div>
+          </div>
+          <div class="mem-seg" style="border-top-color:var(--green);">
+            <div class="mem-seg-k">学派 C · 具身可微物理派（The Law）</div>
+            <div class="mem-seg-v"><strong>代表</strong>：SuperMimic · HoloMotion-2 · DynaMimic · WAM<br /><strong>主张</strong>：穿透接触力学黑盒，提供一阶解析梯度加速全身控制</div>
+          </div>
+        </div>
+
+        <h3>1.1 学派 A · 潜空间预测与表征派（The Map：“只画战术地图，绝不画树叶纹理”）</h3>
+        <p>想象你正在暴风雨中的山路上开车避让落石。你大脑关心的未来 2 秒信息只有不到 20 个关键变量：<strong>车身位置、轮胎抓地滑移率、前方巨石滚落轨迹</strong>——你绝对不会去预测“挡风玻璃上第 37 颗雨滴会碎成几瓣”或“路边树上第 800 片树叶往哪边抖”。</p>
+        <ul>
+          <li><strong>LeCun 批判像素重构的第一性原理</strong>：真实视觉画面里充斥着水面波纹、树叶晃动、光照闪烁与相机热噪声等海量<strong>高熵不可预测细节（Aleatoric Uncertainty）</strong>。如果强迫神经网络在像素空间最小化均方误差（MSE），95% 的网络容量都会浪费在描绘背景纹理上；更糟糕的是，当未来存在多种合理可能（比如行人在路口既可能左转也可能右转）时，像素回归会把两种可能取平均，画出一个“半透明分裂残影”。</li>
+          <li><strong>十年演进脉络</strong>：
+            ① <strong>World Models（Ha &amp; Schmidhuber, 2018）</strong>开山立传，用 VAE 将游戏画面压成 <code>32</code> 维潜向量，再用 MDN-RNN 预测潜空间演化，最终仅靠一个 <strong><code>867</code> 个参数</strong>的线性控制器就在梦境中学会赛车与躲避火球；
+            ② <strong>MuZero（DeepMind, Nature 2020）</strong>更加激进，连图像重构损失都彻底丢弃，隐状态只要求能准确预测未来多步的<strong>价值、即时奖励与策略分布</strong>（价值等价原理），一举通吃围棋与 Atari；
+            ③ <strong>DreamerV3（Hafner et al., Nature 2025）</strong>集循环状态空间模型（RSSM）之大成，用确定性 GRU 记忆配 <code>32×32</code> 离散分类潜变量和 Symlog 跨量纲变换，以<strong>完全固定的一套超参数</strong>横扫 150 余项任务，首次在无人类演示下从零在《Minecraft》中搜集原木、合成铁镐并挖出深层钻石；
+            ④ <strong>TD-MPC2（Hansen et al., ICLR 2024）</strong>与 <strong>Meta V-JEPA 2 / V-JEPA 2-AC（Assran et al., 2025）</strong>彻底砍掉像素解码器：V-JEPA 2 先在 <strong><code>100 万小时</code></strong>互联网无标签视频上通过联合嵌入预测架构（JEPA）自监督学习物理运动表征，随后仅用 <strong><code>62 小时</code></strong>无标签 DROID 机械臂交互视频微调动作条件预测头（<code>V-JEPA 2-AC</code>），即在两间陌生实验室的真实 Franka 机械臂上实现零样本未见物体抓取与放置规划！</li>
+        </ul>
+
+        <h3>1.2 学派 B · 像素/时空交互生成派（The Mirror：“造一个可交互的逼真平行宇宙”）</h3>
+        <p>既然潜空间地图对规划如此高效，为什么 DeepMind 与 NVIDIA 还要花上千万小时视频去训像素生成模型？<strong>因为有一件事是抽象潜向量绝对做不到的——骗过另一个只认相机 RGB 图像的黑盒视觉模型，或者让人类测试员亲眼钻进去交互！</strong></p>
+        <ul>
+          <li><strong>不可替代的刚需场景</strong>：自动驾驶端到端模型（如智驾 VLA）的输入就是车载 8 路高清摄像头画面。如果你想测试“暴雨夜隧道口前车突然掉落床垫，自车向左变道后旁车会如何反应”，老采集视频里的旁车轨迹是死板回放（开环日志），一旦自车变道画面就会扭曲穿帮；传统游戏引擎（CARLA / Unreal）手工捏资产又贵又有材质失真（Sim2Real Gap）。此时，唯一能充当<strong>闭环神经传感器仿真器（Closed-Loop Neural Simulator）</strong>的，就是一个能吃进“方向盘转角 + 油门动作”并实时渲染出下一帧逼真多视角像素视频的生成式世界模型！</li>
+          <li><strong>从“只会看不会动”到“实时可交互 3D 一致世界”的三级跳</strong>：
+            ① <strong>UniSim（UC Berkeley &amp; Google, ICLR 2024）</strong>率先提出把人类视频、仿真数据与机器人轨迹统一训成动作条件视频扩散模拟器，支持策略在生成视频里做闭环 RL 训练；
+            ② <strong>OpenAI Sora（2024）</strong>验证了时空块（Spacetime Patches）+ Diffusion Transformer（DiT）在超大规模视频上的涌现能力，但因缺乏精确逐帧动作控制接口且离线去噪极慢、物理穿模频发，更多是“被动视频生成器”而非严格可控的世界模型；
+            ③ <strong>Google DeepMind Genie → Genie 2 → Genie 3（2025）</strong>补齐了实时动作交互与长程记忆：<strong>Genie 3</strong> 仅凭一句文本提示即可生成 <strong><code>720p @ 24 fps</code></strong> 实时键盘/鼠标交互的动态世界，用户在探索中转头离开一分钟再回头，墙上的涂鸦与放置的物体依然维持<strong>跨分钟级 3D 空间一致性</strong>，甚至支持自然语言实时注入突发天气或新角色（Promptable World Events）；
+            ④ <strong>NVIDIA Cosmos（2025）</strong>作为面向机器人与自动驾驶的开源 Physical AI 世界基座，在 <strong><code>2,000 万小时</code></strong>真实物理场景视频（约 <code>9,000 万亿</code> Token）上预训练了因果/连续时空 Tokenizer 以及 Diffusion（扩散）与 Autoregressive（自回归）双家族权重（<code>4B–14B</code>），成为工业界微调专属相机控制与具身数据增广的标准底座。</li>
+        </ul>
+
+        <h3>1.3 学派 C · 具身可微动力学与世界-动作模型派（The Law：“穿透刚体接触黑盒的一阶梯度引擎”）</h3>
+        <p>当视角来到高动态人形机器人（如 <code>29-DoF Unitree G1</code> 侧滚翻、原地 <code>360°</code> 空翻）与灵巧操作时，痛点又变了：MuJoCo 或 IsaacLab 等刚体仿真器的多点摩擦接触是分段非光滑的，传统 PPO 只能把仿真器当黑盒靠海量随机采样硬猜梯度方向。学派 C 直接在<strong>低维物理状态空间或关节-视觉联合空间</strong>构建可微世界模型，打通从未来任务误差直达当前电机动作的<strong>一阶解析雅可比梯度（<code>∂sₜ₊₁ / ∂aₜ</code>）</strong>：</p>
+        <ul>
+          <li><strong>可微状态世界模型 + 短视界 BPTT</strong>：本站深度拆解的 CoRL 2026 Best Paper <a href="supermimic.html">SuperMimic（速查版）</a> / <a href="supermimic-deep.html">SuperMimic（零基础全栈精讲）</a> 用一个确定性动力学网络拟合骨盆局部系下的无噪全身状态增量，再展开 <code>H = 32</code> 步反向传播训练策略，以<strong>单张 H100 训练 3 小时</strong>超越了 128 张 L40 训 7 天（21,504 GPU-h）的无模型基线 SONIC，在 129,514 条动作上达成 0 失败；地平线 <a href="../motion/holomotion-v15-v21.html">HoloMotion-2 v2.1</a> 同样引入可微世界模型做在线闭环 RL 后训练，将长程全身跟踪得分大幅拉升 <code>+56.9%</code>。</li>
+          <li><strong>拉格朗日物理先验嵌入与世界-动作联合模型（WAM）</strong>：如本站 <a href="../surveys/humanoid-motion-tracking-world-models.html">人形动作跟踪与可微世界模型专题横评</a> 所总结，<strong>DynaMimic</strong> 等新一代架构不再让 MLP 盲学全部物理，而是将已知刚体拉格朗日质量惯性矩阵 <code>M(q)</code> 闭式解嵌入网络，仅让神经网络预测最难建模的地面接触残差冲量；而在视觉操作端，<strong>WAM（World-Action Models，如UVA / DreamGen / Cosmos-Policy）</strong>将未来视频潜表征与未来机器人动作块放在同一个扩散/流匹配主干里联合去噪，让“看清未来物理变化”与“生成精准手臂轨迹”在一次前向推理中同步完成。此外，还有一条绕开逐帧滚动预测的平行前沿——如 <a href="../rl/bfm-zero.html">BFM-Zero</a> 采用的前向-后向（Forward-Backward）后继特征表征，直接把“未来长期状态占用测度”压进双线性内积实现零样本任务提示，堪称世界模型在无限视界积分形态下的近亲。</li>
+        </ul>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-arch">
+        <div class="sec-head">
+          <h2>2. 三大主流世界模型内部架构与数据流对比图</h2>
+          <span class="badge badge-muted">一张图看懂 RSSM · V-JEPA 2-AC · Genie/Cosmos 结构差异</span>
+        </div>
+
+        <p>为什么同样叫“世界模型”，DreamerV3 能在单卡上跑强化学习，V-JEPA 2-AC 根本不生成任何图片就能指挥机械臂，而 Genie 3 / Cosmos 却能实时吐出 720p 高清画面？下图将三大代表性架构并排置于同一画布的三个泳道中，重点观察<strong>潜变量构造、像素解码器的存废以及控制信号介入的位置</strong>：</p>
+
+        <div class="svg-wrap">
+          <div class="diag-head">
+            <div style="font-size:12px;font-weight:700;color:var(--text);">三大世界模型路线内部张量流向对比（Three Canonical World Model Architectures）</div>
+            <div class="diag-legend">
+              <span class="leg-item"><span class="leg-dot" style="background:var(--accent)"></span>核心状态 / 预测主干</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--green)"></span>想象展开 / 对齐评估</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--amber)"></span>策略更新 / 规划控制</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--purple)"></span>时间递推 / 停止梯度靶心</span>
+            </div>
+          </div>
+          <svg class="diag-svg" viewBox="0 0 720 536" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="m-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" />
+              </marker>
+              <marker id="m-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)" />
+              </marker>
+              <marker id="m-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
+              </marker>
+              <marker id="m-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)" />
+              </marker>
+            </defs>
+
+            <!-- LANE 1: DREAMERV3 RSSM -->
+            <rect x="10" y="10" width="700" height="162" class="zone" />
+            <text x="22" y="28" class="t-k">① DREAMERV3 (RSSM) · 双路径离散潜空间做梦与 Actor-Critic 训练（The Map）</text>
+
+            <rect x="22" y="42" width="118" height="66" class="box" />
+            <text x="32" y="60" class="t-h">多模态观测 oₜ</text>
+            <text x="32" y="77" class="t-s">64×64 图像 + 本体</text>
+            <text x="32" y="94" class="t-s">CNN / MLP 编码器</text>
+
+            <path d="M 140 75 L 166 75" class="arr-mpc" marker-end="url(#m-blue)" />
+
+            <rect x="168" y="38" width="188" height="74" class="box-mpc" />
+            <text x="178" y="56" class="t-h">RSSM 状态 sₜ = (hₜ, zₜ)</text>
+            <text x="178" y="73" class="t-s">hₜ: 确定性 GRU 记忆 (4096d)</text>
+            <text x="178" y="89" class="t-s">zₜ: 32×32=1024 离散分类潜码</text>
+            <text x="178" y="104" class="t-lbl">后验 q_φ 看图校准 ↔ 先验 p_φ 想象</text>
+
+            <path d="M 356 75 L 382 75" class="arr-rl" marker-end="url(#m-green)" />
+
+            <rect x="384" y="42" width="154" height="66" class="box-rl" />
+            <text x="394" y="60" class="t-h">潜空间想象 (H = 15)</text>
+            <text x="394" y="77" class="t-s">冻结真实环境 · 纯先验推演</text>
+            <text x="394" y="94" class="t-s">预测奖励 r̂ₜ 与续存率 ĉₜ</text>
+
+            <path d="M 538 75 L 564 75" class="arr-rl" marker-end="url(#m-amber)" />
+
+            <rect x="566" y="42" width="132" height="66" class="box-blend" />
+            <text x="576" y="60" class="t-h">Actor-Critic 更新</text>
+            <text x="576" y="77" class="t-s">Symlog 跨量纲价值回归</text>
+            <text x="576" y="94" class="t-s">单套超参挖出 MC 钻石</text>
+
+            <path d="M 632 108 L 632 140 L 262 140 L 262 114" class="arr-dash" marker-end="url(#m-purple)" />
+            <text x="278" y="158" class="t-lbl">想象期动作 aₜ 闭环送回 hₜ₊₁ = f_φ(hₜ, zₜ, aₜ)，做梦训练全程不解码像素</text>
+
+            <!-- LANE 2: V-JEPA 2-AC -->
+            <rect x="10" y="184" width="700" height="168" class="zone" />
+            <text x="22" y="202" class="t-k">② META V-JEPA 2-AC · 无像素解码联合嵌入预测与零样本轨迹规划（LeCun 派）</text>
+
+            <rect x="22" y="214" width="136" height="54" class="box" />
+            <text x="32" y="233" class="t-h">当前帧 oₜ + 动作 aₜ</text>
+            <text x="32" y="252" class="t-s">上下文编码器 E_θ (ViT)</text>
+
+            <rect x="22" y="282" width="136" height="54" class="box-env" />
+            <text x="32" y="301" class="t-h">下一帧真实图 oₜ₊₁</text>
+            <text x="32" y="320" class="t-s">EMA 慢速靶心编码器 E_θ̄</text>
+
+            <path d="M 158 241 L 184 241" class="arr-mpc" marker-end="url(#m-blue)" />
+
+            <rect x="186" y="214" width="154" height="54" class="box-mpc" />
+            <text x="196" y="233" class="t-h">动作条件预测器 P_φ</text>
+            <text x="196" y="252" class="t-s">预测下一刻表征 ẑₜ₊₁</text>
+
+            <path d="M 340 241 L 368 241" class="arr-mpc" marker-end="url(#m-blue)" />
+            <path d="M 158 309 L 368 309" class="arr-dash" marker-end="url(#m-purple)" />
+            <text x="168" y="298" class="t-lbl">sg(zₜ₊₁) 停止梯度 + EMA 防坍缩</text>
+
+            <rect x="370" y="214" width="152" height="122" class="box-rl" />
+            <text x="380" y="234" class="t-h">特征空间 L1 损失对齐</text>
+            <text x="380" y="253" class="t-s">‖ẑₜ₊₁ − sg(zₜ₊₁)‖₁</text>
+            <text x="380" y="273" class="t-k" style="fill:var(--green);">✕ 彻底砍掉像素解码器</text>
+            <text x="380" y="292" class="t-s">天然滤除水波/树叶噪点</text>
+            <text x="380" y="311" class="t-s">100 万小时视频自监督</text>
+            <text x="380" y="327" class="t-lbl">θ̄ ← τ θ̄ + (1−τ) θ</text>
+
+            <path d="M 522 275 L 550 275" class="arr-rl" marker-end="url(#m-amber)" />
+
+            <rect x="552" y="224" width="146" height="102" class="box-blend" />
+            <text x="562" y="244" class="t-h">测试期 CEM 轨迹规划</text>
+            <text x="562" y="263" class="t-s">输入目标图像 o_goal</text>
+            <text x="562" y="281" class="t-s">在线采样动作序列搜索</text>
+            <text x="562" y="299" class="t-s">最小化末端潜特征距离</text>
+            <text x="562" y="316" class="t-lbl">62h 视频解锁真机拾放</text>
+
+            <!-- LANE 3: GENIE 3 / COSMOS -->
+            <rect x="10" y="364" width="700" height="162" class="zone" />
+            <text x="22" y="382" class="t-k">③ GENIE 3 / NVIDIA COSMOS · 3D 因果时空压缩与交互视频生成基座（The Mirror）</text>
+
+            <rect x="22" y="396" width="144" height="68" class="box" />
+            <text x="32" y="414" class="t-h">历史视频流 o₁:ₜ</text>
+            <text x="32" y="432" class="t-s">3D 因果时空 Tokenizer</text>
+            <text x="32" y="449" class="t-s">4×8×8 = 256× 降维压缩</text>
+
+            <path d="M 166 430 L 192 430" class="arr-mpc" marker-end="url(#m-blue)" />
+
+            <rect x="194" y="396" width="180" height="68" class="box-mpc" />
+            <text x="204" y="414" class="t-h">因果 DiT / 自回归主干</text>
+            <text x="204" y="432" class="t-s">注入动作 c_act / 位姿 / 文本</text>
+            <text x="204" y="449" class="t-s">流匹配去噪或逐帧 Token 生成</text>
+
+            <path d="M 374 430 L 400 430" class="arr-mpc" marker-end="url(#m-purple)" />
+
+            <rect x="402" y="396" width="136" height="68" class="box-env" />
+            <text x="412" y="414" class="t-h">时空视频解码器</text>
+            <text x="412" y="432" class="t-s">还原逼真光影接触像素</text>
+            <text x="412" y="449" class="t-s">720p @ 24 fps 实时交互</text>
+
+            <path d="M 538 430 L 564 430" class="arr-rl" marker-end="url(#m-green)" />
+
+            <rect x="566" y="396" width="132" height="68" class="box-rl" />
+            <text x="576" y="414" class="t-h">神经闭环测试台</text>
+            <text x="576" y="432" class="t-s">自动驾驶极端险情合成</text>
+            <text x="576" y="449" class="t-s">VLA 视觉策略闭环评测</text>
+
+            <path d="M 470 464 L 470 494 L 94 494 L 94 466" class="arr-dash" marker-end="url(#m-purple)" />
+            <text x="108" y="513" class="t-lbl">生成帧回填滑动上下文 KV Cache，保持跨分钟级 3D 空间几何与物体恒常性</text>
+          </svg>
+        </div>
+
+        <div class="callout callout-green">
+          <div class="callout-title">读图抓本质：三大架构关于“解码器”的微妙取舍</div>
+          <ul>
+            <li><strong>DreamerV3 为什么保留了轻量像素解码器，但做梦时却不用它？</strong> 训练世界模型阶段（看真实回放时），像素重构损失充当“密集监督拐杖”，强迫潜状态 <code>sₜ</code> 把画面里暂时还没给奖励的远处钥匙、岩浆池都记下来；但一旦进入策略训练阶段（<code>H = 15</code> 步想象），解码器立刻被旁路闲置，每次想象在微秒级的 <code>5120</code> 维向量空间里飞速推演，兼顾了特征丰富度与速度！</li>
+            <li><strong>V-JEPA 2-AC 为什么连训练期的像素解码器都敢彻底砍掉？</strong> 当训练数据从固定小游戏放大到百万小时真实开放世界视频时，像素重构成了拖垮表征的累赘。通过 EMA 靶心自蒸馏，编码器天然学会忽略不可预测的局部噪点，把 100% 表达容量留给物体运动、遮挡与刚体交互。</li>
+            <li><strong>Genie 3 与 Cosmos 的关键突破不是“把图画得更好看”，而是“3D 因果性（Causality）”</strong>：早期视频模型（如双向时空 VAE）在压缩第 <code>t</code> 帧时会偷看第 <code>t+3</code> 帧的信息，导致无法在线实时响应用户按键；现代架构采用严格<strong>时间因果卷积/注意力（3D Causal Tokenizer）</strong>，只看过去帧，才真正打通了 <code>24 fps</code> 的实时动作闭环。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-math">
+        <div class="sec-head">
+          <h2>3. 四大基石方程精解、防坍缩秘籍与复合误差手算推导</h2>
+          <span class="badge badge-muted">1:1 符号契约 · 防坍缩机制 · 手算算例 2</span>
+        </div>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>阅读世界模型公式的统一符号与张量契约（Pre-Equation Notation Contract）</span>
+            <span style="font-family:var(--font-mono);font-size:11px;color:var(--muted);">零悬空符号约定</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item"><strong>1. 原始观测 vs 紧凑潜状态</strong>：<code>oₜ</code> 表示相机图像或高维传感器读数；<code>sₜ</code> 表示世界模型提炼的内部状态（可为混合潜码或物理广义坐标）。</div>
+            <div class="contract-item"><strong>2. 确定性记忆 vs 随机潜码</strong>：<code>hₜ</code> 记录确定的历史上下文轨迹；<code>zₜ</code> 捕捉世界演化的多模态随机性（如硬币正反、行人的随机转向）。</div>
+            <div class="contract-item"><strong>3. 后验归纳 vs 先验做梦</strong>：看到真实画面 <code>oₜ</code> 后提取潜码叫<strong>后验 <code>q</code></strong>；不看画面仅凭历史闭眼推演叫<strong>先验 <code>p</code></strong>（做梦规划全靠先验）。</div>
+            <div class="contract-item"><strong>4. 动作干预 vs 被动流逝</strong>：所有转移均显式依赖智能体动作 <code>aₜ</code>（或控制条件 <code>c_act</code>），实现 Pearl 意义上的动作干预推演。</div>
+            <div class="contract-item"><strong>5. 停止梯度算子 <code>sg(·)</code></strong>：前向传播保持原值不变，反向传播强制令梯度为 <code>0</code>，是 KL 双向平衡与 JEPA 防止坍缩的核心阀门。</div>
+            <div class="contract-item"><strong>6. 想象视界 <code>H</code> 与复合误差</strong>：闭眼自回归连滚 <code>H</code> 步后，单步小误差 <code>ε_m</code> 会被动力学灵敏度 <code>L_f</code> 指数级放大，必须适时截断并接价值函数兜底。</div>
+          </div>
+        </div>
+
+        <h3>3.1 基石方程一：DreamerV3 循环状态空间模型（RSSM）、自由比特 KL 平衡与 Symlog 变换</h3>
+        <p class="eq-bridge">DreamerV3 将潜状态拆成“确定性循环骨干 <code>hₜ</code> + 离散分类随机潜码 <code>zₜ</code>”，用非对称停止梯度平衡“先验追后验”与“后验迁就先验”的力度，并用双对称对数 <code>symlog</code> 抚平跨百万倍的任务数值鸿沟：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>DreamerV3 RSSM Transition, Free-Bits KL Balancing &amp; Symlog Transform</span><span>Hafner et al., Nature 2025</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">RSSM 双路径</span>
+            <math display="block">
+              <msub><mi>h</mi><mi>t</mi></msub><mo>=</mo><msub><mi>f</mi><mi>φ</mi></msub><mo>(</mo><msub><mi>h</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>z</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>a</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mi>z</mi><mi>t</mi></msub><mo>∼</mo><msub><mi>q</mi><mi>φ</mi></msub><mo>(</mo><msub><mi>z</mi><mi>t</mi></msub><mo>∣</mo><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><msub><mi>o</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mover><mi>z</mi><mo>^</mo></mover><mi>t</mi></msub><mo>∼</mo><msub><mi>p</mi><mi>φ</mi></msub><mo>(</mo><msub><mover><mi>z</mi><mo>^</mo></mover><mi>t</mi></msub><mo>∣</mo><msub><mi>h</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mi>s</mi><mi>t</mi></msub><mo>=</mo><mo>(</mo><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><msub><mi>z</mi><mi>t</mi></msub><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">KL 自由比特平衡</span>
+            <math display="block">
+              <msub><mi>ℒ</mi><mtext>KL</mtext></msub><mo>(</mo><mi>φ</mi><mo>)</mo><mo>=</mo>
+              <msub><mi>β</mi><mtext>dyn</mtext></msub><mo>max</mo><mrow><mo>(</mo><mn>1</mn><mo>,</mo><mspace width="0.2em"/><mi>KL</mi><mo>[</mo><mi>sg</mi><mo>(</mo><msub><mi>q</mi><mi>φ</mi></msub><mo>)</mo><mo>∥</mo><msub><mi>p</mi><mi>φ</mi></msub><mo>]</mo><mo>)</mo></mrow>
+              <mo>+</mo>
+              <msub><mi>β</mi><mtext>rep</mtext></msub><mo>max</mo><mrow><mo>(</mo><mn>1</mn><mo>,</mo><mspace width="0.2em"/><mi>KL</mi><mo>[</mo><msub><mi>q</mi><mi>φ</mi></msub><mo>∥</mo><mi>sg</mi><mo>(</mo><msub><mi>p</mi><mi>φ</mi></msub><mo>)</mo><mo>]</mo><mo>)</mo></mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">Symlog 跨量纲</span>
+            <math display="block">
+              <mi>symlog</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mi>sign</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>ln</mo><mo>(</mo><mo>|</mo><mi>x</mi><mo>|</mo><mo>+</mo><mn>1</mn><mo>)</mo>
+              <mo>,</mo><mspace width="1.2em"/>
+              <msub><mi>y</mi><mtext>symexp</mtext></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mi>sign</mi><mo>(</mo><mi>x</mi><mo>)</mo><mrow><mo>(</mo><mo>exp</mo><mo>(</mo><mo>|</mo><mi>x</mi><mo>|</mo><mo>)</mo><mo>−</mo><mn>1</mn><mo>)</mo></mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">变量符号</th><th style="width:24%">维度 / 典型取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mi>h</mi><mo>,</mo><mspace width="0.2em"/><mi>f</mi><mo>,</mo><mspace width="0.2em"/><mi>φ</mi></math>（<math><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><msub><mi>f</mi><mi>φ</mi></msub></math>）</td>
+                <td class="num"><math><msub><mi>h</mi><mi>t</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>512</mn></msup><mo>∼</mo><msup><mi>ℝ</mi><mn>4096</mn></msup></math></td>
+                <td>确定性循环记忆向量与 GRU 状态更新函数（参数集 <math><mi>φ</mi></math>），负责无损传递长期确定性历史（如背包里已有几块木头）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>z</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>z</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><mi>s</mi></math>（<math><msub><mi>z</mi><mi>t</mi></msub><mo>,</mo><msub><mi>s</mi><mi>t</mi></msub></math>）</td>
+                <td class="num"><math><mn>32</mn><mo>×</mo><mn>32</mn><mo>=</mo><mn>1024</mn></math> 维离散编码</td>
+                <td>随机潜变量由 <code>32</code> 组、每组 <code>32</code> 选 1 的分类分布（One-hot + 1% 均匀混合保底 + 直通梯度 STE）构成；拼接后得完整模型状态 <math><msub><mi>s</mi><mi>t</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mi>o</mi><mo>,</mo><mspace width="0.2em"/><mi>a</mi></math>（<math><msub><mi>o</mi><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub></math>）</td>
+                <td class="num">图像 <math><mn>64</mn><mo>×</mo><mn>64</mn><mo>×</mo><mn>3</mn></math> + 动作向量</td>
+                <td>第 <math><mi>t</mi></math> 步传感器输入 <math><msub><mi>o</mi><mi>t</mi></msub></math> 与上一步执行的离散/连续控制动作 <math><msub><mi>a</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mi>q</mi><mo>,</mo><mspace width="0.2em"/><mi>p</mi></math>（<math><msub><mi>q</mi><mi>φ</mi></msub><mo>,</mo><msub><mi>p</mi><mi>φ</mi></msub></math>）</td>
+                <td class="num"><math><mn>32</mn></math> 组 Softmax 概率头</td>
+                <td><math><msub><mi>q</mi><mi>φ</mi></msub></math> 为偷看了真实观测 <math><msub><mi>o</mi><mi>t</mi></msub></math> 的<strong>后验编码器</strong>；<math><msub><mi>p</mi><mi>φ</mi></msub></math> 为做梦期不看 <math><msub><mi>o</mi><mi>t</mi></msub></math> 的<strong>先验动态预测器</strong>。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ℒ</mi><mo>,</mo><mspace width="0.2em"/><mi>β</mi></math>（<math><msub><mi>β</mi><mtext>dyn</mtext></msub><mo>,</mo><msub><mi>β</mi><mtext>rep</mtext></msub></math>）</td>
+                <td class="num"><math><msub><mi>β</mi><mtext>dyn</mtext></msub><mo>=</mo><mn>0.5</mn><mo>,</mo><mspace width="0.25em"/><msub><mi>β</mi><mtext>rep</mtext></msub><mo>=</mo><mn>0.1</mn></math></td>
+                <td>双向 KL 损失与非对称权重：<code>0.5</code> 重推先验去拟合后验（练准动力学），<code>0.1</code> 轻拉编码器别出怪题；<code>max(1, KL)</code> 提供 <code>1 nat</code> 自由比特阈值，低于 1 即停训 KL 以防过早抹平细节。</td>
+              </tr>
+              <tr>
+                <td><math><mi>x</mi><mo>,</mo><mspace width="0.2em"/><mi>y</mi></math>（<math><msub><mi>y</mi><mtext>symexp</mtext></msub></math>）</td>
+                <td class="num">任意实数标量/向量 <math><mo>∈</mo><mi>ℝ</mi></math></td>
+                <td>原始物理量/奖励 <math><mi>x</mi></math> 与逆解码恢复值 <math><msub><mi>y</mi><mtext>symexp</mtext></msub></math>：在零点附近近似恒等映射 <math><mi>symlog</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>≈</mo><mi>x</mi></math>，在大数值区退化为对数压缩。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="intuition-box">
+          <div class="intuition-title">两处神来之笔：为什么用 32×32 离散潜码？为什么 Symlog 能一套参数通吃所有游戏？</div>
+          <p style="margin:0 0 6px;"><strong>1) 离散分类潜码 vs 高斯分布</strong>：假设机器人在走廊拐角，转过去 <code>50%</code> 概率是空地、<code>50%</code> 概率站着一个人。单峰高斯先验只能预测两者的均值——“走廊中央飘着半个幽灵”！而 <code>32</code> 组 <code>32</code> 分类离散潜码能组合出 <code>32³² = 2¹⁶⁰</code> 种尖锐的多峰状态，轻松同时表达互斥的未来分支。</p>
+          <p style="margin:0;"><strong>2) Symlog 如何消除跨量纲调参噩梦</strong>：稀疏抓取任务的奖励可能是 <code>x = 0.001</code>，而积分街机游戏的得分高达 <code>x = 1,000,000</code>——两者相差十亿倍，传统均方误差不是梯度消失就是瞬间炸穿显存。套上 <code>symlog(x) = sign(x) ln(|x| + 1)</code> 后：对微小信号 <code>symlog(0.001) ≈ 0.0009995</code>（完全保留线性灵敏度，且完美支持负数！），对百万巨数 <code>symlog(10⁶) ≈ 13.82</code>（温和压回十位数区间），直接让单套固定学习率稳定通吃 150+ 个异构环境。</p>
+        </div>
+
+        <h3>3.2 基石方程二：JEPA / V-JEPA 2-AC 无解码器联合嵌入预测与 EMA 防坍缩机制</h3>
+        <p class="eq-bridge">既然像素重构浪费算力，LeCun 的联合嵌入预测架构（JEPA）干脆扔掉像素解码器，直接在抽象特征空间里最小化“动作条件预测特征”与“慢速动量靶心编码器”之间的 L1 距离：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Action-Conditioned Joint-Embedding Predictive Loss &amp; EMA Anti-Collapse</span><span>Assran et al., V-JEPA 2 (2025)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">潜空间 L1 对齐</span>
+            <math display="block">
+              <msub><mi>ℒ</mi><mtext>JEPA</mtext></msub><mo>(</mo><mi>θ</mi><mo>,</mo><mi>φ</mi><mo>)</mo><mo>=</mo>
+              <mi>𝔼</mi><mrow><mo>[</mo>
+                <msub><mrow><mo>∥</mo><msub><mi>P</mi><mi>φ</mi></msub><mo>(</mo><msub><mi>E</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>o</mi><mi>t</mi></msub><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo><mo>−</mo><mi>sg</mi><mo>(</mo><msub><mi>E</mi><mover><mi>θ</mi><mo>¯</mo></mover></msub><mo>(</mo><msub><mi>o</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo><mo>)</mo><mo>∥</mo></mrow><mn>1</mn></msub>
+              <mo>]</mo></mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">动量靶心滑动</span>
+            <math display="block">
+              <mover><mi>θ</mi><mo>¯</mo></mover><mo>←</mo>
+              <msub><mi>τ</mi><mtext>ema</mtext></msub><mover><mi>θ</mi><mo>¯</mo></mover><mo>+</mo><mo>(</mo><mn>1</mn><mo>−</mo><msub><mi>τ</mi><mtext>ema</mtext></msub><mo>)</mo><mi>θ</mi>
+              <mo>,</mo><mspace width="1.2em"/>
+              <msub><mover><mi>a</mi><mo>^</mo></mover><mrow><mn>0</mn><mo>:</mo><mi>H</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>=</mo>
+              <munder><mrow><mo>arg</mo><mo>min</mo></mrow><msub><mi>a</mi><mrow><mn>0</mn><mo>:</mo><mi>H</mi><mo>−</mo><mn>1</mn></mrow></msub></munder>
+              <msub><mrow><mo>∥</mo><msub><mover><mi>z</mi><mo>^</mo></mover><mi>H</mi></msub><mo>(</mo><msub><mi>a</mi><mrow><mn>0</mn><mo>:</mo><mi>H</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>)</mo><mo>−</mo><msub><mi>E</mi><mover><mi>θ</mi><mo>¯</mo></mover></msub><mo>(</mo><msub><mi>o</mi><mtext>goal</mtext></msub><mo>)</mo><mo>∥</mo></mrow><mn>1</mn></msub>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">变量符号</th><th style="width:24%">维度 / 典型取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mi>E</mi><mo>,</mo><mspace width="0.2em"/><mi>θ</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>θ</mi><mo>¯</mo></mover></math>（<math><msub><mi>E</mi><mi>θ</mi></msub><mo>,</mo><msub><mi>E</mi><mover><mi>θ</mi><mo>¯</mo></mover></msub></math>）</td>
+                <td class="num">ViT-L / ViT-g（最高 <code>1B+</code> 参数）</td>
+                <td>视觉编码器：在线权重 <math><mi>θ</mi></math> 接收梯度更新；目标靶心权重 <math><mover><mi>θ</mi><mo>¯</mo></mover></math> 被 <code>sg(·)</code> 屏蔽梯度，仅靠动量平滑跟随（<code>V-JEPA 2-AC</code> 微调阶段可直接冻结预训练视觉骨干）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>P</mi><mo>,</mo><mspace width="0.2em"/><mi>φ</mi></math>（<math><msub><mi>P</mi><mi>φ</mi></msub></math>）</td>
+                <td class="num">约 <code>300M</code> 参数因果 Transformer</td>
+                <td>动作条件预测器：吃进当前帧特征 Token、末端位姿与动作向量 <math><msub><mi>a</mi><mi>t</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>7</mn></msup></math>（6D 位姿增量 + 夹爪开合），自回归预测下一帧特征。</td>
+              </tr>
+              <tr>
+                <td><math><mi>τ</mi></math>（<math><msub><mi>τ</mi><mtext>ema</mtext></msub></math>）</td>
+                <td class="num"><math><mn>0.996</mn><mo>→</mo><mn>1.0</mn></math> 余弦递增</td>
+                <td>指数移动平均（EMA）惯性系数：数值极其接近 <code>1</code>，意味着靶心编码器每步只挪动千分之几，切断“左右手串通作弊”。</td>
+              </tr>
+              <tr>
+                <td><math><mover><mi>a</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><mover><mi>z</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><mi>H</mi></math>（<math><msub><mi>o</mi><mtext>goal</mtext></msub></math>）</td>
+                <td class="num">CEM 采样规划最优动作序列</td>
+                <td>测试期零样本控制目标：无需训练任何 RL 策略，只需给一张期望摆好的桌面照片 <math><msub><mi>o</mi><mtext>goal</mtext></msub></math>，用交叉熵法（CEM）搜索令第 <math><mi>H</mi></math> 步预测特征 <math><msub><mover><mi>z</mi><mo>^</mo></mover><mi>H</mi></msub></math> 贴近目标图特征的机械臂轨迹 <math><msub><mover><mi>a</mi><mo>^</mo></mover><mrow><mn>0</mn><mo>:</mo><mi>H</mi><mo>−</mo><mn>1</mn></mrow></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ℒ</mi><mo>,</mo><mspace width="0.2em"/><mi>o</mi><mo>,</mo><mspace width="0.2em"/><mi>a</mi></math></td>
+                <td class="num">特征块 L1 范数标量损失</td>
+                <td>相比 L2 均方误差，L1 损失对异常跳变点更稳健，在特征空间产生的预测轮廓更锐利。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="intuition-box">
+          <div class="intuition-title">灵魂拷问：砍掉像素解码器后，网络为什么不偷懒把所有图片都输出全 0（表征坍缩 Collapse）？</div>
+          <p style="margin:0 0 6px;">细看上面的 <code>ℒ_JEPA</code> 公式：如果编码器把世界上任何图片都映射成常数向量 <code>E(o) ≡ [0, 0, …, 0]</code>，预测器也永远输出 <code>0</code>，那么 <code>‖0 − 0‖₁ = 0</code> 瞬间拿到满分！为什么 V-JEPA 没有掉进这个作弊黑洞？全靠<strong>三重防坍缩联锁机关</strong>：</p>
+          <ul style="margin:0;">
+            <li><strong>机关 1 · <code>sg(·)</code> 单向阀门 + 慢速 EMA 靶心</strong>：由于右侧套了停止梯度 <code>sg</code>，优化器<strong>无法直接发梯度让右侧靶心往 0 缩</strong>！而在任意时刻，慢速靶心 <code>E_θ̄</code> 还保持着分散的旧输出（加之 ViT 末层自带无仿射 LayerNorm 强制每个 Token 零均值单位方差，根本不可能全 0），在线网络 <code>E_θ</code> 若敢单方面往常数缩，损失反而会立刻暴涨。</li>
+            <li><strong>机关 2 · 信息不对称（大块时空遮挡 + 窄瓶颈预测头 `P_φ`）</strong>：预训练时视频高达 <code>75%–90%</code> 的时空区域被挖空遮挡，在线编码器只能看见残缺的 <code>10%</code> 画面，却要通过预测器 <code>P_φ</code> 猜出被遮挡未来的高层语义特征——逼迫编码器必须抓取刚体速度、重力下落与物体类别等跨时空不变量。</li>
+            <li><strong>机关 3 · 显式几何撑开正则（新一代 LeWM / VICReg 路线）</strong>：在端到端从零联训场景下，还可直接对特征批次施加<strong>方差铰链损失（强制每维标准差 <code>≥ 1</code>）+ 协方差去相关损失（强制不同维度正交不冗余）</strong>，从数学上把常数坍缩彻底焊死！</li>
+          </ul>
+        </div>
+
+        <h3>3.3 基石方程三：时空压缩视频世界模型（3D 因果 Tokenizer 与条件流匹配目标）</h3>
+        <p class="eq-bridge">为了在保留逼真视觉细节的同时把算力压进实时红线，Genie 3 与 NVIDIA Cosmos 先用 3D 因果自编码器将视频流做 <code>R_comp</code> 倍时空浓缩，再在压缩潜空间内训练动作条件流匹配（Flow Matching）或因果自回归 Transformer：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>3D Causal Spatiotemporal Compression &amp; Action-Conditioned Flow Matching</span><span>Cosmos / Genie Paradigm</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">时空压缩与插值</span>
+            <math display="block">
+              <msub><mi>R</mi><mtext>comp</mtext></msub><mo>=</mo><msub><mi>r</mi><mi>τ</mi></msub><mo>⋅</mo><msub><mi>r</mi><mi>h</mi></msub><mo>⋅</mo><msub><mi>r</mi><mi>w</mi></msub>
+              <mo>,</mo><mspace width="1.1em"/>
+              <msub><mi>z</mi><mi>u</mi></msub><mo>=</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>u</mi><mo>)</mo><msub><mi>z</mi><mn>0</mn></msub><mo>+</mo><mi>u</mi><msub><mi>z</mi><mn>1</mn></msub>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mi>z</mi><mn>0</mn></msub><mo>∼</mo><mi>𝒩</mi><mo>(</mo><mn>0</mn><mo>,</mo><mi>I</mi><mo>)</mo>
+              <mo>,</mo><mspace width="0.5em"/>
+              <mi>u</mi><mo>∼</mo><mi>𝒰</mi><mo>(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">条件速度场损失</span>
+            <math display="block">
+              <msub><mi>ℒ</mi><mtext>FM</mtext></msub><mo>(</mo><mi>θ</mi><mo>)</mo><mo>=</mo>
+              <mi>𝔼</mi><mrow><mo>[</mo>
+                <msubsup><mrow><mo>∥</mo><msub><mi>v</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>z</mi><mi>u</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>u</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mtext>hist</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>c</mi><mtext>act</mtext></msub><mo>)</mo><mo>−</mo><mo>(</mo><msub><mi>z</mi><mn>1</mn></msub><mo>−</mo><msub><mi>z</mi><mn>0</mn></msub><mo>)</mo><mo>∥</mo></mrow><mn>2</mn><mn>2</mn></msubsup>
+              <mo>]</mo></mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">变量符号</th><th style="width:24%">维度 / 典型取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mi>R</mi><mo>,</mo><mspace width="0.2em"/><mi>r</mi><mo>,</mo><mspace width="0.2em"/><mi>τ</mi><mo>,</mo><mspace width="0.2em"/><mi>h</mi><mo>,</mo><mspace width="0.2em"/><mi>w</mi></math></td>
+                <td class="num">典型 <code>4 × 8 × 8 = 256×</code>（或 <code>8×16×16 = 2048×</code>）</td>
+                <td>总时空网格压缩倍率 <math><msub><mi>R</mi><mtext>comp</mtext></msub></math>：时间轴每 <math><msub><mi>r</mi><mi>τ</mi></msub><mo>=</mo><mn>4</mn></math> 帧因果压成 1 帧潜网格，空间高宽各压 <math><msub><mi>r</mi><mi>h</mi></msub><mo>=</mo><msub><mi>r</mi><mi>w</mi></msub><mo>=</mo><mn>8</mn></math> 倍。</td>
+              </tr>
+              <tr>
+                <td><math><mi>z</mi><mo>,</mo><mspace width="0.2em"/><mi>I</mi></math>（<math><msub><mi>z</mi><mn>1</mn></msub><mo>,</mo><msub><mi>z</mi><mn>0</mn></msub><mo>,</mo><msub><mi>z</mi><mi>u</mi></msub><mo>,</mo><msub><mi>z</mi><mtext>hist</mtext></msub></math>）</td>
+                <td class="num">连续时空潜张量；单位协方差 <math><mi>I</mi></math></td>
+                <td><math><msub><mi>z</mi><mn>1</mn></msub></math> 为真实未来视频段的干净潜张量，<math><msub><mi>z</mi><mn>0</mn></msub></math> 为标准高斯纯噪声，<math><msub><mi>z</mi><mi>u</mi></msub></math> 为直线插值中间态，<math><msub><mi>z</mi><mtext>hist</mtext></msub></math> 为干净历史上下文潜帧。</td>
+              </tr>
+              <tr>
+                <td><math><mi>u</mi><mo>,</mo><mspace width="0.2em"/><mi>𝒰</mi></math></td>
+                <td class="num"><math><mi>u</mi><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math> 连续标量</td>
+                <td>流匹配去噪进度时间（注意与物理世界时间帧严格区分）：<math><mi>u</mi><mo>=</mo><mn>0</mn></math> 为纯噪声，<math><mi>u</mi><mo>=</mo><mn>1</mn></math> 为清晰未来潜码，<math><mi>𝒰</mi></math> 为均匀分布。</td>
+              </tr>
+              <tr>
+                <td><math><mi>v</mi><mo>,</mo><mspace width="0.2em"/><mi>θ</mi><mo>,</mo><mspace width="0.2em"/><mi>c</mi><mo>,</mo><mspace width="0.2em"/><mi>ℒ</mi></math>（<math><msub><mi>v</mi><mi>θ</mi></msub><mo>,</mo><msub><mi>c</mi><mtext>act</mtext></msub></math>）</td>
+                <td class="num">DiT 主干（<code>2B–14B</code> 参数）</td>
+                <td>速度场预测网络 <math><msub><mi>v</mi><mi>θ</mi></msub></math> 在动作/相机位姿/文本条件 <math><msub><mi>c</mi><mtext>act</mtext></msub></math> 引导下，学习沿直线路径从噪声指向真实潜码的恒定速度向量 <math><msub><mi>z</mi><mn>1</mn></msub><mo>−</mo><msub><mi>z</mi><mn>0</mn></msub></math>。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p style="font-size:12.6px;margin-top:4px;"><strong>算清 <code>720p @ 24 fps</code> 的实时算力账</strong>：一段未经压缩的 <code>1280 × 720</code> 高清视频每秒有 <code>24 × 1280 × 720 × 3 = 66,355,200</code>（约 <code>6.64 × 10⁷</code>）个原始通道值，直接做 Transformer 自注意力完全天方夜谭。经过 <code>4 × 8 × 8 = 256×</code> 因果时空压缩（再配合 DiT 内部 <code>2 × 2</code> Patch 打包，累计降维 <code>1024×</code>），每秒视频流瞬间缩减为仅约 <strong><code>21,600</code> 个时空 Token</strong>；结合因果 KV Cache 复用与少步蒸馏流匹配（<code>1–4</code> 步 ODE 积分），这才让 <strong>Genie 3</strong> 与实时微调版 <strong>Cosmos</strong> 跨过了 <code>20–24 fps</code> 的人类交互流畅度生死线！</p>
+
+        <h3>3.4 基石方程四：一阶解析梯度 BPTT 控制与多步想象复合误差（Compounding Error）上界</h3>
+        <p class="eq-bridge">学会世界模型 <code>f_ω</code> 后，训练策略时顺着可微动力学链式求导（BPTT）虽然极其高效，但自回归展开 <code>H</code> 步时单步拟合误差 <code>ε_m</code> 会呈几何级数膨胀——下面给出严格数学上界与手算崩溃临界点：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Analytic BPTT Policy Gradient &amp; Multi-Step Compounding Error Bound</span><span>Janner MBPO / SuperMimic</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">BPTT 解析梯度</span>
+            <math display="block">
+              <msub><mo>∇</mo><mi>ψ</mi></msub><msub><mi>J</mi><mtext>BPTT</mtext></msub><mo>(</mo><mi>ψ</mi><mo>)</mo><mo>=</mo>
+              <mi>𝔼</mi><mrow><mo>[</mo>
+                <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+                <msup><mi>γ</mi><mi>t</mi></msup>
+                <mfrac><mrow><mo>∂</mo><msub><mover><mi>r</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow><mrow><mo>∂</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow></mfrac>
+                <mfrac><mrow><mo>∂</mo><msub><mi>f</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo></mrow><mrow><mo>∂</mo><msub><mi>a</mi><mi>t</mi></msub></mrow></mfrac>
+                <mfrac><mrow><mo>∂</mo><msub><mi>π</mi><mi>ψ</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>)</mo></mrow><mrow><mo>∂</mo><mi>ψ</mi></mrow></mfrac>
+                <mo>+</mo><mtext>跨步链式项</mtext>
+              <mo>]</mo></mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">H 步复合误差界</span>
+            <math display="block">
+              <mo>∥</mo><msub><mi>f</mi><mi>ω</mi></msub><mo>(</mo><mi>s</mi><mo>,</mo><mi>a</mi><mo>)</mo><mo>−</mo><msup><mi>f</mi><mo>*</mo></msup><mo>(</mo><mi>s</mi><mo>,</mo><mi>a</mi><mo>)</mo><mo>∥</mo><mo>≤</mo><msub><mi>ε</mi><mi>m</mi></msub>
+              <mo>,</mo><mspace width="0.8em"/>
+              <mrow><mo>∥</mo><mfrac><mrow><mo>∂</mo><msub><mi>f</mi><mi>ω</mi></msub></mrow><mrow><mo>∂</mo><mi>s</mi></mrow></mfrac><mo>∥</mo></mrow><mo>≤</mo><msub><mi>L</mi><mi>f</mi></msub>
+              <mspace width="0.7em"/><mo>⟹</mo><mspace width="0.7em"/>
+              <msub><mi>e</mi><mi>H</mi></msub><mo>=</mo><mo>∥</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>H</mi></msub><mo>−</mo><msub><mi>s</mi><mi>H</mi></msub><mo>∥</mo><mo>≤</mo>
+              <msub><mi>ε</mi><mi>m</mi></msub><mfrac><mrow><msubsup><mi>L</mi><mi>f</mi><mi>H</mi></msubsup><mo>−</mo><mn>1</mn></mrow><mrow><msub><mi>L</mi><mi>f</mi></msub><mo>−</mo><mn>1</mn></mrow></mfrac>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">变量符号</th><th style="width:24%">维度 / 典型取值</th><th>人话解读与物理含义</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mo>∇</mo><mo>,</mo><mspace width="0.2em"/><mi>J</mi><mo>,</mo><mspace width="0.2em"/><mi>π</mi><mo>,</mo><mspace width="0.2em"/><mi>ψ</mi><mo>,</mo><mspace width="0.2em"/><mi>γ</mi></math></td>
+                <td class="num"><math><mi>γ</mi><mo>∈</mo><mo>[</mo><mn>0.97</mn><mo>,</mo><mn>0.997</mn><mo>]</mo></math></td>
+                <td>策略期望回报目标 <math><msub><mi>J</mi><mtext>BPTT</mtext></msub></math> 对策略网络 <math><msub><mi>π</mi><mi>ψ</mi></msub></math> 参数 <math><mi>ψ</mi></math> 的一阶解析梯度算子 <math><msub><mo>∇</mo><mi>ψ</mi></msub></math>；<math><mi>γ</mi></math> 为时间折扣因子。</td>
+              </tr>
+              <tr>
+                <td><math><mi>f</mi><mo>,</mo><mspace width="0.2em"/><mi>ω</mi><mo>,</mo><mspace width="0.2em"/><msup><mi>f</mi><mo>*</mo></msup><mo>,</mo><mspace width="0.2em"/><mover><mi>r</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><mover><mi>s</mi><mo>^</mo></mover></math></td>
+                <td class="num">冻结世界模型权重 <math><mi>ω</mi></math></td>
+                <td>学习到的可微动力学函数 <math><msub><mi>f</mi><mi>ω</mi></msub></math> 与真实物理动力学 <math><msup><mi>f</mi><mo>*</mo></msup></math>；其雅可比矩阵 <math><mo>∂</mo><msub><mi>f</mi><mi>ω</mi></msub><mo>/</mo><mo>∂</mo><msub><mi>a</mi><mi>t</mi></msub></math> 直接告诉策略“哪个关节多使一分劲能让下一步奖励 <math><msub><mover><mi>r</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></math> 涨最多”。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ε</mi><mo>,</mo><mspace width="0.2em"/><mi>m</mi></math>（<math><msub><mi>ε</mi><mi>m</mi></msub></math>）</td>
+                <td class="num">典型归一化误差 <code>0.005–0.02</code></td>
+                <td>世界模型的<strong>单步局部预测误差上界</strong>（即使单步高达 99% 精度，仍存在 <code>0.01</code> 量级的残余逼近误差）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>L</mi></math>（<math><msub><mi>L</mi><mi>f</mi></msub></math>）</td>
+                <td class="num">不稳定/接触系统常 <code>&gt; 1.0</code></td>
+                <td>闭环状态转移的 <strong>Lipschitz 灵敏度常数</strong>：当 <math><msub><mi>L</mi><mi>f</mi></msub><mo>&gt;</mo><mn>1</mn></math>（如倒立摆倾倒、足底碰撞擦边），上一步微小的状态偏差会在下一步被放大 <math><msub><mi>L</mi><mi>f</mi></msub></math> 倍。</td>
+              </tr>
+              <tr>
+                <td><math><mi>e</mi><mo>,</mo><mspace width="0.2em"/><mi>H</mi></math>（<math><msub><mi>e</mi><mi>H</mi></msub></math>）</td>
+                <td class="num">典型安全窗 <math><mi>H</mi><mo>=</mo><mn>15</mn><mo>∼</mo><mn>32</mn></math></td>
+                <td>自回归闭眼滚动到第 <math><mi>H</mi></math> 步时的累积状态偏离误差 <math><msub><mi>e</mi><mi>H</mi></msub></math>（由递推不等式 <math><msub><mi>e</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>≤</mo><msub><mi>L</mi><mi>f</mi></msub><msub><mi>e</mi><mi>t</mi></msub><mo>+</mo><msub><mi>ε</mi><mi>m</mi></msub></math> 等比求和严格导出）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">手算算例 2 · 复合误差雪崩：单步仅偏 0.01，为什么连滚 100 步会炸飞 27,485 倍？</div>
+          <p style="margin:0 0 6px;">为什么全世界最顶尖的世界模型（DreamerV3 选 <code>H = 15</code>、TD-MPC2 选 <code>H = 3–5</code>、<a href="supermimic-deep.html">SuperMimic</a> 选 <code>H = 32</code>）都不敢在脑海里一口气连滚几百步？让我们把一组极其温和的真实量级数字代入上面的几何级数公式 <code>e_H ≤ ε_m (L_fᴴ − 1) / (L_f − 1)</code> 亲手算一遍：</p>
+          <p style="margin:0 0 6px;">设状态已做零均值单位标准差归一化（即误差达到 <code>1.0</code> 意味着预测状态已经偏出一个完整分布宽度，彻底失真），单步模型精度极高 <strong><code>ε_m = 0.01</code></strong>（单步仅偏 1%），双足动态行走每步微小扰动自然放大 8%，即 <strong><code>L_f = 1.08</code></strong>（分母 <code>L_f − 1 = 0.08</code>，系数 <code>ε_m / 0.08 = 0.125</code>）：</p>
+          <ul style="margin:0 0 6px;">
+            <li><strong>展开 <code>H = 8</code> 步（<code>0.16 秒 @ 50 Hz</code>）</strong>：<code>1.08⁸ ≈ 1.8509</code> → <code>e₈ ≤ 0.125 × (1.8509 − 1) = <strong>0.106</strong></code>（仅放大 <code>10.6×</code>，轨迹物理细节高度可信，正对应 SuperMimic 世界模型训练窗口 <code>k = 8</code>！）；</li>
+            <li><strong>展开 <code>H = 15</code> 步（DreamerV3 经典想象视界）</strong>：<code>1.08¹⁵ ≈ 3.1722</code> → <code>e₁₅ ≤ 0.125 × (3.1722 − 1) = <strong>0.272</strong></code>（仍在高信噪比安全区内）；</li>
+            <li><strong>展开 <code>H = 32</code> 步（SuperMimic BPTT 视界，<code>0.64 秒</code>）</strong>：<code>1.08³² ≈ 11.737</code> → <code>e₃₂ ≤ 0.125 × (11.737 − 1) = <strong>1.342</strong></code>（刚好触及归一化分布边缘，再往后推信噪比急剧恶化！）；</li>
+            <li><strong>强行展开 <code>H = 100</code> 步（仅 <code>2.0 秒</code>）</strong>：<code>1.08¹⁰⁰ ≈ 2,199.76</code> → <code>e₁₀₀ ≤ 0.125 × 2,198.76 = <strong>274.85</strong></code>（相比单步误差 <code>0.01</code> 暴增了整整 <strong><code>27,485 倍</code></strong>！若继续滚到 <code>H = 130</code> 步，误差上界更飙升至 <strong><code>2,766</code></strong>，机器人早已在幻觉中飞出大气层！）。</li>
+          </ul>
+          <p style="margin:0;color:var(--muted);font-size:12.1px;"><strong>工程黄金铁律</strong>：这就是<strong>“短视界自回归截断（<code>H = 15–32</code>）+ 终端价值函数 <code>V(s_H)</code> 兜底”</strong>成为现代世界模型标准范式的数学根源——近处 <code>0.5</code> 秒靠世界模型精细推演力学因果，<code>0.5</code> 秒以外的长远收益交给不会自回归累乘误差的 Critic 网络一眼估出！</p>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-matrix">
+        <div class="sec-head">
+          <h2>4. 2018–2026 十大里程碑世界模型全维横评表与算力效率对比</h2>
+          <span class="badge badge-muted">跨学派十强参数矩阵 · 真实线性比例条形图</span>
+        </div>
+
+        <p>下表纵览 2018 年开山之作至 2026 年最新具身 SOTA 的十大代表性工作，帮你一眼定位每篇论文所属学派、潜空间形态、动作控制粒度与开源可用性：</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:16%">模型与年份</th>
+                <th style="width:11%">所属学派</th>
+                <th style="width:18%">训练数据规模</th>
+                <th style="width:18%">内部状态 / 表征类型</th>
+                <th style="width:19%">动作控制与规划求解方式</th>
+                <th>实时帧率与开源状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>World Models</strong><br /><span style="color:var(--muted);font-size:11px;">Ha &amp; Schmidhuber '18</span></td>
+                <td>学派 A（Map）</td>
+                <td>单游戏约 <code>10,000</code> 局随机采样帧</td>
+                <td>高斯 VAE（<code>32d</code>）+ MDN-RNN（<code>256d</code> 混合高斯）</td>
+                <td>支持连续动作；梦境内 CMA-ES 进化搜索 <code>867</code> 参数控制器</td>
+                <td><span class="num">&gt;100 fps</span><br />开源复现极丰富</td>
+              </tr>
+              <tr>
+                <td><strong>MuZero</strong><br /><span style="color:var(--muted);font-size:11px;">DeepMind Nature '20</span></td>
+                <td>学派 A（Map）</td>
+                <td>在线自对弈 / 环境交互回放缓冲</td>
+                <td>无图像重构抽象隐状态（仅受价值/奖励/策略监督）</td>
+                <td>支持离散动作；潜空间蒙特卡洛树搜索（MCTS）前瞻规划</td>
+                <td><span class="num">10–50 Hz</span>（视树深）<br />社区开源（EfficientZero）</td>
+              </tr>
+              <tr>
+                <td><strong>TD-MPC2</strong><br /><span style="color:var(--muted);font-size:11px;">Hansen et al. ICLR '24</span></td>
+                <td>学派 A（Map）</td>
+                <td>单任务至多任务（<code>104</code> 任务共享 <code>317M</code> 模型）</td>
+                <td>无解码器确定性 SimNorm 归一化潜向量（<code>512d</code>）</td>
+                <td>支持连续高维关节动作（人形/灵巧手）；在线 MPPI 局部轨迹规划</td>
+                <td><span class="num">20–50 Hz</span><br /><code>nicklashansen/tdmpc2</code></td>
+              </tr>
+              <tr>
+                <td><strong>DreamerV3</strong><br /><span style="color:var(--muted);font-size:11px;">Hafner et al. Nature '25</span></td>
+                <td>学派 A（Map）</td>
+                <td>纯在线交互（百万至亿步，单套固定超参）</td>
+                <td>RSSM：GRU 确定性记忆 + <code>32×32</code> 离散分类潜变量</td>
+                <td>支持离散与连续动作；<code>H = 15</code> 步想象轨迹 Actor-Critic 策略更新</td>
+                <td><span class="num">50+ Hz</span>（策略推理）<br /><code>danijar/dreamerv3</code></td>
+              </tr>
+              <tr>
+                <td><strong>OpenAI Sora</strong><br /><span style="color:var(--muted);font-size:11px;">Brooks et al. '24</span></td>
+                <td>学派 B（Mirror）</td>
+                <td>互联网级超大规模图文视频库（未公开）</td>
+                <td>连续 3D 时空视觉块（Spacetime Latent Patches）</td>
+                <td>仅支持文本/首帧弱条件，<strong>缺乏逐帧精确机器人动作接口</strong></td>
+                <td><span class="num">&lt;1 fps</span>（离线多步扩散）<br />闭源商业服务</td>
+              </tr>
+              <tr>
+                <td><strong>NVIDIA Cosmos</strong><br /><span style="color:var(--muted);font-size:11px;">NVIDIA '25</span></td>
+                <td>学派 B（Mirror）</td>
+                <td><code>2,000 万小时</code>物理世界视频（<code>9,000T</code> Token）</td>
+                <td>因果连续/离散 3D 时空 Token（<code>8×8×4</code> 至 <code>16×16×8</code>）</td>
+                <td>后训练支持相机位姿、方向盘轨迹与机械臂动作条件视频生成</td>
+                <td><span class="num">4–20+ fps</span>（视蒸馏步数）<br /><code>nvidia-cosmos</code> 全栈开源</td>
+              </tr>
+              <tr>
+                <td><strong>Meta V-JEPA 2-AC</strong><br /><span style="color:var(--muted);font-size:11px;">Assran et al. '25</span></td>
+                <td>学派 A+（Map）</td>
+                <td><code>100 万小时</code>无标签视频 + <code>62h</code> DROID 机械臂视频</td>
+                <td>无像素解码 ViT 视觉特征块 + <code>300M</code> 动作条件预测器</td>
+                <td>支持 7-DoF 末端位姿干预；测试期零样本 CEM 规划最小化目标图距离</td>
+                <td><span class="num">~10 Hz</span>（CEM 在线规划）<br /><code>facebookresearch/vjepa2</code></td>
+              </tr>
+              <tr>
+                <td><strong>DeepMind Genie 3</strong><br /><span style="color:var(--muted);font-size:11px;">Ball et al. '25</span></td>
+                <td>学派 B（Mirror）</td>
+                <td>大规模动态 3D/视频交互数据集（闭源）</td>
+                <td>因果自回归时空潜帧 + 长上下文空间记忆缓存</td>
+                <td>支持逐帧实时导航按键动作 + 自然语言实时改写世界事件（可接 SIMA 智能体）</td>
+                <td><span class="num best">24 fps @ 720p</span> 实时交互<br />闭源研究预览</td>
+              </tr>
+              <tr>
+                <td><strong><a href="supermimic.html">SuperMimic</a></strong><br /><span style="color:var(--muted);font-size:11px;">CoRL '26 Best Paper</span></td>
+                <td>学派 C（Law）</td>
+                <td><code>264.56 小时</code>清洗动捕 + 在线仿真环形缓冲</td>
+                <td>骨盆局部无奇异物理状态 <code>ℝ⁶⁸</code> + 半隐式欧拉速度积分</td>
+                <td>支持 29-DoF 全身关节指令；冻结模型展开 <code>H = 32</code> 步一阶 BPTT 解析求导</td>
+                <td><span class="num best">50 Hz</span> 真机部署（训练提速千倍）<br /><code>HybridRobotics/supermimic</code></td>
+              </tr>
+              <tr>
+                <td><strong>DynaMimic</strong><br /><span style="color:var(--muted);font-size:11px;">2026 物理混合派</span></td>
+                <td>学派 C（Law）</td>
+                <td>分钟级在线采样迭代（单卡分钟级收敛单技能）</td>
+                <td>刚体广义坐标 + 闭式拉格朗日惯性矩阵 <code>M(q)</code> 物理骨架</td>
+                <td>网络仅预测地面接触残差力，经可微动力学半隐式积分反传一阶策略梯度</td>
+                <td><span class="num best">50 Hz</span> 真机零样本跟踪<br />详见本站<a href="../surveys/humanoid-motion-tracking-world-models.html">人形横评</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">各路线闭环推理/交互帧率对比（统一满刻度：60 Hz = 100% 真实线性比例）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>DreamerV3 / SuperMimic 紧凑潜状态策略推理</span><strong>50.0 Hz</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:83.3%;background:var(--green)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>DeepMind Genie 3 实时 720p 自回归交互世界</span><strong>24.0 Hz</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:40.0%;background:var(--accent)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>V-JEPA 2-AC 视觉潜空间在线 CEM 多步规划</span><strong>10.0 Hz</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:16.7%;background:var(--purple)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Cosmos-Predict2-2B 多步未蒸馏视频扩散生成</span><strong>4.5 Hz</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:7.5%;background:var(--amber)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>全分辨率离线视频扩散（如初代 Sora 1080p）</span><strong>0.4 Hz</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:0.7%;background:var(--red)"></div></div>
+            </div>
+            <p style="margin:6px 0 0;font-size:11.6px;color:var(--muted);">注：全部折算至同一 <code>0–60 Hz (fps)</code> 线性标尺；电机底层力控需 <code>200–1000 Hz</code>，故视觉世界模型不可直接裸驱关节电机。</p>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">LAFAN1 人形全身控制训练算力对比（统一满刻度：32 H100 GPU-h = 100% 线性比例）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>SuperMimic 可微世界模型 + H=32 解析梯度 BPTT</span><strong>1.2 GPU-h</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:3.75%;background:var(--green)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>SuperMimic 无 Critic 消融（被迫拉长至 H=64）</span><strong>3.8 GPU-h</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:11.9%;background:var(--accent)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>PPO-WM（在同一个世界模型上跑零阶 PPO）</span><strong>14.5 GPU-h</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:45.3%;background:var(--amber)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>PPO-Sim（传统刚体仿真零阶 PPO，4×H100 跑 8h 仍未达标）</span><strong>32.0 GPU-h</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--red)"></div></div>
+            </div>
+            <p style="margin:6px 0 0;font-size:11.6px;color:var(--muted);">数据源自 <a href="supermimic.html">SuperMimic</a> 受控实验：<code>1.2 vs 14.5 GPU-h</code> 证明世界模型省算力的头号功臣是<strong>一阶解析梯度</strong>而非单纯前推变快。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-embodied">
+        <div class="sec-head">
+          <h2>5. 世界模型在机器人与自动驾驶中的四大真实落地用法</h2>
+          <span class="badge badge-muted">工业界怎么用 · 三频解耦分层架构图</span>
+        </div>
+
+        <p>脱离应用场景空谈“谁才是真世界模型”毫无意义。在 2025–2026 年的一线具身机器人与自动驾驶研发体系中，上述三大学派并不是互相取代的关系，而是各司其职嵌入以下<strong>四大工业级工作流</strong>：</p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">用法 1 · 充当“可微物理代练场”百倍加速策略训练</div>
+            <p style="margin:0;font-size:12.4px;"><strong>痛点</strong>：全尺寸人形机器人空翻、爬起涉及复杂躯干接触，PPO 在物理引擎里盲试动辄烧掉上万 GPU 小时。<br /><strong>解法</strong>：用少量真实仿真或真机回放训练状态空间世界模型（如 <a href="supermimic-deep.html">SuperMimic</a>、<a href="../motion/holomotion-v15-v21.html">HoloMotion-2</a>），离线或在线展开 <code>H = 16–32</code> 步一阶 BPTT 更新小脑控制网。真机存在摩擦/电机齿隙误差时，还可用几分钟真机数据微调<strong>残差世界模型（Residual World Model）</strong>专门弥合 Sim2Real 鸿沟。</p>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">用法 2 · 充当“测试期零样本大脑规划器（MPC / CEM）”</div>
+            <p style="margin:0;font-size:12.4px;"><strong>痛点</strong>：家庭服务机器人面对没见过的杯子、抹布和杂乱桌面，不可能为每件新物品现写奖励函数重训 RL。<br /><strong>解法</strong>：采用 <strong>V-JEPA 2-AC</strong> 或 <strong>TD-MPC2</strong> 路线，只给机器人看一张“桌子收拾干净后的目标图 <code>o_goal</code>”，规划器在线并行随机采样几百条候选机械臂轨迹，让世界模型在潜空间快进推演 <code>5–15</code> 步，挑出末端特征最接近目标图的第一步动作执行，下一步收到新画面再滚动重规划（Receding Horizon MPC）。</p>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">用法 3 · 充当“长尾险情闭环神经仿真器”测试智驾与 VLA</div>
+            <p style="margin:0;font-size:12.4px;"><strong>痛点</strong>：自动驾驶 99.99% 路测都是平淡直行，真正致命的“逆行电动车鬼探头、结冰桥面连环追尾”在真实路采里万里挑一，且路采日志无法响应自车变道。<br /><strong>解法</strong>：用 <strong>NVIDIA Cosmos</strong>、Waymo World Model 或 UniSim 将真实路采切片改写天气/光照与交通参与者激进程度，构建<strong>像素级闭环考场</strong>——智驾策略每打一把方向盘，视频世界模型实时渲染自车新视角画面与旁车博弈反馈，零实车风险完成百万公里压力测试与合成数据增广。</p>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">用法 4 · 快慢三系统协同（跨 10 Hz → 50 Hz → 1000 Hz 频率桥接）</div>
+            <p style="margin:0;font-size:12.4px;"><strong>痛点</strong>：几十亿参数的视觉世界模型推演一次要 <code>40–100 ms（10–24 Hz）</code>，而双足机器人只要断粮 <code>20 ms</code> 就会失衡拍地！<br /><strong>解法</strong>：工业真机绝不让慢速视觉世界模型直连电机，而是采用下方所示的<strong>异步三频分层架构</strong>：慢速大脑（<code>10–24 Hz</code>）推演高层视觉潜目标或未来航点，中频运动小脑（<code>50–100 Hz</code>）将其翻译成全身协调动作，高频脊髓 PD 环（<code>200–1000 Hz</code>）实时输出顺应力矩。</p>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <div class="diag-head">
+            <div style="font-size:12px;font-weight:700;color:var(--text);">具身真机快慢三系统协同部署架构（Bridging the 10 Hz – 1000 Hz Frequency Gap）</div>
+            <div class="diag-legend">
+              <span class="leg-item"><span class="leg-dot" style="background:var(--accent)"></span>System 2 视觉世界模型规划</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--green)"></span>System 1 全身策略小脑</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--amber)"></span>System 0 高频硬件阻抗环</span>
+            </div>
+          </div>
+          <svg class="diag-svg" viewBox="0 0 720 198" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="e-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" />
+              </marker>
+              <marker id="e-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)" />
+              </marker>
+              <marker id="e-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
+              </marker>
+              <marker id="e-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)" />
+              </marker>
+            </defs>
+
+            <rect x="16" y="18" width="206" height="120" class="box-mpc" />
+            <text x="28" y="38" class="t-k">SYSTEM 2 · 慢速大脑 (10–24 Hz)</text>
+            <text x="28" y="58" class="t-h">视觉世界模型 / WAM 规划器</text>
+            <text x="28" y="77" class="t-s">V-JEPA 2-AC / Cosmos / Genie</text>
+            <text x="28" y="95" class="t-s">脑内推演未来 1–3 秒避障与接触</text>
+            <text x="28" y="114" class="t-lbl">下发潜空间子目标 z_goal / 轨迹块</text>
+
+            <path d="M 222 78 L 256 78" class="arr-mpc" marker-end="url(#e-blue)" />
+
+            <rect x="258" y="18" width="206" height="120" class="box-rl" />
+            <text x="270" y="38" class="t-k" style="fill:var(--green);">SYSTEM 1 · 运动小脑 (50–100 Hz)</text>
+            <text x="270" y="58" class="t-h">全身控制策略 (WBC Policy)</text>
+            <text x="270" y="77" class="t-s">SuperMimic / HoloMotion / BFM</text>
+            <text x="270" y="95" class="t-s">由可微物理世界模型 BPTT 预训练</text>
+            <text x="270" y="114" class="t-lbl">输出关节目标角设定点 q_sp (29d)</text>
+
+            <path d="M 464 78 L 498 78" class="arr-rl" marker-end="url(#e-amber)" />
+
+            <rect x="500" y="18" width="204" height="120" class="box-blend" />
+            <text x="512" y="38" class="t-k" style="fill:var(--amber);">SYSTEM 0 · 脊髓反射 (200–1000 Hz)</text>
+            <text x="512" y="58" class="t-h">电机固件阻抗 / 低增益 PD</text>
+            <text x="512" y="77" class="t-s">τ = K_p(q_sp − q) − K_d q̇</text>
+            <text x="512" y="95" class="t-s">柔顺吸收落地冲击 + 真实物理接触</text>
+            <text x="512" y="114" class="t-lbl">实时采集关节编码器、IMU 与双目相机</text>
+
+            <!-- Inner fast loop: System 0 -> System 1 -->
+            <path d="M 556 138 L 556 158 L 361 158 L 361 140" class="arr-rl" marker-end="url(#e-green)" />
+            <text x="374" y="153" class="t-lbl">高速本体姿态反馈 o_prop (200 Hz)</text>
+
+            <!-- Outer asynchronous visual loop: System 0 -> System 2 -->
+            <path d="M 652 138 L 652 182 L 119 182 L 119 140" class="arr-dash" marker-end="url(#e-purple)" />
+            <text x="150" y="176" class="t-lbl">RGB-D 视觉流异步回传 (15–30 Hz)，三频解耦彻底消除大模型推理延迟导致的失衡摔机</text>
+          </svg>
+        </div>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="sec-hands-on">
+        <div class="sec-head">
+          <h2>6. 从零入门与开源实战路线图（按硬件门槛分三级）</h2>
+          <span class="badge badge-muted">消费级笔记本 → 单张 RTX 4090 → H100 具身前沿</span>
+        </div>
+
+        <p>很多读者容易一上来就去拉取几十 GB 的百亿视频模型权重，结果卡死在环境编译上。最高效的学习路径是<strong>先在笔记本上跑通百行级潜空间做梦闭环，再上单卡复现视觉 MBRL 与 JEPA 规划，最后切入全尺寸人形与视频基座</strong>：</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:14%">进阶等级</th>
+                <th style="width:18%">硬件门槛</th>
+                <th style="width:28%">核心必读文献与开源仓库</th>
+                <th>动手实验目标与过关检验标准</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Level 1</strong><br /><span class="badge badge-green">直觉筑基</span></td>
+                <td class="num">CPU / 8 GB 消费级显卡<br />（1–3 小时跑通）</td>
+                <td>
+                  1. Ha &amp; Schmidhuber 交互博客 <a href="https://worldmodels.github.io" target="_blank" rel="noopener">worldmodels.github.io</a><br />
+                  2. <code>nicklashansen/tdmpc2</code>（ICLR '24）
+                </td>
+                <td>亲眼观察 VAE + RNN 梦境渲染画面与真实 CarRacing 的偏差；用单张消费卡在 DeepMind Control Suite 上跑通无解码器 <code>TD-MPC2</code> 连续控制，验证短视界 <code>H = 3</code> MPPI 规划如何击败 SAC。</td>
+              </tr>
+              <tr>
+                <td><strong>Level 2</strong><br /><span class="badge badge-blue">视觉与表征</span></td>
+                <td class="num">1× RTX 3090 / 4090<br />（24 GB 显存）</td>
+                <td>
+                  1. <code>danijar/dreamerv3</code>（JAX 官方库）或 <code>NM512/dreamerv3-torch</code><br />
+                  2. <code>facebookresearch/vjepa2</code>（含 <code>V-JEPA 2-AC</code> 权重与规划器 Notebook）
+                </td>
+                <td>在像素输入任务上亲手消融 <code>β_dyn = 0.5 / β_rep = 0.1</code> 与 <code>symlog</code> 的稳定性作用；加载官方开源的 <code>V-JEPA 2-AC</code> 预训练检查点，在仿真机械臂或单目视频上运行 CEM 目标图像距离规划。</td>
+              </tr>
+              <tr>
+                <td><strong>Level 3</strong><br /><span class="badge badge-muted">具身与基座</span></td>
+                <td class="num">1–2× A100 / H100<br />（80 GB 显存）</td>
+                <td>
+                  1. <code>HybridRobotics/supermimic</code>（配合本站<a href="supermimic-deep.html">源码逐文件走读</a>）<br />
+                  2. <code>nvidia-cosmos/cosmos-predict2</code> &amp; <code>cosmos-transfer2</code>
+                </td>
+                <td>在 <code>mjlab</code> 中用单张 H100 跑通 <code>SuperMimic-GenCoord-G1</code> 全身动作跟踪，对比 <code>k = 8</code> 世界模型误差与 <code>H = 32</code> 软存活 BPTT 曲线；或基于 Cosmos 预训练 Tokenizer 微调自定义机器人视角的动作条件视频生成。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 7 -->
+      <section class="card" id="sec-redteam">
+        <div class="sec-head">
+          <h2>7. 红队硬核审视：世界模型的四大未解死穴与四层证据边界</h2>
+          <span class="badge badge-muted">拒绝神话炒作 · 剖析 2026 真实技术天花板</span>
+        </div>
+
+        <p>当营销号把每一段炫酷的 AI 生成视频都吹成“通用物理引擎终结者”时，作为一线研究者与架构师，必须清醒看穿当前世界模型尚未攻克的<strong>四大底层死穴</strong>：</p>
+
+        <div class="callout callout-red">
+          <div class="callout-title">红队预警：当前世界模型尚未解决的四大核心瓶颈</div>
+          <ul class="risk-list">
+            <li><strong>死穴 1 · 视觉逼真 ≠ 物理守恒（Photorealism ≠ Physical Consistency）：</strong>扩散视频模型优化的是人类肉眼感知的统计纹理似然，内部<strong>没有任何刚体不可穿透、质量守恒、动量/能量守恒或库仑摩擦锥的硬代数约束</strong>。研究实测表明，像素生成模型常在遮挡交互中出现杯子凭空穿手、玻璃未受撞击自行碎裂、斜坡滚球反重力加速等“高画质物理幻觉”，直接拿来做精密力控训练极易误导策略。</li>
+            <li><strong>死穴 2 · 模型利用与幻觉钻空子（Model Exploitation / Adversarial Policy Hacking）：</strong>当强化学习策略在世界模型的“梦境”里用梯度或搜索疯狂寻优时，策略本质上是一个<strong>针对世界模型漏洞的对抗攻击器</strong>！只要世界模型在某个罕见关节角度上误把奖励高估了 <code>20%</code>，策略就会精准把状态推入该分布外（OOD）盲区刷出天文数字的“虚假梦境高分”，一上真机立刻原地抽搐摔倒。这也是为什么工业界必须依赖<strong>短视界截断、模型集成不确定性惩罚（MOPO）或像 SuperMimic 那样高频交替采集真实仿真数据在线校准世界模型</strong>。</li>
+            <li><strong>死穴 3 · 被动观测视频的因果混淆（<code>P(oₜ₊₁ | oₜ)</code> ≠ <code>P(oₜ₊₁ | oₜ, do(aₜ))</code>）：</strong>互联网上有上百亿小时人类切菜、拧瓶盖的第一视角视频，但视频里<strong>没有记录手指施加了多少牛顿的夹持力，更存在严重的观测混杂（Confounder）</strong>！经典例子：被动行车视频里“刹车灯亮起”与“车辆减速”总是同时出现，纯观测模型很容易得出“只要点亮车尾红灯泡就能让汽车停下来”的荒谬伪因果。没有带真实动作标签（或主动试错探索）的数据介入，纯看视频永远学不全真正的干预动力学 <code>do(aₜ)</code>。</li>
+            <li><strong>死穴 4 · 视频指标与具身控制成功率的严重脱节（评测基准撕裂）：</strong>计算机视觉界习惯用 FVD、PSNR、LPIPS 给世界模型打分，但一张背景树叶模糊、PSNR 很低的预测图可能完美算准了机械臂与杯柄的 <code>2 mm</code> 接触间隙；反之 FVD 排名第一的超清视频可能把关键接触点画偏 <code>2 cm</code> 导致抓取 100% 失败。跨学派统一的<strong>物理因果与闭环控制基准（如 WorldArena / PhyWorld 方向）</strong>仍处于早期建设阶段。</li>
+          </ul>
+        </div>
+
+        <h3>延伸精读：站内关联深度笔记导航</h3>
+        <ul>
+          <li><strong>具身可微世界模型标杆</strong>：<a href="supermimic.html">SuperMimic 专家速查版</a> ↔ <a href="supermimic-deep.html">SuperMimic 零基础全栈精讲版</a>（深入 Bryson 损失加权、骨盆局部无奇异状态表征与软存活梯度推导）。</li>
+          <li><strong>人形全身跟踪三代范式全景</strong>：<a href="../surveys/humanoid-motion-tracking-world-models.html">专题横评：人形全身动作跟踪与可微世界模型演进（2024–2026）</a>（横评 11 篇代表作，对比纯黑盒 RL、纯神经网络世界模型与拉格朗日物理混合世界模型 DynaMimic）。</li>
+          <li><strong>工业级万小时规模化与闭环后训练</strong>：<a href="../motion/holomotion-v15-v21.html">HoloMotion v1.5 &amp; v2.1 深度解析</a>（看可微世界模型如何赋能流匹配生成式策略完成在线 RL 提分 <code>+56.9%</code>）。</li>
+          <li><strong>无需逐步滚动的无限视界表征对偶路线</strong>：<a href="../rl/bfm-zero.html">BFM-Zero 深度解析（ICLR 2026）</a>（对比前向-后向无监督 RL 如何用双线性后继特征绕开多步复合误差，直接解锁 29-DoF 人形零样本目标与奖励提示）。</li>
+        </ul>
+
+        <details class="fold">
+          <summary>四层证据溯源与核验边界（点击展开）</summary>
+          <ul>
+            <li><strong>第一层 · 奠基与潜空间表征文献核验</strong>：Ha &amp; Schmidhuber, <em>World Models</em>（<code>arXiv:1803.10122</code>, NeurIPS 2018）；Schrittwieser et al., <em>MuZero</em>（<code>Nature 588</code>, 2020）；Hansen et al., <em>TD-MPC2</em>（<code>arXiv:2310.16828</code>, ICLR 2024）；Hafner et al., <em>Mastering Diverse Control Tasks through World Models / DreamerV3</em>（<code>arXiv:2301.04104</code>, <code>Nature</code> 2025）；Assran et al., <em>V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning</em>（<code>arXiv:2506.09985</code>, 2025，核验 <code>1M+</code> 小时预训练与 <code>62h</code> DROID 机械臂零样本规划设定）。</li>
+            <li><strong>第二层 · 时空交互视频世界基座核验</strong>：Yang et al., <em>UniSim: Learning Interactive Real-World Simulators</em>（ICLR 2024）；NVIDIA, <em>Cosmos World Foundation Model Platform for Physical AI</em>（<code>arXiv:2501.03575</code>, 2025，核验 <code>20M</code> 小时视频与因果时空 Tokenizer 压缩规格）；Google DeepMind, <em>Genie 3: A New Frontier for World Models</em>（2025 官方技术报告，核验 <code>720p @ 24 fps</code> 实时交互与分钟级空间一致性边界）。</li>
+            <li><strong>第三层 · 具身可微动力学与源码级核验</strong>：SuperMimic（<code>arXiv:2610.28480</code>, CoRL 2026 Best Paper）及官方仓库 <code>HybridRobotics/supermimic</code>；HoloMotion-2（<code>arXiv:2611.39976</code>）；Janner et al., <em>When to Trust Your Model: Model-Based Policy Optimization (MBPO)</em>（NeurIPS 2019，多步分支截断与复合误差理论源头）。</li>
+            <li><strong>第四层 · 手算算例与图表口径边界</strong>：第 <code>0.3</code> 节 1D 结冰悬崖算例与第 <code>3.4</code> 节 Lipschitz 复合误差算例（<code>ε_m = 0.01, L_f = 1.08</code>）为严格代数构造的教学验算模型，用于直观揭示反事实多步规划与自回归误差指数增长机理；第 <code>4</code> 章帧率条形图代表各模型典型单流闭环推理/控制工作点（具体吞吐随分辨率、参数规模与去噪蒸馏步数浮动）。</li>
+          </ul>
+        </details>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js" defer></script>
+</body>
+</html>
