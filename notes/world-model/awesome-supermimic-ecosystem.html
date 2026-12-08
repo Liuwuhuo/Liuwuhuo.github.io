@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>专题精讲：Awesome SuperMimic 开源生态全景——1 个可微世界模型如何裂变出 7 大方向 46 个具身控制项目</title>
+  <meta name="note-title" content="专题精讲：Awesome SuperMimic 开源生态全景——1 个可微世界模型如何裂变出 7 大方向 46 个具身控制项目" />
+  <meta name="description" content="基于 awesome-supermimic (@019ae46) 的全生态深度拆解：覆盖 1 个官方仓库与 46 个社区项目在 7 大方向上的技术裂变、Speedrun 分钟级极速训练工程（52s 跑完 LAFAN1 / 14m 跑完 BONES-SEED）、地形/灵巧手/700 肌肉/跨本体四大数学扩展，以及排行榜口径与真机泛化红队审计。" />
+  <meta name="category" content="world-model" />
+  <meta name="tags" content="Awesome SuperMimic, World Model, BPTT, Speedrun, Terrain, Dexterous Manipulation, Muscle Control, MorphMimic, Sim2Real" />
+  <meta name="date" content="2026-12-08" />
+  <meta name="arxiv" content="none" />
+  <meta name="venue" content="开源生态全景专题 · 1 官方 + 46 社区项目核查 (@019ae46)" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="supermimic.html">← 原文深读</a>
+        <a class="chip-btn chip-btn-primary" href="supermimic-deep.html">← 原文零基础精讲</a>
+        <a class="chip-btn" href="https://github.com/miao-org/awesome-supermimic" target="_blank" rel="noopener">Awesome 仓库</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2610.28480" target="_blank" rel="noopener">arXiv:2610.28480</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">专题目录</div>
+      <ul>
+        <li><a href="#sec-prereq">0. 生态爆发与硬件选型图</a></li>
+        <li><a href="#sec-svg">1. 7 大方向裂变全景图</a></li>
+        <li><a href="#sec-speedrun">2. Speedrun 极速训练拆解</a></li>
+        <li><a href="#sec-math">3. 四大数学扩展与 1:1 表</a></li>
+        <li><a href="#sec-landscape">4. 六大跨界突破与全量核查表</a></li>
+        <li><a href="#sec-redteam">5. 红队审计与榜单避坑铁律</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">开源生态全景专题</span>
+          <span class="badge badge-green">1 官方 + 46 社区项目逐项核查 (@019ae46)</span>
+          <span class="badge badge-muted">7 大演化方向</span>
+          <span class="badge badge-muted">2026-12-08</span>
+        </div>
+        <h1>Awesome SuperMimic 开源生态全景：1 个可微世界模型如何裂变出 7 大方向 46 个具身控制项目</h1>
+        <p class="subtitle">在 2026 年 11 月官方代码开源后不到一个月，<code>miao-org/awesome-supermimic</code> 就汇集了 <code>46</code> 个活跃社区分支。开发者不再只把 SuperMimic 当作“人形舞蹈复现脚本”，而是将它的<strong>“低成本在线世界模型 + 短时想象 BPTT”</strong>拆成了人形极速跑分、3D 感知爬楼、灵巧手高频接触、700 块肌肉驱动乃至 VLA 潜空间引导的通用可微底座。本专题聚焦生态全景与跨领域数学扩展（原论文 <code>Eq. 1–3</code> 与官方源码逐文件走读请直接切至 <a href="supermimic.html">原文深读</a> / <a href="supermimic-deep.html">零基础精讲</a>）。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">1 + 46 仓库</div>
+            <div class="kpi-lbl">1 个官方仓 + 46 个可访问社区仓（横跨 7 大具身研究方向）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">51.6 s / 13.8 m</div>
+            <div class="kpi-lbl">LAFAN1 4×H100 仅 0.86 分 · BONES-SEED 单卡 5090 仅 13.8 分</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">10+ 机器人本体</div>
+            <div class="kpi-lbl">G1/H1/H2/A3/X2/T2/Oli/E1/Bumi · Go2 四足 · 轮腿 · 灵巧手 · 700 肌肉</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">85%+ 仍停仿真</div>
+            <div class="kpi-lbl">红队核查警示：真机实测与跨库零样本泛化仍是生态最大短板</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 0 -->
+      <section class="card" id="sec-prereq">
+        <div class="sec-head">
+          <h2>0. 为什么 SuperMimic 开源一个月就裂变出 46 个项目？+ 硬件/任务选型地图</h2>
+          <span class="badge badge-muted">从百卡重工业到单卡乐高底座</span>
+        </div>
+
+        <div class="intuition-box">
+          <div class="intuition-title">核心直觉：把“刚体物理引擎”变成消费级显卡可求导的“新乐高底座”</div>
+          <p style="margin:0 0 6px;">在 SuperMimic 之前，通用人形全身控制是一场只有大厂集群才玩得起的重资产游戏——典型标杆 SONIC 用了 <code>128</code> 张 L40 连续训练 <code>7</code> 天（约 <code>21,000</code> GPU 小时）。根源在于无模型 PPO 把仿真器当成不可求导的黑盒，每次换新任务或新本体，都要靠成千上万并行环境“盲人摸象式撒随机动作”试错。</p>
+          <p style="margin:0;">SuperMimic 揭示了一个极其朴素的工程红利：一旦剥离已知的物理随机化参数和传感器噪声，同一台机器人的碰撞接触动力学就可以被一个仅 <code>3 × 2048</code> 宽度的确定性神经网络在几分钟内学会，并把刚体仿真变成了一条<strong>光滑可反向传播的一阶梯度高速公路（BPTT）</strong>。这直接击穿了算力门槛：过去实验室一周才能试错一次的想法，现在科研人员在单张 <code>RTX 4090 / 5090</code> 甚至一台 <code>24 GB Apple M5</code> 笔记本上吃顿饭的功夫就能跑通一个全新控制方向——于是短短一个月，社区就把它改装成了 <code>46</code> 种截然不同的具身实验台。</p>
+        </div>
+
+        <h3>0.1 开发者一站式选型决策地图（按硬件预算与目标任务直达仓库）</h3>
+        <p>面对 46 个分支，最忌讳盲目克隆最高 Star 仓库却跑不动或不匹配你的课题。按“手上有什么硬件 + 想验证什么问题”直接对号入座：</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:20%">你的硬件与目标</th>
+                <th style="width:24%">推荐首选仓库</th>
+                <th style="width:22%">核心标杆数据（核查版）</th>
+                <th>为什么选它 &amp; 上手注意事项</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>零 GPU / 纯看懂原理</strong><br /><span class="badge badge-green">教学入门</span></td>
+                <td><code>swaggyliu/FlatWorld</code></td>
+                <td class="num">8 关节 2D 人形<br />33.3s 多技能宣传片</td>
+                <td>无需安装 IsaacLab/MuJoCo 复杂环境，用 2D 小人跑通共享世界模型与想象 BPTT 闭环（含轻度根部辅助，非 G1 基准）。</td>
+              </tr>
+              <tr>
+                <td><strong>Apple Silicon 笔记本</strong><br /><span class="badge badge-muted">Mac 本地体验</span></td>
+                <td><code>WXyuany/supermimic-m5</code></td>
+                <td class="num">Apple M5 24 GB · ~5.2h<br />25–26/40 LAFAN1 完成</td>
+                <td>CPU MuJoCo 仿真 + PyTorch MPS 训练，附公开 21k 检查点与回放器；注意其回报按已执行步数统计且未补零。</td>
+              </tr>
+              <tr>
+                <td><strong>单张 4090 / 5090 极速跑通 40 段 LAFAN1</strong><br /><span class="badge badge-blue">极速迭代</span></td>
+                <td><code>fuyichen0725/blinkmimic</code><br /><code>Huy-Quang-Dao/instantTrack</code></td>
+                <td class="num">4090: <strong>3.38m</strong> (3 种子)<br />5090: <strong>2.74m</strong> (15 种子)</td>
+                <td>两者均达到连续 3 检查点回报 <code>≥0.82</code> 且 <code>0/40</code> 失败；<code>InstantTrack v1.4</code> 含编译/写盘且有 15 种子配对统计验证。</td>
+              </tr>
+              <tr>
+                <td><strong>单卡 ~15 分钟跑完 12.9 万条 BONES-SEED</strong><br /><span class="badge badge-blue">全库跑分</span></td>
+                <td><code>Motphys/Uni-SuperMimic</code><br /><code>jyl681/blinkmimic2</code><br /><code>MetaCircleAI/supermimic-speedrun</code></td>
+                <td class="num">5090: <strong>13.8m</strong> (去编译)<br />4090: <strong>15.5m</strong> (含编译, 17 败)<br />1×H100: <strong>16.08m</strong> (0.9393)</td>
+                <td><code>Uni-SuperMimic</code> 支持 mjwarp/MuJoCo/Motrix 三后端；<code>BlinkMimic 2</code> 含“考试+补练”机制将失败压至 <code>17</code> 段；<code>Speedrun</code> 用 Joint+Muon 冲到高分。</td>
+              </tr>
+              <tr>
+                <td><strong>多卡 JAX 极限吞吐</strong><br /><span class="badge badge-green">亚分钟极速</span></td>
+                <td><code>nico-bohlinger/xmimic</code><br /><code>nico-bohlinger/xsoma</code></td>
+                <td class="num">4×H100: <strong>0.86m</strong> (LAFAN1)<br />4×H100: <strong>0.77m</strong> (崎岖地形)</td>
+                <td>全链路 XLA 融合消除 Python 调度等待；<code>XSoma</code> 无 Critic 直学 Holosoma 地形速度跟踪比 FastSAC 快 <code>12.3×</code>（耗时不含 20s–3m JIT 编译）。</td>
+              </tr>
+              <tr>
+                <td><strong>带深度相机 / 3D 地形爬楼</strong><br /><span class="badge badge-blue">感知与越障</span></td>
+                <td><code>leggedrobotics/terrain-grounded-imagination</code><br /><code>project-instinct/InstinctMJ</code></td>
+                <td class="num">3D G1: <strong>99.7%</strong> (2,048 回合)<br />2.5D G1: <strong>91.8%</strong> (真机爬梯)<br />3090 2.7h: <strong>94.9%/96.9%</strong></td>
+                <td><code>TGI</code> 世界模型只学本体、地形靠高度图/点云可微查询并已上真机楼梯床垫；<code>InstinctMJ</code> 提供 Render 与 Latent 两条深度视觉路线。</td>
+              </tr>
+              <tr>
+                <td><strong>灵巧手与机械臂接触操作</strong><br /><span class="badge badge-amber">富接触操作</span></td>
+                <td><code>Msornerrrr/in-hand-rotation-mjlab</code><br /><code>Mingrui-Yu/sharpa_rl_unilab</code><br /><code>emoPointer/supermimic_manipulation</code></td>
+                <td class="num">LEAP Hand: <strong>25m</strong> 平 PPO 6.5h<br />Sharpa: <strong>686s</strong> 单阶段<br />ARX5 五任务: <strong>90.2%–100%</strong></td>
+                <td><code>In-Hand Rotation</code> 掌心向下指尖转 22 物体只用关节角胜过蒸馏学生；<code>Sharpa</code> 免除 HORA 蒸馏；<code>emoPointer</code> 覆写 OmniReset 重置库。</td>
+              </tr>
+              <tr>
+                <td><strong>跨本体共享 / 重定向 / 肌肉骨骼</strong><br /><span class="badge badge-muted">跨形态拓展</span></td>
+                <td><code>lzyang2000/morphmimic</code><br /><code>tianshuwu/supermimic-retargeted</code><br /><code>kaibohex/muscle-supermimic</code></td>
+                <td class="num">G1/X2/T2 共享策略<br />G1/X2/A3 验证 <strong>1/0/1</strong> 失败<br />700 肌肉 5090 <strong>6.3m</strong> 达 0.83</td>
+                <td><code>MorphMimic</code> 支持 PICO 人体直输免重定向；<code>muscle-supermimic</code> 含可微 torch 肌肉模型与测试期动作微调。</td>
+              </tr>
+              <tr>
+                <td><strong>Unitree G1 物理真机部署</strong><br /><span class="badge badge-green">Sim2Real</span></td>
+                <td><code>HybridRobotics/supermimic</code><br /><code>NJU-R-L-Group-Embodied-Lab/SuperMimic-Repro-Sim2Real</code><br /><code>KyrieYoung926/supermimic_deploy</code></td>
+                <td class="num">官方单权重零样本空翻<br />NJU v1.1 ~22s 转体跳连过两次</td>
+                <td>官方仓提供全栈基准部署；NJU 提供单段微调高难舞蹈真机记录；<code>supermimic_deploy</code> 提供 ONNX + Unitree SDK2 极简推理栈。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-svg">
+        <div class="sec-head">
+          <h2>1. 从 1 个核心循环到 7 大方向 46 个项目的技术裂变全景图</h2>
+          <span class="badge badge-muted">对 Dyna-BPTT 母体做了哪 7 类关键手术？</span>
+        </div>
+        <p>把 46 个社区仓库放在一起对比，你会发现它们并非各自另起炉灶，而是在官方 <code>Dyna-BPTT</code> 三阶段闭环（<code>仿真采集 ↔ k=8 世界模型拟合 ↔ H=32 想象反传</code>）的四个接口上精准“动刀”：<strong>改执行引擎、改感知观测、改动作/形态空间、改评测/真机闭环</strong>。</p>
+
+        <div class="diag-head">
+          <div class="diag-legend">
+            <span class="leg-item"><span class="leg-dot" style="background:var(--accent);"></span>官方母体循环 &amp; 极速训练框架</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--green);"></span>感知与 3D 地形 / 富接触操作扩展</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--amber);"></span>跨本体移植 / 肌肉控制 / 真机部署</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--purple);"></span>2D 教学与跨范式引导探索</span>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <svg class="diag-svg" viewBox="0 0 760 480" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="eco-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="eco-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="eco-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+              <marker id="eco-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+              <marker id="eco-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/>
+              </marker>
+            </defs>
+
+            <!-- Left Core Loop Zone -->
+            <rect x="10" y="14" width="218" height="452" class="zone"/>
+            <text x="22" y="33" class="t-lbl" style="fill:var(--accent);">母体核心：HYBRIDROBOTICS/SUPERMIMIC</text>
+
+            <rect x="24" y="48" width="190" height="82" class="box-mpc"/>
+            <text x="34" y="66" class="t-k">1. COLLECT · 50 Hz</text>
+            <text x="34" y="83" class="t-h">非可微刚体仿真采集</text>
+            <text x="34" y="100" class="t-s">MuJoCo Warp / IsaacLab</text>
+            <text x="34" y="116" class="t-s">存 (sₜ, aₜ+ϵₜ, rₜ₊₁, dₜ, ξ) → ℬ</text>
+
+            <rect x="24" y="162" width="190" height="86" class="box-rl"/>
+            <text x="34" y="180" class="t-k" style="fill:var(--green);">2. FIT WM · k=8 步展开</text>
+            <text x="34" y="197" class="t-h">确定性动力学模型 f_ω</text>
+            <text x="34" y="214" class="t-s">MLP 3×2048 · Bryson 加权</text>
+            <text x="34" y="230" class="t-s">剥离 ξ / ϵ / η 三随机源</text>
+
+            <rect x="24" y="280" width="190" height="90" class="box-blend"/>
+            <text x="34" y="298" class="t-k" style="fill:var(--amber);">3. IMAGINE · H=32 BPTT</text>
+            <text x="34" y="315" class="t-h">一阶解析梯度更新 π_θ, V_ψ</text>
+            <text x="34" y="332" class="t-s">软存活 ĉₜ 消除终止悬崖</text>
+            <text x="34" y="348" class="t-s">外加 ηₜ + Critic 抵消短视</text>
+
+            <!-- Core loop arrows (strictly internal, zero box overlap) -->
+            <path d="M 119 130 L 119 160" class="arr-mpc" marker-end="url(#eco-b)"/>
+            <path d="M 119 248 L 119 278" class="arr-rl" marker-end="url(#eco-g)"/>
+            <path d="M 119 370 L 119 396 L 16 396 L 16 89 L 22 89" class="arr-dash" marker-end="url(#eco-p)"/>
+            <text x="24" y="416" class="t-lbl" style="fill:var(--purple);">在线 Dyna 闭环反馈 (aₜ = π_θ)</text>
+            <text x="24" y="435" class="t-s">全生态 46 个分支均围绕右图</text>
+            <text x="24" y="451" class="t-s">7 处核心接口实施模块化手术</text>
+
+            <!-- Spine Bus at x=250 -->
+            <line x1="228" y1="228" x2="250" y2="228" class="arr" stroke-width="2"/>
+            <line x1="250" y1="54" x2="250" y2="442" class="arr" stroke-width="1.8"/>
+
+            <!-- Branch 1: Speedrun & Frameworks (21) -->
+            <path d="M 250 54 L 270 54" class="arr-mpc" marker-end="url(#eco-b)"/>
+            <rect x="272" y="16" width="478" height="76" class="box-mpc"/>
+            <text x="284" y="33" class="t-k">BRANCH 1 · 复现、方法与极速训练框架（21 项）</text>
+            <text x="284" y="50" class="t-h">手术：JAX/XLA 全图融合 · BF16+Muon · 考试补练 · Transformer 扩容</text>
+            <text x="284" y="66" class="t-s">XMimic (0.86m) · InstantTrack (2.74m) · BlinkMimic 1/2 (3.38/15.5m) · Uni-SuperMimic (13.8m)</text>
+            <text x="284" y="81" class="t-s">Speedrun (Muon 16.08m) · ScaleBFM_Plus (99.5% 留出) · HoloMotion · allmimic · locomujoco</text>
+
+            <!-- Branch 2: Perception & Terrain (6) -->
+            <path d="M 250 134 L 270 134" class="arr-rl" marker-end="url(#eco-g)"/>
+            <rect x="272" y="99" width="478" height="70" class="box-rl"/>
+            <text x="284" y="116" class="t-k" style="fill:var(--green);">BRANCH 2 · 感知、3D 地形与四足越障（6 项）</text>
+            <text x="284" y="133" class="t-h">手术：WM 只学本体动力学，注入深度/激光潜码 z_terr 与可微高度查询 h_terr</text>
+            <text x="284" y="149" class="t-s">TGI (2.5D 真机楼梯 / 3D 99.7%) · InstinctMJ (Render/Latent) · XSoma (0.77m) · Go2 · Parkour</text>
+
+            <!-- Branch 3: Manipulation & Dexterous Hands (5) -->
+            <path d="M 250 208 L 270 208" class="arr-rl" marker-end="url(#eco-g)"/>
+            <rect x="272" y="176" width="478" height="64" class="box-rl"/>
+            <text x="284" y="193" class="t-k" style="fill:var(--green);">BRANCH 3 · 机械臂与高自由度灵巧手操作（5 项）</text>
+            <text x="284" y="210" class="t-h">手术：扩展手-物联合状态 s_joint + OmniReset 分阶段起点 + 几何接触代理</text>
+            <text x="284" y="226" class="t-s">In-Hand Rotation (25m 平 PPO 6.5h) · Sharpa (686s 免蒸馏) · ARX5 五任务 · Dex-SuperMimic</text>
+
+            <!-- Branch 4: Muscle & Diagnostics (2) -->
+            <path d="M 250 274 L 270 274" class="arr" style="stroke:var(--amber);" marker-end="url(#eco-a)"/>
+            <rect x="272" y="247" width="478" height="54" class="box-blend"/>
+            <text x="284" y="263" class="t-k" style="fill:var(--amber);">BRANCH 4 · 700 肌肉骨骼与极限特技诊断（2 项）</text>
+            <text x="284" y="279" class="t-h">手术：动作空间扩至 [0,1]⁷⁰⁰ 肌肉激励 + 测试期在线潜微调 / 穿模物理诊断</text>
+            <text x="284" y="294" class="t-s">muscle-supermimic (5090 6.3m, 18.2→13.5mm) · supermimic-backflip-5090 (单步穿透边界)</text>
+
+            <!-- Branch 5: Cross-Morphology & Retargeting (8) -->
+            <path d="M 250 334 L 270 334" class="arr" style="stroke:var(--amber);" marker-end="url(#eco-a)"/>
+            <rect x="272" y="308" width="478" height="54" class="box-blend"/>
+            <text x="284" y="324" class="t-k" style="fill:var(--amber);">BRANCH 5 · 跨本体重定向与异构平台移植（8 项）</text>
+            <text x="284" y="340" class="t-h">手术：替换本体运动学 / 共享多构型策略 / 适配四足、轮腿与 Apple MPS</text>
+            <text x="284" y="355" class="t-s">MorphMimic (G1/X2/T2 免重定向) · Retargeted · Quadruped · Wheelbipe · Oli · E1 · Bumi · M5</text>
+
+            <!-- Branch 6 & 7 -->
+            <path d="M 250 392 L 270 392" class="arr" style="stroke:var(--muted);" marker-end="url(#eco-m)"/>
+            <rect x="272" y="369" width="478" height="46" class="box"/>
+            <text x="284" y="387" class="t-k">BRANCH 6 · 真机部署与 Sim2Real 闭环（2 项）</text>
+            <text x="284" y="405" class="t-s">NJU Repro-Sim2Real (~22s 转体跳跃真机连过两次) · supermimic_deploy (ONNX + SDK2)</text>
+
+            <path d="M 250 442 L 270 442" class="arr-dash" marker-end="url(#eco-p)"/>
+            <rect x="272" y="421" width="478" height="45" class="box-env"/>
+            <text x="284" y="438" class="t-k" style="fill:var(--purple);">BRANCH 7 · 2D 直观教学与 VLA 潜引导（2 项）</text>
+            <text x="284" y="456" class="t-s">FlatWorld (8 关节 2D 沙盒) · g05 (冻结 WM + Critic 引导 LIBERO 流匹配 VLA)</text>
+          </svg>
+        </div>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-speedrun">
+        <div class="sec-head">
+          <h2>2. 极速训练（Speedrun）技术拆解：如何把 12.9 万条动作压进 14 分钟、40 条动作压进 52 秒？</h2>
+          <span class="badge badge-muted">五大工程提速武器 + 双基准同量纲对照</span>
+        </div>
+        <p>官方论文把训练时间从数天压到 <code>3</code> 小时（<code>1×H100</code>）后，社区迅速掀起了“极限压缩训练壁钟时间（Time-to-Target）”的工程竞赛。拆解 <code>XMimic</code>、<code>InstantTrack</code>、<code>BlinkMimic 1/2</code>、<code>Uni-SuperMimic</code> 与 <code>SuperMimic Speedrun</code>，提速并非单纯换更贵的显卡，而是五项实打实的系统与优化手术叠加：</p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">武器 1 · JAX/XLA 全图融合与多卡流水线异步（XMimic / XSoma）</div>
+            <p style="margin:0;font-size:12.3px;">PyTorch 训练的大量隐性时间耗在“Python 主循环逐算子向 GPU 发射 kernel”以及缓冲区拷进拷出。<code>XMimic</code> 用 JAX 将 MuJoCo Warp（MJX）、环形缓冲、世界模型、Actor 和 Critic 全部编译进同一个 <strong>XLA 静态计算图</strong>，彻底踢掉 Python 调度器：单张 H100 将 40 段 LAFAN1 达标时间压到 <code>2.47 min</code>（比同卡 BlinkMimic 快 <code>1.3×</code>）。进一步扩到 <strong>4×H100</strong> 时，1 张卡采集、2 张卡分别用上一轮数据异步训 WM 和策略、第 4 张卡专职全动作失败定位评测，直接把墙钟耗时压进 <strong><code>0.86 min</code>（约 52 秒）</strong>！</p>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">武器 2 · BF16 混精、CUDA Graph 与消除长短动作尾部同步</div>
+            <p style="margin:0;font-size:12.3px;">官方 11 月更新率先在动力学 MLP 与想象 rollout 中启用 <code>BF16</code> 混精并改用锚点朝向系速度奖励；<code>InstantTrack v1.2–v1.4</code> 对 WM 与策略更新全段启用 <strong>CUDA Graph 捕获</strong>、批量目标编码与更紧凑策略网，将 RTX 5090 吞吐推至 <code>11.87 it/s</code>（<code>2.74 min</code> 达标）。针对 BONES-SEED 片段长度不均导致的等待，<code>Uni-SuperMimic</code> 移除多处阻塞同步并复用已结束环境，在单张 <code>4090 / 5090</code> 分别用 <code>15.1 / 13.8 min</code>（去编译）跑完 8,000 轮。</p>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">武器 3 · 二阶矩阵正交化优化器 Muon + 注意力瘦身</div>
+            <p style="margin:0;font-size:12.3px;"><code>MetaCircleAI/supermimic-speedrun</code> 把过去 10 帧本体观测与未来 10 帧参考动作送入轻量 Joint 注意力层，参数从原 MLP 的 <strong><code>912 万</code>骤降至 <code>167 万</code></strong>，再将 Adam 替换为对线性层权重梯度做 Newton-Schulz 正交化的 <strong>Muon 优化器</strong>：同张 <code>1×H100</code> 上 Joint+Adam 需 <code>27.57 min</code>（MLP 基线达 <code>65.3 min</code>），而 Joint+Muon 仅需 <strong><code>16.08 min</code></strong>（1,600 次迭代）即在 <code>129,487</code> 段 BONES-SEED 上拿到 <code>0.93930</code> 回报，跨过赛规门槛 <code>0.9363</code>。</p>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">武器 4 · 闭环“考试 + 补练 + 免费加考”与 Transformer/单阶段演进</div>
+            <p style="margin:0;font-size:12.3px;"><code>BlinkMimic 2</code> 指出了全库训练的一个核心错觉：平时训练只抽 10 秒短切片，评测却要从第 0 帧跑完整段，累积漂移会导致策略踏入“从未练过的状态”。为此它设计了<strong>考试</strong>（部分环境从头跑完整动作，想象轨迹直接从考试途中状态起飞）、<strong>补练</strong>（在考试摔倒前 1 秒重启重点练）与<strong>世界模型内免费加考</strong>，单张 RTX 4090 含编译仅用 <code>15.5 min</code> 就将 BONES-SEED <code>129,491</code> 段失败压低到 <strong><code>17</code> 段</strong>（回报 <code>0.946</code>）。此外，<code>ScaleBFM_Plus</code> 把 32 步 WM-BPTT 接进 Humanoid Transformer，16×5090 训 8.3h 在 2,575 条留出动作上拿到 <code>99.5%</code> 成功率；<code>Sharpa</code> 则验证了 WM-BPTT 可在 <code>686 s</code> 内单阶段直接练出仅观测策略，彻底省去教师-学生蒸馏阶段。</p>
+          </div>
+        </div>
+
+        <p style="margin-top:8px;"><strong>武器 5 · ODE 正则与采样方差削减</strong>：在更窄但更敏感的分支里，<code>Alchedata/supermimic-locomujoco</code> 在 H1 上用 Euler 全状态 ODE 世界模型搭配<strong>抗饱和正则化</strong>，把 3 个种子共 480 次测试的失败数从 <code>15/480</code> 降到 <code>1/480</code>；<code>dhmbb2/supermimic_vibe</code> 则发现让<strong>半数仿真环境无探索噪声采集</strong>可大幅降低 BONES-SEED 崩溃风险（单张 RTX A6000 <code>14.4 h</code> 跑 <code>128,904</code> 段达 <code>0.923</code>、仅 <code>45</code> 失败）；<code>Shimingyi/allmimic</code> 将上身残差动作与腿部绝对动作混用并配合均衡采样，在双卡 4090 上 <code>6.6 h</code> 走完 <code>306/306</code> 困难训练片段。</p>
+
+        <h3>2.1 同任务基准严对齐定量对比（切忌把 40 段 LAFAN1 与 12.9 万段 BONES-SEED 混排！）</h3>
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">面板 A · 40 段 LAFAN1 达标耗时对比（单位：分钟 · 满刻度 60m = 100%）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>supermimic_vibed (1×PRO 6000 · 10k it, 0.842, 不含评测)</span><strong>57.0 m</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:95.0%;background:var(--muted)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>BlinkMimic (1×4090 · 3 种子 ≥0.82 &amp; 0/40 连续 3 ckpt, 去编译)</span><strong>3.38 m</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:5.6%;background:var(--accent)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>InstantTrack v1.4 (1×5090 · 15 种子连续 3 ckpt, 含编译写盘)</span><strong>2.74 m</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:4.6%;background:var(--accent)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>XMimic (1×H100 NVL · 8 次均值, 不含 ~20s 缓存编译)</span><strong>2.47 m</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:4.1%;background:var(--green)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>XMimic (4×H100 NVL · 4 次均值, 不含 ~20s 缓存编译)</span><strong>0.86 m</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:1.4%;background:var(--green)"></div></div>
+            </div>
+            <p style="margin:6px 0 0;font-size:11.6px;color:var(--muted);">注：全部为 <strong>40 段 LAFAN1 训练集仿真评测</strong>；<code>XMimic</code> 4 卡合计 <code>3.4 GPU·m</code>，<code>BlinkMimic</code> 同机 1×H100 为 <code>3.19 m</code>。</p>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">面板 B · ~12.9 万段 BONES-SEED 全库耗时（单位：分钟 · 满刻度 180m = 100%）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>官方 SuperMimic (1×H100 · 129,514 段, 25 失败)</span><strong>180.0 m</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:100.0%;background:var(--muted)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>SuperMimic Speedrun (1×H100 · Joint+Muon, 0.9393, 590 失败)</span><strong>16.08 m</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:8.9%;background:var(--amber)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>BlinkMimic 2 (1×4090 · 3 种子, 含启动编译, 0.946, 17 失败)</span><strong>15.5 m</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:8.6%;background:var(--accent)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Uni-SuperMimic (1×4090 · 3 种子去编译, 0.9313, 230 失败)</span><strong>15.1 m</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:8.4%;background:var(--green)"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Uni-SuperMimic (1×5090 · 3 种子去编译, 0.9300, 213 失败)</span><strong>13.8 m</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:7.7%;background:var(--green)"></div></div>
+            </div>
+            <p style="margin:6px 0 0;font-size:11.6px;color:var(--muted);">注：官方双卡 H100 为 <code>9.8 h (588 m)</code> 达成 <code>0</code> 失败；社区极速配置侧重 ~15m 内快速收敛，各家清洗后总段数略有差异。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-math">
+        <div class="sec-head">
+          <h2>3. 从平地盲视走向全场景具身：四大数学扩展方程与 1:1 逐变量表</h2>
+          <span class="badge badge-muted">统一母体 → 地形感知 → 富接触/700 肌肉 → 跨构型与榜单计量</span>
+        </div>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>前置状态空间、坐标系与扩展张量契约（Unified State &amp; Interface Contract）</span>
+            <span>覆盖 G1 平地 · 3D 地形 · 灵巧手 · MS-Human-700 · 跨本体</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item"><strong>1. 母体平地状态（G1, 29-DoF）：</strong> 骨盆局部/航向无奇异状态 <code>s_t ∈ ℝ⁶⁸</code>（高度 <code>1</code> + 投影重力 <code>3</code> + 局部线/角速度 <code>6</code> + 关节角/速 <code>58</code>），动作 <code>a_t ∈ ℝ²⁹</code>，物理参数 <code>ξ ∈ ℝ³³</code>，历史观测 <code>o_t</code>，未来目标 <code>g_t</code>。</div>
+            <div class="contract-item"><strong>2. 外感受地形契约（TGI / InstinctMJ / XSoma）：</strong> 世界模型 <code>f_ω</code> 仅预测本体动力学 <code>ŝₜ₊₁</code>；环境视觉深度图 <code>I_depth</code> 经编码器 <code>E_ϕ</code> 映射为 <code>z_terr</code>（训练中阻断来自策略与世界模型的反向坍缩梯度），脚底高度与障碍接触通过可微局部高度查询 <code>h_terr(p̂_foot)</code> 引入想象奖励与软终止。</div>
+            <div class="contract-item"><strong>3. 操作与肌肉契约（LEAP/ARX5/MS-Human-700）：</strong> 操作任务拼接联合状态 <code>s_joint = (s_hand, s_obj)</code>，用可微几何距离代理 <code>Φ_geo</code> 替代稀疏布尔成功判据；肌肉系统将控制空间从关节力矩替换为 <code>a_mus ∈ [0,1]⁷⁰⁰</code> 并支持测试期在线潜微调。</div>
+            <div class="contract-item"><strong>4. 跨构型与统计契约（MorphMimic / Speedrun）：</strong> 跨本体策略引入构型条件 <code>e_morph</code> 与统一 24 关节/5 点人体目标 <code>g_human</code>；榜单比较强制区分 <code>T_total = T_compile + T_train</code>、子集清洗率与连续 <code>K</code> 检查点达标判据。</div>
+          </div>
+        </div>
+
+        <h3>3.1 扩展基座母体：Dyna-BPTT 软存活目标与一阶解析梯度链</h3>
+        <p class="eq-bridge">全部 46 个衍生项目共享同一个核心动力学引擎：用 <code>k = 8</code> 步回放监督拟合确定性世界模型 <code>f_ω</code>，再冻结 <code>ω</code> 展开 <code>H = 32</code> 步想象轨迹，顺着动力学雅可比直接反传策略一阶梯度：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Base Dyna-BPTT Soft-Survival Objective &amp; First-Order Jacobian Chain</span><span>母体方程 · 全生态共享内核</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">软存活目标</span>
+            <math display="block">
+              <mover><mi>J</mi><mo>^</mo></mover><mo>(</mo><mi>θ</mi><mo>)</mo><mo>=</mo>
+              <msub><mi>𝔼</mi><mrow><msub><mi>s</mi><mn>0</mn></msub><mo>,</mo><mspace width="0.15em"/><msub><mi>η</mi><mi>t</mi></msub></mrow></msub>
+              <mrow><mo>[</mo>
+                <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+                <msup><mi>γ</mi><mi>t</mi></msup><msub><mover><mi>c</mi><mo>^</mo></mover><mi>t</mi></msub><msub><mover><mi>r</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub>
+                <mo>+</mo><msup><mi>γ</mi><mi>H</mi></msup><msub><mover><mi>c</mi><mo>^</mo></mover><mi>H</mi></msub>
+                <msub><mi>V</mi><mi>ψ</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>H</mi></msub><mo>,</mo><msub><mi>g</mi><mi>H</mi></msub><mo>,</mo><mi>ξ</mi><mo>)</mo>
+              <mo>]</mo></mrow>
+              <mo>,</mo><mspace width="0.7em"/>
+              <msub><mover><mi>c</mi><mo>^</mo></mover><mn>0</mn></msub><mo>=</mo><mn>1</mn>
+              <mo>,</mo><mspace width="0.4em"/>
+              <msub><mover><mi>c</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mover><mi>c</mi><mo>^</mo></mover><mi>t</mi></msub><mo>(</mo><mn>1</mn><mo>−</mo><msub><mover><mi>d</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">一阶解析梯度</span>
+            <math display="block">
+              <msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>f</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>,</mo><mi>ξ</mi><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mi>a</mi><mi>t</mi></msub><mo>=</mo><msub><mi>π</mi><mi>θ</mi></msub><mo>(</mo><msub><mover><mi>o</mi><mo>^</mo></mover><mi>t</mi></msub><mo>+</mo><msub><mi>η</mi><mi>t</mi></msub><mo>,</mo><msub><mi>g</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mo>∇</mo><mi>θ</mi></msub><mover><mi>J</mi><mo>^</mo></mover><mo>∝</mo>
+              <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+              <mfrac><mrow><mo>∂</mo><msub><mover><mi>R</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow><mrow><mo>∂</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow></mfrac>
+              <mfrac><mrow><mo>∂</mo><msub><mi>f</mi><mi>ω</mi></msub></mrow><mrow><mo>∂</mo><msub><mi>a</mi><mi>t</mi></msub></mrow></mfrac>
+              <mfrac><mrow><mo>∂</mo><msub><mi>π</mi><mi>θ</mi></msub></mrow><mrow><mo>∂</mo><mi>θ</mi></mrow></mfrac>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量 MathML</th><th style="width:24%">维度 / 取值</th><th>物理含义与扩展要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mover><mi>J</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><mo>∇</mo><mo>,</mo><mspace width="0.2em"/><mi>θ</mi><mo>,</mo><mspace width="0.2em"/><mi>π</mi></math></td>
+                <td class="num">标量目标；确定性 <math><msub><mi>π</mi><mi>θ</mi></msub></math></td>
+                <td>想象回报代理目标与策略网络参数 <math><mi>θ</mi></math>；直接对动作求一阶雅可比是其比 PPO 快 1–2 个数量级的根本原因（<code>XSoma</code> 等纯短时任务甚至可省去 Critic）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>H</mi><mo>,</mo><mspace width="0.2em"/><mi>γ</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>c</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><mover><mi>d</mi><mo>^</mo></mover></math></td>
+                <td class="num"><math><mi>H</mi><mo>=</mo><mn>32</mn><mspace width="0.2em"/><mo>(</mo><mn>0.64</mn><mspace width="0.2em"/><mi>s</mi><mo>)</mo></math>；<math><mi>γ</mi><mo>=</mo><mn>0.99</mn></math></td>
+                <td>想象步长与折扣；<math><msub><mover><mi>c</mi><mo>^</mo></mover><mi>t</mi></msub><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math> 由初值 <math><msub><mover><mi>c</mi><mo>^</mo></mover><mn>0</mn></msub><mo>=</mo><mn>1</mn></math> 乘以软存活率 <math><mn>1</mn><mo>−</mo><msub><mover><mi>d</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></math> 递推，给出“临摔前把身体拉回”的平滑梯度。</td>
+              </tr>
+              <tr>
+                <td><math><mi>f</mi><mo>,</mo><mspace width="0.2em"/><mi>ω</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>s</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><mi>s</mi><mo>,</mo><mspace width="0.2em"/><mi>a</mi><mo>,</mo><mspace width="0.2em"/><mi>ξ</mi></math></td>
+                <td class="num"><math><msub><mi>s</mi><mn>0</mn></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>68</mn></msup><mo>,</mo><mspace width="0.2em"/><mi>a</mi><mo>∈</mo><msup><mi>ℝ</mi><mn>29</mn></msup><mo>,</mo><mspace width="0.2em"/><mi>ξ</mi><mo>∈</mo><msup><mi>ℝ</mi><mn>33</mn></msup></math></td>
+                <td>固定权重 <math><mi>ω</mi></math> 的世界模型 <math><msub><mi>f</mi><mi>ω</mi></msub></math>（先经缓冲内 <math><mi>k</mi><mo>=</mo><mn>8</mn></math> 步自回归误差拟合）在物理域参数 <math><mi>ξ</mi></math> 条件化下前推状态 <math><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub></math>。</td>
+              </tr>
+              <tr>
+                <td><math><mover><mi>o</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><mi>η</mi><mo>,</mo><mspace width="0.2em"/><mi>g</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>r</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><mover><mi>R</mi><mo>^</mo></mover><mo>,</mo><mspace width="0.2em"/><mi>V</mi><mo>,</mo><mspace width="0.2em"/><mi>ψ</mi></math></td>
+                <td class="num"><math><msub><mover><mi>o</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>η</mi><mi>t</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>93</mn></msup></math>；<math><msub><mi>V</mi><mi>ψ</mi></msub><mo>→</mo><mi>ℝ</mi></math></td>
+                <td>想象无噪观测与外加传感器噪声 <math><msub><mi>η</mi><mi>t</mi></msub></math>；<math><msub><mi>g</mi><mi>t</mi></msub></math> 为目标参考；<math><msub><mover><mi>r</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></math> 为单步奖励；<math><msub><mover><mi>R</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub></math> 为含终端 Critic <math><msub><mi>V</mi><mi>ψ</mi></msub></math> 的累积回报链。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.2 外感受地形条件化：世界模型“只学本体”与可微高度查询（TGI / InstinctMJ / XSoma）</h3>
+        <p class="eq-bridge">如果让神经网络去记忆每一级台阶的三维网格形状，世界模型会在未见地形上瞬间过拟合。社区探索出了一条黄金解耦律：<strong>动力学模型继续只预测机器人本体，而地形高度与深度视觉通过外部编码器和可微空间查询注入策略、奖励与软终止</strong>：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Terrain-Grounded Imagination &amp; Stop-Grad Depth Perception</span><span>TGI · InstinctMJ · XSoma</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">防坍缩视觉编码</span>
+            <math display="block">
+              <msub><mi>z</mi><mtext>terr</mtext></msub><mo>=</mo><msub><mi>E</mi><mi>ϕ</mi></msub><mo>(</mo><msub><mi>I</mi><mtext>depth</mtext></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mi>a</mi><mi>t</mi></msub><mo>=</mo><msub><mi>π</mi><mi>θ</mi></msub><mo>(</mo><msub><mover><mi>o</mi><mo>^</mo></mover><mi>t</mi></msub><mo>+</mo><msub><mi>η</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>sg</mi><mo>(</mo><msub><mi>z</mi><mtext>terr</mtext></msub><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msub><mi>g</mi><mi>t</mi></msub><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">脚底可微查询</span>
+            <math display="block">
+              <msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>f</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>ξ</mi><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <mi>δ</mi><msub><mi>h</mi><mi>t</mi></msub><mo>=</mo><msub><mi>z</mi><mtext>foot</mtext></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>)</mo><mo>−</mo><msub><mi>h</mi><mtext>terr</mtext></msub><mo>(</mo><msub><mi>p</mi><mtext>xy</mtext></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>)</mo><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mover><mi>d</mi><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo><mi>sigmoid</mi><mrow><mo>(</mo><mfrac><mrow><msub><mi>ϵ</mi><mtext>clear</mtext></msub><mo>−</mo><mi>δ</mi><msub><mi>h</mi><mi>t</mi></msub></mrow><mi>τ</mi></mfrac><mo>)</mo></mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量 MathML</th><th style="width:24%">维度 / 取值</th><th>物理含义与扩展要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mi>I</mi><mo>,</mo><mspace width="0.2em"/><mi>E</mi><mo>,</mo><mspace width="0.2em"/><mi>ϕ</mi><mo>,</mo><mspace width="0.2em"/><mi>z</mi></math>（<math><msub><mi>I</mi><mtext>depth</mtext></msub><mo>,</mo><msub><mi>z</mi><mtext>terr</mtext></msub></math>）</td>
+                <td class="num">深度图/高程图 → 潜码 <math><msub><mi>z</mi><mtext>terr</mtext></msub></math></td>
+                <td>视觉编码器 <math><msub><mi>E</mi><mi>ϕ</mi></msub></math> 仅通过高度图重建（或 Latent 预测）更新参数 <math><mi>ϕ</mi></math>；<code>InstinctMJ</code> 实测输入给策略前必须套 <code>sg(·)</code>，放任策略梯度直连编码器会使其退化至随机编码器以下。</td>
+              </tr>
+              <tr>
+                <td><math><mi>p</mi><mo>,</mo><mspace width="0.2em"/><mi>h</mi><mo>,</mo><mspace width="0.2em"/><mi>δ</mi></math>（<math><msub><mi>h</mi><mtext>terr</mtext></msub><mo>,</mo><msub><mi>z</mi><mtext>foot</mtext></msub><mo>,</mo><mi>δ</mi><msub><mi>h</mi><mi>t</mi></msub></math>）</td>
+                <td class="num">局部足端平面投影 <math><msub><mi>p</mi><mtext>xy</mtext></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>2</mn></msup></math></td>
+                <td>在 <code>TGI</code> 与 <code>XSoma</code> 中，世界模型输出预测脚底三维位置，通过双线性插值查询仿真地图/3D 射线高度 <math><msub><mi>h</mi><mtext>terr</mtext></msub></math>，算出相对地面余隙 <math><mi>δ</mi><msub><mi>h</mi><mi>t</mi></msub></math> 直接对落脚点位置反传梯度。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ϵ</mi><mo>,</mo><mspace width="0.2em"/><mi>τ</mi></math>（<math><msub><mi>ϵ</mi><mtext>clear</mtext></msub></math>）</td>
+                <td class="num">安全净空阈值；温度 <math><mi>τ</mi><mo>&gt;</mo><mn>0</mn></math></td>
+                <td>踩空沟壑或踢中台阶边缘/低杆的软惩罚临界尺度 <math><msub><mi>ϵ</mi><mtext>clear</mtext></msub></math> 与平滑温度 <math><mi>τ</mi></math>；越逼近踩空边界，软终止概率 <math><msub><mover><mi>d</mi><mo>^</mo></mover><mi>t</mi></msub></math> 越接近 1，驱使策略抬腿或弯腰钻过低杆。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.3 富接触操作与 700 肌肉扩展：联合状态代理与测试期动作潜微调</h3>
+        <p class="eq-bridge">走出双足移动后，灵巧手转方块和人类肌肉骨骼面临“非抓握物体位移不可测”与“超冗余 700 维激励”两大难题——社区通过联合状态代理和推理期单步微调打通了 BPTT 链路：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Manipulation Contact Proxy &amp; Test-Time Action Refinement (700 Muscles)</span><span>LEAP / ARX5 · MS-Human-700</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">手物联合与代理</span>
+            <math display="block">
+              <msub><mi>s</mi><mtext>joint</mtext></msub><mo>=</mo><mo>(</mo><msub><mi>s</mi><mtext>hand</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>s</mi><mtext>obj</mtext></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mtext>joint</mtext><mo>,</mo><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>f</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mtext>joint</mtext><mo>,</mo><mi>t</mi></mrow></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>,</mo><mi>ξ</mi><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msub><mover><mi>r</mi><mo>^</mo></mover><mtext>manip</mtext></msub><mo>=</mo><mo>−</mo><msub><mi>Φ</mi><mtext>geo</mtext></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mtext>joint</mtext><mo>,</mo><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>g</mi><mi>t</mi></msub><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">肌肉在线微调</span>
+            <math display="block">
+              <msub><mi>a</mi><mtext>mus</mtext></msub><mo>∈</mo><msup><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></mrow><mn>700</mn></msup>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msubsup><mi>a</mi><mi>t</mi><mo>*</mo></msubsup><mo>=</mo><munder><mrow><mo>arg</mo><mo>min</mo></mrow><mrow><mi>a</mi><mo>∈</mo><msup><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></mrow><mn>700</mn></msup></mrow></munder>
+              <mrow><mo>[</mo>
+                <msub><mi>ℒ</mi><mtext>track</mtext></msub><mo>(</mo><msub><mi>f</mi><mi>ω</mi></msub><mo>(</mo><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><mi>a</mi><mo>)</mo><mo>,</mo><msub><mi>g</mi><mi>t</mi></msub><mo>)</mo>
+                <mo>+</mo><mi>β</mi><msubsup><mrow><mo>∥</mo><mi>a</mi><mo>−</mo><msub><mi>π</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>o</mi><mi>t</mi></msub><mo>,</mo><msub><mi>g</mi><mi>t</mi></msub><mo>)</mo><mo>∥</mo></mrow><mn>2</mn><mn>2</mn></msubsup>
+              <mo>]</mo></mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量 MathML</th><th style="width:24%">维度 / 取值</th><th>物理含义与扩展要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><msub><mi>s</mi><mtext>joint</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>s</mi><mtext>hand</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>s</mi><mtext>obj</mtext></msub></math></td>
+                <td class="num">灵巧手/机械臂状态 + 物体 6D 位姿</td>
+                <td>世界模型同时拟合指节（或 ARX5 夹爪）与被操作物体（方块/圆柱/柠檬/螺母）的碰撞后联合转移（<code>Sharpa</code> 仅用 147 维无特权历史给 Actor，特权物体状态仅留在 Critic 与 WM）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>Φ</mi></math>（<math><msub><mi>Φ</mi><mtext>geo</mtext></msub></math>）</td>
+                <td class="num">光滑几何距离/姿态角代理</td>
+                <td><code>supermimic_manipulation</code> 在想象阶段用光滑可微的几何贴近度 <math><msub><mi>Φ</mi><mtext>geo</mtext></msub></math> 替代阶跃式的“是否插进/关严”布尔标志，使 BPTT 顺利穿过接触临界点。</td>
+              </tr>
+              <tr>
+                <td><math><msubsup><mi>a</mi><mi>t</mi><mo>*</mo></msubsup><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mtext>mus</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>ℒ</mi><mo>,</mo><mspace width="0.2em"/><mi>β</mi></math></td>
+                <td class="num"><math><msub><mi>a</mi><mtext>mus</mtext></msub><mo>∈</mo><msup><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></mrow><mn>700</mn></msup></math>；100 Hz</td>
+                <td><code>muscle-supermimic</code> 用学习到的可微世界模型在推理期以 <math><msub><mi>π</mi><mi>θ</mi></msub></math> 为锚点（信任域正则 <math><mi>β</mi></math>）做额外梯度优化，虽单步耗时升至 <code>4×</code>，却将 108 段留出 KIT 平均误差从 <code>18.2 mm</code> 压到 <code>13.5 mm</code>。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.4 跨构型统一控制与 Euler 抗饱和正则：为什么榜单对比必须核查编译与脏片段？</h3>
+        <p class="eq-bridge">为了跨越不同机器人骨骼差异并压制长期展开的数值漂移，<code>MorphMimic</code> 引入人类动作直输接口，而 <code>supermimic-locomujoco</code> 与 Speedrun 社区则从 ODE 积分稳定性与时间计量口径上重构了评估规则：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Cross-Morphology Shared Policy, Anti-Saturation ODE &amp; Benchmark Accounting</span><span>MorphMimic · LocoMuJoCo · Speedrun</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">跨构型免重定向</span>
+            <math display="block">
+              <msub><mi>a</mi><mi>t</mi></msub><mo>=</mo><msub><mi>π</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>o</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>g</mi><mtext>human</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>e</mi><mtext>morph</mtext></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.9em"/>
+              <msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>+</mo><mi>Δ</mi><mi>t</mi><mo>⋅</mo><msub><mi>f</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo>
+              <mo>,</mo><mspace width="0.7em"/>
+              <msub><mi>ℒ</mi><mtext>sat</mtext></msub><mo>=</mo><mi>α</mi><msubsup><mrow><mo>∥</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mo>|</mo><msub><mi>u</mi><mtext>pre</mtext></msub><mo>|</mo><mo>−</mo><msub><mi>u</mi><mtext>lim</mtext></msub><mo>)</mo><mo>∥</mo></mrow><mn>2</mn><mn>2</mn></msubsup>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">真实耗时与失败率</span>
+            <math display="block">
+              <msub><mi>T</mi><mtext>wall</mtext></msub><mo>=</mo><msub><mi>T</mi><mtext>compile</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>train</mtext></msub><mo>(</mo><mi>K</mi><mo>)</mo>
+              <mo>,</mo><mspace width="1.0em"/>
+              <msub><mi>ρ</mi><mtext>fail</mtext></msub><mo>=</mo><mfrac><msub><mi>N</mi><mtext>fail</mtext></msub><mrow><msub><mi>N</mi><mtext>total</mtext></msub><mo>−</mo><msub><mi>N</mi><mtext>drop</mtext></msub></mrow></mfrac>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">变量 MathML</th><th style="width:24%">维度 / 取值</th><th>物理含义与扩展要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><math><mi>e</mi><mo>,</mo><mspace width="0.2em"/><mi>g</mi><mo>,</mo><mspace width="0.2em"/><mi>o</mi></math>（<math><msub><mi>g</mi><mtext>human</mtext></msub><mo>,</mo><msub><mi>e</mi><mtext>morph</mtext></msub></math>）</td>
+                <td class="num">24 关节 / 5 点人体位姿 + 构型码</td>
+                <td><code>MorphMimic</code> 抛弃逐本体离线重定向，让 G1 / X2 Ultra / T2 在同一策略中直接读取 PICO 原始人体骨架观测并按自身形态标识 <math><msub><mi>e</mi><mtext>morph</mtext></msub></math> 输出控制。</td>
+              </tr>
+              <tr>
+                <td><math><mi>Δ</mi><mo>,</mo><mspace width="0.2em"/><mi>u</mi><mo>,</mo><mspace width="0.2em"/><mi>α</mi></math>（<math><mi>Δ</mi><mi>t</mi><mo>,</mo><msub><mi>u</mi><mtext>pre</mtext></msub><mo>,</mo><msub><mi>u</mi><mtext>lim</mtext></msub><mo>,</mo><msub><mi>ℒ</mi><mtext>sat</mtext></msub></math>）</td>
+                <td class="num"><math><mi>Δ</mi><mi>t</mi><mo>=</mo><mn>0.02</mn><mspace width="0.2em"/><mi>s</mi></math>；抗饱和罚权 <math><mi>α</mi></math></td>
+                <td><code>supermimic-locomujoco</code> 采用全状态 Euler 积分预测增量，同时用 <math><msub><mi>ℒ</mi><mtext>sat</mtext></msub></math> 抑制预裁剪激活值 <math><msub><mi>u</mi><mtext>pre</mtext></msub></math> 超限 <math><msub><mi>u</mi><mtext>lim</mtext></msub></math> 造成的梯度消失（使 H1 失败从 <code>15/480</code> 降至 <code>1/480</code>）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>T</mi><mo>,</mo><mspace width="0.2em"/><mi>K</mi></math>（<math><msub><mi>T</mi><mtext>wall</mtext></msub><mo>,</mo><msub><mi>T</mi><mtext>compile</mtext></msub><mo>,</mo><msub><mi>T</mi><mtext>train</mtext></msub></math>）</td>
+                <td class="num">真实端到端秒表 vs 纯训练时钟</td>
+                <td><code>T_compile</code> 含首次/缓存 XLA/Warp 编译开销；<math><mi>K</mi></math> 为要求连续达标的检查点窗口数（如 BlinkMimic / InstantTrack / XSoma 均要求连续 <math><mi>K</mi><mo>=</mo><mn>3</mn></math> 个检查点达标）。</td>
+              </tr>
+              <tr>
+                <td><math><mi>ρ</mi><mo>,</mo><mspace width="0.2em"/><mi>N</mi></math>（<math><msub><mi>N</mi><mtext>fail</mtext></msub><mo>,</mo><msub><mi>N</mi><mtext>total</mtext></msub><mo>,</mo><msub><mi>N</mi><mtext>drop</mtext></msub></math>）</td>
+                <td class="num">清洗后真实失败率 <math><msub><mi>ρ</mi><mtext>fail</mtext></msub></math></td>
+                <td>各仓库在 BONES-SEED 剔除的不可行片段数 <math><msub><mi>N</mi><mtext>drop</mtext></msub></math> 并不一致（从数条到 452 条不等），评估跨仓库失败数前必须核对分母 <math><msub><mi>N</mi><mtext>total</mtext></msub><mo>−</mo><msub><mi>N</mi><mtext>drop</mtext></msub></math>。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">手算排行榜拆解算例：为什么看社区 Speedrun 必须亲手核查这 3 笔数字账？</div>
+          <p style="margin:0 0 6px;">当你看到“某仓库 52 秒跑通全库”、“某仓库仅失败 17 条”时，把 <code>awesome-supermimic</code> 核查文档里的真实数字代进上面的方程，真相瞬间浮现：</p>
+          <ul style="margin:0;">
+            <li><strong>1. 编译开销占比账（以 <code>XMimic 4×H100</code> 为例）</strong>：其纯循环训练均值仅 <code>T_train = 0.86 min = 51.6 s</code>。但首次运行 JAX/XLA 编译需 <code>2–3 min</code>（取中值 <code>150 s</code>），命中磁盘缓存也需约 <code>20 s</code>。因此真实端到端首次墙钟耗时为 <code>51.6 + 150 = 201.6 s (3.36 min)</code>，<strong>编译独占 <code>74.4%</code> 的等待时间</strong>；哪怕有预热缓存，编译依然占 <code>20 / (51.6 + 20) = 27.9%</code>！相比之下，<code>BlinkMimic 2</code> 报出的 <code>15.5 min</code> 已直接计入启动与编译，而 <code>Uni-SuperMimic</code> 的 <code>15.1 / 13.8 min</code> 则扣除了编译。</li>
+            <li><strong>2. 脏片段剔除账（以 <code>SuperMimic-Reproduced</code> 实测日志为例）</strong>：在未过滤的 <code>N_total = 129,943</code> 段 BONES-SEED 上，策略失败 <code>495</code> 段（<code>0.381%</code>）；仅仅按名称关键词剔除 <code>N_drop = 452</code> 段楼梯/道具互动片段后，剩余 <code>129,491</code> 段上仅失败 <code>145</code> 段（<code>0.112%</code>）。区区 <strong><code>0.35%</code> 的高危脏数据剔除，就让总失败数骤降 <code>350 / 495 = 70.7%</code></strong>！因此若两家仓库连 BONES-SEED 清洗后的分母（<code>128,961</code> vs <code>129,487</code> vs <code>129,514</code> vs <code>129,943</code>）都不同，绝对失败数不可直接排座次。</li>
+            <li><strong>3. 首次触线 vs 连续达标账（以 <code>BlinkMimic</code> 4090 三种子为例）</strong>：策略第一次触及 <code>0.82</code> 门槛平均只需 <code>2.94 min</code>；但要稳住 <strong><code>K = 3</code> 个连续检查点均 ≥ 0.82 且 <code>0/40</code> 失败</strong>，平均耗时立刻升到 <code>3.38 min</code>（多耗 <code>+15%</code>）；而当要求收紧到连续 <code>K = 6</code> 个检查点不回退时，<code>3</code> 个种子里只有 <code>2/3</code> 能过关——足见靠“抓拍单次最高检查点”极其容易高估真实稳定性。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-landscape">
+        <div class="sec-head">
+          <h2>4. 跨越人形平地边界：六大扩展方向代表作深拆 + 47 仓库全量核查总表</h2>
+          <span class="badge badge-muted">感知地形 · 灵巧手/机械臂 · 700 肌肉 · 跨本体 · 真机部署 · 教学探索</span>
+        </div>
+        <p>如果说 21 个“复现与极速训练”项目证明了可微世界模型的<strong>计算效率</strong>，那么其余 25 个跨界项目则证明了这套范式的<strong>通用迁移能力</strong>——无论本体是带激光雷达的双足、22 自由度的五指灵巧手，还是 700 块肌肉驱动的生物力学人体，它都比传统无模型 PPO 更快跑通甚至直接跳过学生蒸馏。</p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">方向 A · 感知与 3D 复杂地形（6 项代表突破）</div>
+            <ul style="margin:0;padding-left:16px;font-size:12.3px;">
+              <li><strong>Terrain-Grounded Imagination (TGI)</strong>：核心诀窍是<strong>世界模型不学地形几何</strong>，只预测机器人自身动力学，地形与障碍通过脚底高度图/激光点可微查询注入。<code>2.5D G1</code> 在 13 类地形（含 5 类训练留出地形）上 5 种子均达 <code>91.8%</code>（同条件 PPO 仅 <code>84.9%</code>），且已发布真机爬楼梯与软床垫视频；<code>3D G1</code> 单卡 5080 训 12.1h 无推扰 <code>2,048</code> 回合成功率 <code>99.7%</code>（能弯腰钻过低杆），<code>3D ANYmal-D</code> 四足达 <code>91.0%</code>。</li>
+              <li><strong>InstinctMJ</strong>：对比了从预测状态光线投射深度图（<code>Render</code>, 3090 训 2.7h 成功率 <code>94.9%</code>）与直接预测深度潜码（<code>Latent</code>, <code>96.9%</code>）。发现致命细节：<strong>编码器给 Actor 特征前必须加 <code>stop-grad</code></strong>，允许策略梯度反传编码器会让性能跌破随机编码器！</li>
+              <li><strong>XSoma</strong>：把 Amazon FAR 的 Holosoma 崎岖地形任务用 JAX 重写，1 秒想象视界且<strong>不用 Critic</strong>；为解决 MuJoCo Warp 在单一超大高度场边缘碰撞失效的底层 Bug，给每块地形单独建子高度场。4×H100 <code>0.77 min</code>（5M 步）即达标，比单卡 FastSAC（<code>9.44 min</code>, 40M 步）快 <code>12.3×</code>，而 PPO 60 分钟仍未达标。</li>
+            </ul>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">方向 B · 机械臂与高自由度灵巧手操作（5 项代表突破）</div>
+            <ul style="margin:0;padding-left:16px;font-size:12.3px;">
+              <li><strong>In-Hand Rotation mjlab</strong>：在辨识了真实舵机模型的 LEAP Hand 上对比世界模型与 PPO。掌心向上转方块任务，世界模型仅用 <strong><code>25 min</code>（1,800 万步）</strong>就追平 PPO 训练 <strong><code>6.5–7.4 小时</code>（2.62 亿步）</strong>的奖励，最终得分 <code>0.292 vs 0.261</code>；更惊艳的是掌心向下用指尖旋转 22 种物体，<strong>仅凭关节信息</strong>的世界模型策略计分旋转 <code>933°</code>、掉落仅 <code>4.0%</code>，远超教师蒸馏部署版 PPO 学生（<code>675° / 10.4%</code>），直逼特权 PPO 教师（<code>944° / 2.1%</code>）！</li>
+              <li><strong>Sharpa SuperMimic</strong>：22-DoF Sharpa Wave 灵巧手转圆柱，证明单阶段 SuperMimic 无需 HORA 教师-学生蒸馏即可直接训出 147 维纯观测策略（4090 <code>686 s</code>，240 固定场景回报 <code>43.59</code>、掉落 <code>2.08%</code>；特权教师为 <code>45.33 / 1.25%</code>），新分支已迭代入半隐式 WM 与混合 Muon。</li>
+              <li><strong>supermimic_manipulation &amp; Dex-SuperMimic</strong>：前者将 OmniReset 分阶段起点与可微几何代理搬上 ARX5 机械臂五项任务（柠檬 <code>100%</code>、装箱 <code>94.9%</code>、挂杯 <code>96.9%</code>、螺母插装 <code>95.0%</code>、关抽屉 <code>90.2%</code>）；后者开源 Wuji Hand 转方块与转笔资产。</li>
+            </ul>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">方向 C · 700 肌肉驱动与极限动作诊断（2 项）</div>
+            <ul style="margin:0;padding-left:16px;font-size:12.3px;">
+              <li><strong>muscle-supermimic</strong>：面向 <code>MS-Human-700</code>（700 块肌肉，<code>100 Hz</code> 独立激励）与 <code>MyoFullBody</code>（354 块肌肉）。单张 5090 预热缓存后仅 <code>6.3 ± 0.1 min</code> 就在 108 段留出 KIT 动作上达到 <code>0.83</code>；训 20 min 达 <code>0.936</code>（误差 <code>18.2 mm</code>），配合推理期世界模型内在线动作微调进一步将误差压到 <strong><code>13.5 mm</code></strong>（回报 <code>0.965</code>，代价是单步推理耗时增至 <code>4×</code>）。</li>
+              <li><strong>supermimic-backflip-5090</strong>：极具教学意义的“诚实负样本”——单张 5090 训 <code>93.1 min</code> 的 V14 后空翻虽旋转 <code>360.2°</code> 并站稳，但首次严格评测检出 <strong><code>1</code> 帧非脚部穿透而判不通过</strong>，一次复评才通过，暴露了单次高动态临界接触的脆弱性。</li>
+            </ul>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">方向 D · 跨本体共享、四足/轮腿与真机/2D（12 项）</div>
+            <ul style="margin:0;padding-left:16px;font-size:12.3px;">
+              <li><strong>MorphMimic &amp; Retargeted</strong>：<code>MorphMimic</code> 用单一 60k ONNX 策略同时控制 G1 / X2 Ultra / T2 三种本体，并首创 PICO 24 关节/5 点人体位姿<strong>免重定向直输</strong>（已在自有 <code>g1_amber</code> 真机验证，同时诚实警告 78k 起权重出现站立摇晃）；<code>SuperMimic Retargeted</code> 提供 G1/X2/A3 统一 SOMA 重定向流程，198 段验证分别仅失败 <code>1/0/1</code> 段。</li>
+              <li><strong>跨形态 &amp; 端侧</strong>：<code>Quadruped</code>（Rover X1 <code>665</code> 段 0 失败 + 摇杆规划器）、<code>Wheelbipe</code>（轮腿 6 维动作 16 工况 <code>0/16</code> 摔倒，但前 800 轮借用 PPO 缓冲）、<code>supermimic-m5</code>（Apple M5 笔记本跑通）、<code>SuperMimic-MuJoCo</code>（零微调测 3,573 段未见 100STYLE 完成 <code>3,569</code> 段）。</li>
+              <li><strong>真机与直观入门</strong>：<code>NJU Repro-Sim2Real</code> 在单段舞蹈微调（<code>e24_0355000</code>）后于松弛保护绳下真机两次跑通含快速转体与单脚落地的 22 秒舞蹈；<code>FlatWorld</code> 用 8 关节 2D 角色做零门槛演示；<code>g05</code> 把冻结 WM+Critic 用于 LIBERO 上的 VLA 流匹配引导。</li>
+            </ul>
+          </div>
+        </div>
+
+        <details class="fold">
+          <summary>点击展开：1 个官方 + 46 个社区项目全量核查对照表（含耗时、硬件、数据集与效果边界 · @019ae46）</summary>
+          <p style="margin:0 0 8px;font-size:12px;color:var(--muted);">完整收录 <code>awesome-supermimic/docs/project-review-2026-12-03.zh-CN.md</code> 逐项核查记录。注：原清单中的 <code>shangchaohu718/supermimic-pera</code> 于 2026-12-03 核查时返回 HTTP 404，加入 MetaCircle AI Speedrun 后当前可访问社区项目仍为 <code>46</code> 个。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:13%">方向分类</th>
+                  <th style="width:22%">仓库项目（可点击）</th>
+                  <th style="width:15%">训练耗时</th>
+                  <th style="width:16%">硬件设备</th>
+                  <th style="width:17%">数据集 / 任务</th>
+                  <th style="width:17%">作者报告效果与核查边界</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>官方基准</strong></td>
+                  <td><a href="https://github.com/HybridRobotics/supermimic" target="_blank" rel="noopener">HybridRobotics/supermimic</a></td>
+                  <td class="num">3 h / 9.8 h</td>
+                  <td class="num">1 / 2 × H100</td>
+                  <td>BONES-SEED 129,514 段训练动作</td>
+                  <td>分别 25 / 0 段失败；含 G1 真机空翻与侧滚翻零样本部署</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (1/21)</td>
+                  <td><a href="https://github.com/zita-ch/supermimic_vibed" target="_blank" rel="noopener">zita-ch/supermimic_vibed</a></td>
+                  <td class="num">0.95 h (含评 1.05 h)</td>
+                  <td class="num">1× RTX PRO 6000 BW</td>
+                  <td>40 条 LAFAN1 (2.45 h)</td>
+                  <td>10k 迭代回报 0.842，0/40 失败（单次运行，关自碰撞）</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (2/21)</td>
+                  <td><a href="https://github.com/HorizonRobotics/HoloMotion" target="_blank" rel="noopener">HorizonRobotics/HoloMotion</a></td>
+                  <td class="num">122.4 h (979 GPU·h)</td>
+                  <td class="num">8× RTX 5090 (v2.1)</td>
+                  <td>10 来源 1,313,050 条 (2,970.8 h)</td>
+                  <td>HumanTracker 留出集 90.04%；v2.1 训练代码待公开</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (3/21)</td>
+                  <td><a href="https://github.com/CuboiLeo/SuperMimic-Reproduced" target="_blank" rel="noopener">CuboiLeo/SuperMimic-Reproduced</a></td>
+                  <td class="num">7.1 h</td>
+                  <td class="num">4× RTX 5090</td>
+                  <td>129,943 条 BONES-SEED</td>
+                  <td>全库 0.930/495 失败；剔除 452 条后 0.932/145 失败；已停止主动开发</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (4/21)</td>
+                  <td><a href="https://github.com/fuyichen0725/blinkmimic" target="_blank" rel="noopener">fuyichen0725/blinkmimic</a></td>
+                  <td class="num">3.38 m (3 种子)</td>
+                  <td class="num">1× RTX 4090</td>
+                  <td>40 条 LAFAN1 训练动作</td>
+                  <td>连续 3 检查点 ≥0.82 且 0/40 失败（首次达标 2.94m，不含启动评测）</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (5/21)</td>
+                  <td><a href="https://github.com/Motphys/Uni-SuperMimic" target="_blank" rel="noopener">Motphys/Uni-SuperMimic</a></td>
+                  <td class="num">15.1 / 13.8 m (去编译)</td>
+                  <td class="num">1× 4090 / 1× 5090</td>
+                  <td>129,487 条 BONES-SEED</td>
+                  <td>各 3 种子 8k 均值：0.9313 (230 败) / 0.9300 (213 败)；CPU 物理 23.4–24.7m</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (6/21)</td>
+                  <td><a href="https://github.com/Huy-Quang-Dao/instantTrack" target="_blank" rel="noopener">Huy-Quang-Dao/instantTrack</a></td>
+                  <td class="num">2.74 m (v1.4)</td>
+                  <td class="num">1× RTX 5090</td>
+                  <td>40 条 LAFAN1，15 配对种子</td>
+                  <td>连续 3 检查点 ≥0.82 &amp; 0/40 失败（v1.3 为 3.09m, p=0.10）</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (7/21)</td>
+                  <td><a href="https://github.com/lzyang2000/morphmimic" target="_blank" rel="noopener">lzyang2000/morphmimic</a></td>
+                  <td class="num">60k it (耗时未披露)</td>
+                  <td class="num">3 GPU (每机型 1 卡)</td>
+                  <td>129,398 条 BONES-SEED → 3 机型</td>
+                  <td>G1/X2 Ultra/T2 共享策略免重定向；G1 真机测通，78k 后摇晃</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (8/21)</td>
+                  <td><a href="https://github.com/nico-bohlinger/xmimic" target="_blank" rel="noopener">nico-bohlinger/xmimic</a></td>
+                  <td class="num">0.86 / 2.47 m (去编译)</td>
+                  <td class="num">4× / 1× H100 NVL</td>
+                  <td>40 条 LAFAN1 训练动作</td>
+                  <td>JAX/XLA 全融合，4 卡快 BlinkMimic 3.7×；训练约束 256 行（评测 500）</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (9/21)</td>
+                  <td><a href="https://github.com/MetaCircleAI/supermimic-speedrun" target="_blank" rel="noopener">MetaCircleAI/supermimic-speedrun</a></td>
+                  <td class="num">16.08 m (缓存编译)</td>
+                  <td class="num">1× H100 80 GB</td>
+                  <td>129,487 条 BONES-SEED</td>
+                  <td>Joint 1.67M + Muon，回报 0.93930、590 失败，单种子（评测另 18.41m）</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (10/21)</td>
+                  <td><a href="https://github.com/jyl681/blinkmimic2" target="_blank" rel="noopener">jyl681/blinkmimic2</a></td>
+                  <td class="num">15.5 m (含启动编译)</td>
+                  <td class="num">1× RTX 4090</td>
+                  <td>129,491 段 BONES-SEED</td>
+                  <td>“考试+补练”，3 种子均值回报 0.946、仅 17 失败（99.987% 跟到结尾）</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (11/21)</td>
+                  <td><a href="https://github.com/Shimingyi/allmimic" target="_blank" rel="noopener">Shimingyi/allmimic</a></td>
+                  <td class="num">6.6 h (LAFAN 0.83h)</td>
+                  <td class="num">2× RTX 4090</td>
+                  <td>BONES 完整划分 &amp; 306 高难</td>
+                  <td>306/306 高难全过；BONES 10 秒留出片段 100% / 0.884</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (12/21)</td>
+                  <td><a href="https://github.com/Hxxxz0/ScaleBFM_Plus" target="_blank" rel="noopener">Hxxxz0/ScaleBFM_Plus</a></td>
+                  <td class="num">8.3 h</td>
+                  <td class="num">16× RTX 5090</td>
+                  <td>BONES+any4hdmi+LAFAN (13.8 万条)</td>
+                  <td>2,575 条留出成功率 99.5%；高动态 376/386（误差 6.35 cm）</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (13/21)</td>
+                  <td><a href="https://github.com/btx0424/rethinking-supermimic" target="_blank" rel="noopener">btx0424/rethinking-supermimic</a></td>
+                  <td class="num">未报告</td>
+                  <td class="num">CUDA GPU (未披露)</td>
+                  <td>40 段 50 Hz LAFAN1</td>
+                  <td>同框架对比显式/隐式 WM、FiLM、HL-Gauss 与 ∇Mimic，待公布分数</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (14/21)</td>
+                  <td><a href="https://github.com/Renforce-Dynamics/trackerlab-supermimic" target="_blank" rel="noopener">Renforce-Dynamics/trackerlab-supermimic</a></td>
+                  <td class="num">23.71 m (2k 轮)</td>
+                  <td class="num">1× PRO 6000 BW</td>
+                  <td>G1/Go2/A3/T1/Bumi/Pi+</td>
+                  <td>父 32k 权重 PhysX 0.8695 (0/40)；新 AMP 步态转身仍有 0.107 m/s 滑脚</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (15/21)</td>
+                  <td><a href="https://github.com/JackMin7/supermimic_whole_body_tracking" target="_blank" rel="noopener">JackMin7/supermimic_whole_body_tracking</a></td>
+                  <td class="num">各 1 h (256 env)</td>
+                  <td class="num">共享 1 GPU</td>
+                  <td>G1 固定站姿，单种子</td>
+                  <td>20s/60s 均 32/32 成功（PPO 12/32 &amp; 16/32），RMSE 0.144 vs 0.415 rad</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (16/21)</td>
+                  <td><a href="https://github.com/Breezewrf/supermimic_mjlab" target="_blank" rel="noopener">Breezewrf/supermimic_mjlab</a></td>
+                  <td class="num">4 h 18 m (+1h45m 评)</td>
+                  <td class="num">1× RTX 6000 Ada</td>
+                  <td>128,961 段 BONES-SEED</td>
+                  <td>10k 轮完成 128,728 段 (99.82%)，回报 0.9212；含多组消融曲线</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (17/21)</td>
+                  <td><a href="https://github.com/dhmbb2/supermimic_vibe" target="_blank" rel="noopener">dhmbb2/supermimic_vibe</a></td>
+                  <td class="num">1.34/11.4h · BONES 14.4h</td>
+                  <td class="num">1× RTX A6000</td>
+                  <td>40 LAFAN / 128,904 BONES</td>
+                  <td>LAFAN 11.4h 达 0.947 (0/40)；BONES 半数无噪采样达 0.923 (45 败)</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (18/21)</td>
+                  <td><a href="https://github.com/Alchedata/supermimic-locomujoco" target="_blank" rel="noopener">Alchedata/supermimic-locomujoco</a></td>
+                  <td class="num">5k it (Euler 2.4s/it)</td>
+                  <td class="num">NVIDIA L40S</td>
+                  <td>H1，40 LAFAN × 160 初态</td>
+                  <td>JAX/LocoMuJoCo；Euler ODE + 抗饱和正则将 3 种子失败 15/480→1/480</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (19/21)</td>
+                  <td><a href="https://github.com/OMEGA-i/SuperMimicKit" target="_blank" rel="noopener">OMEGA-i/SuperMimicKit</a></td>
+                  <td class="num">45k it (耗时未披露)</td>
+                  <td class="num">单 GPU (未披露)</td>
+                  <td>G1/H2/A3/SIH2300 跨库测</td>
+                  <td>BONES 留出 0.8721 (27/13,023 败)，LaFAN 留出 6/8 败，GRAIL 1,437/2,079 败</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (20/21)</td>
+                  <td><a href="https://github.com/chu-fa/isaaclab-supermimic" target="_blank" rel="noopener">chu-fa/isaaclab-supermimic</a></td>
+                  <td class="num">未报告</td>
+                  <td class="num">单 GPU 示例</td>
+                  <td>智元 A3 重定向 LAFAN1</td>
+                  <td>Isaac Lab 3 可复用自定义任务接口；各段分别初始化，缺完整评测</td>
+                </tr>
+                <tr>
+                  <td>复现与训练 (21/21)</td>
+                  <td><a href="https://github.com/rzc156/supermimic-rtx5080" target="_blank" rel="noopener">rzc156/supermimic-rtx5080</a></td>
+                  <td class="num">2.7 h (40k it)</td>
+                  <td class="num">1× RTX 5080 16 GB</td>
+                  <td>G1，40 段 LAFAN1，1 种子</td>
+                  <td>40k 回报 0.8515 (2/40 失败)；用额外锚点观测，48k 有波动</td>
+                </tr>
+                <tr>
+                  <td>感知与地形 (1/6)</td>
+                  <td><a href="https://github.com/project-instinct/InstinctMJ" target="_blank" rel="noopener">project-instinct/InstinctMJ</a></td>
+                  <td class="num">Render ~2.7 h (8k)</td>
+                  <td class="num">1× RTX 3090</td>
+                  <td>G1，10 段地形跟踪 (1 种子)</td>
+                  <td>Render 94.9% / Latent 96.9%；编码器需 stop-grad，渲染基于已知网格</td>
+                </tr>
+                <tr>
+                  <td>感知与地形 (2/6)</td>
+                  <td><a href="https://github.com/leggedrobotics/terrain-grounded-imagination" target="_blank" rel="noopener">leggedrobotics/terrain-grounded-imagination</a></td>
+                  <td class="num">7.5 / 12.1 / 5.6 h</td>
+                  <td class="num">PRO 6000 / 5080 / 6000</td>
+                  <td>2.5D G1(13 地形 5 留出) · 3D G1 · ANYmal</td>
+                  <td>2.5D 91.8% (PPO 84.9%) + 真机楼梯/床垫；3D G1 99.7%；ANYmal 91.0%</td>
+                </tr>
+                <tr>
+                  <td>感知与地形 (3/6)</td>
+                  <td><a href="https://github.com/Zhengtianjin/go2-supermimic" target="_blank" rel="noopener">Zhengtianjin/go2-supermimic</a></td>
+                  <td class="num">未报告</td>
+                  <td class="num">CUDA GPU (未披露)</td>
+                  <td>Go2 追逐与闪避（平地/障碍/地形）</td>
+                  <td>发布 3 套仿真策略；最难地形约每分钟摔 0.6 次、撞 1/10 低杆</td>
+                </tr>
+                <tr>
+                  <td>感知与地形 (4/6)</td>
+                  <td><a href="https://github.com/yhx1203/supermimic_parkour" target="_blank" rel="noopener">yhx1203/supermimic_parkour</a></td>
+                  <td class="num">4 h 出头</td>
+                  <td class="num">1 GPU (未披露)</td>
+                  <td>G1，PHP Parkour 5 技能</td>
+                  <td>仿真演示跨越 130 cm 障碍；缺多回合统计成功率，PHP 动作包需自备</td>
+                </tr>
+                <tr>
+                  <td>感知与地形 (5/6)</td>
+                  <td><a href="https://github.com/nico-bohlinger/xsoma" target="_blank" rel="noopener">nico-bohlinger/xsoma</a></td>
+                  <td class="num">0.77 / 2.50 m (去编译)</td>
+                  <td class="num">4× / 1× H100</td>
+                  <td>G1 Holosoma 崎岖地形速度跟踪</td>
+                  <td>4 卡 8 次全 0.77m 达标（快 FastSAC 12.3×），盲走观测，每地形建独立高度场</td>
+                </tr>
+                <tr>
+                  <td>感知与地形 (6/6)</td>
+                  <td><a href="https://github.com/mode1223345/SuperMimic-perceptive" target="_blank" rel="noopener">mode1223345/SuperMimic-perceptive</a></td>
+                  <td class="num">AE 预训 111.78 s</td>
+                  <td class="num">未披露</td>
+                  <td>合成高度图平地/台阶 G1</td>
+                  <td>留出高程重建 RMSE 12.16 mm；冻结编码器共享，控制对照仍在进行</td>
+                </tr>
+                <tr>
+                  <td>操作灵巧手 (1/5)</td>
+                  <td><a href="https://github.com/CumulusAlpha/Dex-Supermimic" target="_blank" rel="noopener">CumulusAlpha/Dex-Supermimic</a></td>
+                  <td class="num">8,000 it</td>
+                  <td class="num">未披露</td>
+                  <td>Wuji Hand 1/2 转方块与转笔</td>
+                  <td>发布 3 套策略、资产与 Viser 回放；转笔偏离 20 cm 重置</td>
+                </tr>
+                <tr>
+                  <td>操作灵巧手 (2/5)</td>
+                  <td><a href="https://github.com/emoPointer/supermimic_manipulation" target="_blank" rel="noopener">emoPointer/supermimic_manipulation</a></td>
+                  <td class="num">1.8/1.9/2.8/10.5/3.4h</td>
+                  <td class="num">1× 共享 A100 80GB</td>
+                  <td>ARX5 五任务（留出初态）</td>
+                  <td>分阶段起点 100/94.9/96.9/95.0/90.2%（螺母/抽屉完整起点 95/81%）</td>
+                </tr>
+                <tr>
+                  <td>操作灵巧手 (3/5)</td>
+                  <td><a href="https://github.com/Msornerrrr/in-hand-rotation-mjlab" target="_blank" rel="noopener">Msornerrrr/in-hand-rotation-mjlab</a></td>
+                  <td class="num">25 m 平 PPO (总 2.5h)</td>
+                  <td class="num">1× RTX 4090</td>
+                  <td>LEAP Hand 掌上转方块 &amp; 22 物体指尖转</td>
+                  <td>方块 0.292 vs PPO 0.261；指尖仅关节信息 933°/4.0% 远胜蒸馏学生 675°/10.4%</td>
+                </tr>
+                <tr>
+                  <td>操作灵巧手 (4/5)</td>
+                  <td><a href="https://github.com/shuayyy/humanoid-amp-ppo" target="_blank" rel="noopener">shuayyy/humanoid-amp-ppo</a></td>
+                  <td class="num">3,100 万步达标</td>
+                  <td class="num">1× L40S 48 GB</td>
+                  <td>G1 抬箱（64 随机回合）</td>
+                  <td>两种子在干净观测下均达 100% 抬箱成功率（新版已加噪声待重评）</td>
+                </tr>
+                <tr>
+                  <td>操作灵巧手 (5/5)</td>
+                  <td><a href="https://github.com/Mingrui-Yu/sharpa_rl_unilab" target="_blank" rel="noopener">Mingrui-Yu/sharpa_rl_unilab</a></td>
+                  <td class="num">686 s (3k it)</td>
+                  <td class="num">1× RTX 4090</td>
+                  <td>22-DoF Sharpa 手转圆柱 240 场景</td>
+                  <td>单阶段免蒸馏回报 43.59、0.671 rad/s、掉落 2.08%（仅仿真，含 223 项测试）</td>
+                </tr>
+                <tr>
+                  <td>肌肉与诊断 (1/2)</td>
+                  <td><a href="https://github.com/kaibohex/muscle-supermimic" target="_blank" rel="noopener">kaibohex/muscle-supermimic</a></td>
+                  <td class="num">6.3±0.1m 达 0.83 (总 20m)</td>
+                  <td class="num">1× RTX 5090 (预热)</td>
+                  <td>MS-Human-700 / Myo354 · KIT 972/108</td>
+                  <td>20m 达 0.936/18.2 mm；测试期动作微调达 0.965/13.5 mm（4× 控制耗时）</td>
+                </tr>
+                <tr>
+                  <td>肌肉与诊断 (2/2)</td>
+                  <td><a href="https://github.com/liudi159/supermimic-backflip-5090" target="_blank" rel="noopener">liudi159/supermimic-backflip-5090</a></td>
+                  <td class="num">93.1 m</td>
+                  <td class="num">1× RTX 5090 32 GB</td>
+                  <td>G1 单个后空翻（单种子）</td>
+                  <td>V14 旋转 360.2° 站稳；首评因 1 帧非脚穿模失败，复评才通过</td>
+                </tr>
+                <tr>
+                  <td>本体移植 (1/8)</td>
+                  <td><a href="https://github.com/Houserz/supermimic-quadruped" target="_blank" rel="noopener">Houserz/supermimic-quadruped</a></td>
+                  <td class="num">4.6 h (50k it)</td>
+                  <td class="num">1× H200</td>
+                  <td>12-DoF Rover X1 四足 665 段</td>
+                  <td>三组均 0 失败（0.937/0.854/0.891）；125 台×60s 摇杆规划 0 摔倒</td>
+                </tr>
+                <tr>
+                  <td>本体移植 (2/8)</td>
+                  <td><a href="https://github.com/RadiantForever/supermimic_wheelbipe" target="_blank" rel="noopener">RadiantForever/supermimic_wheelbipe</a></td>
+                  <td class="num">累计 3.72 h</td>
+                  <td class="num">1× RTX 4090</td>
+                  <td>wheelbipe V14_2 16 速度指令</td>
+                  <td>0/16 摔倒，回报 0.983，10.21 rad/s 旋转；前 800 轮借用 PPO 老师缓冲</td>
+                </tr>
+                <tr>
+                  <td>本体移植 (3/8)</td>
+                  <td><a href="https://github.com/panhainan2020/SuperMimic-MuJoCo" target="_blank" rel="noopener">panhainan2020/SuperMimic-MuJoCo</a></td>
+                  <td class="num">98k it (耗时未披露)</td>
+                  <td class="num">未披露</td>
+                  <td>40 LAFAN 训练 / 3,573 未见 100STYLE</td>
+                  <td>LAFAN 40/40 (0.8713)；100STYLE 零微调 3,569/3,573 未终止 (0.8045)</td>
+                </tr>
+                <tr>
+                  <td>本体移植 (4/8)</td>
+                  <td><a href="https://github.com/tianshuwu/supermimic-retargeted" target="_blank" rel="noopener">tianshuwu/supermimic-retargeted</a></td>
+                  <td class="num">49k–57k it</td>
+                  <td class="num">各 2× RTX 6000D</td>
+                  <td>G1/X2/A3 (1.9k/1.9k/9.9k BONES+LAFAN)</td>
+                  <td>SOMA 统一重定向；198 段验证各败 1/0/1（验证集参与选模，缺真机）</td>
+                </tr>
+                <tr>
+                  <td>本体移植 (5/8)</td>
+                  <td><a href="https://github.com/liuskywalkerjskd/supermimic_oli" target="_blank" rel="noopener">liuskywalkerjskd/supermimic_oli</a></td>
+                  <td class="num">2.20 h (18k it)</td>
+                  <td class="num">1× RTX 4090 24 GB</td>
+                  <td>31-DoF LimX Oli · 40 LAFAN1</td>
+                  <td>完成 36/40，平均回报 0.6783</td>
+                </tr>
+                <tr>
+                  <td>本体移植 (6/8)</td>
+                  <td><a href="https://github.com/wenconggan/SuperMimic_e1" target="_blank" rel="noopener">wenconggan/SuperMimic_e1</a></td>
+                  <td class="num">21.17 h (164k it)</td>
+                  <td class="num">未披露</td>
+                  <td>21-DoF DroidUp E1 · 40 LAFAN1</td>
+                  <td>IsaacLab 40/40 (0.8559)；原生 MuJoCo 完成 10/10 抽样 8 秒片段</td>
+                </tr>
+                <tr>
+                  <td>本体移植 (7/8)</td>
+                  <td><a href="https://github.com/WXyuany/supermimic-m5" target="_blank" rel="noopener">WXyuany/supermimic-m5</a></td>
+                  <td class="num">~5.2 h (1.7+3.5h)</td>
+                  <td class="num">Apple M5 24 GB (CPU/MPS)</td>
+                  <td>G1，40 LAFAN1 训练动作</td>
+                  <td>21k 权重 0.7081，完成 25/40（复核 26/40）；回报按执行步数算未补零</td>
+                </tr>
+                <tr>
+                  <td>本体移植 (8/8)</td>
+                  <td><a href="https://github.com/xiaohu97/Bumi-imitation-learning-supermimic" target="_blank" rel="noopener">xiaohu97/Bumi-imitation-learning-supermimic</a></td>
+                  <td class="num">40k it</td>
+                  <td class="num">未披露</td>
+                  <td>21-DoF Noetix Bumi · 40 LAFAN1</td>
+                  <td>IsaacLab 40/40 (0.816)，74.6s 舞蹈 0 摔倒；MuJoCo sim2sim 有 2 段会摔</td>
+                </tr>
+                <tr>
+                  <td>真机部署 (1/2)</td>
+                  <td><a href="https://github.com/NJU-R-L-Group-Embodied-Lab/SuperMimic-Repro-Sim2Real" target="_blank" rel="noopener">NJU-R-L-Group-Embodied-Lab/SuperMimic-Repro-Sim2Real</a></td>
+                  <td class="num">微调 355k ckpt</td>
+                  <td class="num">真机 G1</td>
+                  <td>v1.1 单段舞蹈 (含快速转体+单脚跳)</td>
+                  <td>松弛安全绳下真机连过两次 ~22s 舞蹈（此前 9 个模型均失败，单段特化）</td>
+                </tr>
+                <tr>
+                  <td>真机部署 (2/2)</td>
+                  <td><a href="https://github.com/KyrieYoung926/supermimic_deploy" target="_blank" rel="noopener">KyrieYoung926/supermimic_deploy</a></td>
+                  <td class="num">部署推理栈</td>
+                  <td class="num">宇树 G1 + MuJoCo</td>
+                  <td>40 LAFAN1 预训练 ONNX</td>
+                  <td>提供 ONNX Runtime + MuJoCo + Unitree SDK2 完整仿真与真机运行脚本</td>
+                </tr>
+                <tr>
+                  <td>直观探索 (1/2)</td>
+                  <td><a href="https://github.com/swaggyliu/FlatWorld" target="_blank" rel="noopener">swaggyliu/FlatWorld</a></td>
+                  <td class="num">未披露</td>
+                  <td class="num">CPU / 轻量环境</td>
+                  <td>8 关节 2D 角色 · 8 类程序动作</td>
+                  <td>带轻度根部辅助与 33.3s 全技能渲染，极佳的零基础直观学习沙盒</td>
+                </tr>
+                <tr>
+                  <td>直观探索 (2/2)</td>
+                  <td><a href="https://github.com/azizkhadraoui/g05" target="_blank" rel="noopener">azizkhadraoui/g05</a></td>
+                  <td class="num">未披露</td>
+                  <td class="num">脚本申请 1× T4 16GB</td>
+                  <td>LIBERO-Goal 指令切换</td>
+                  <td>通过冻结 G0.5 流匹配采样器、世界模型和 Critic 训练 VLA 噪声引导策略</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-redteam">
+        <div class="sec-head">
+          <h2>5. 红队硬核审计：社区狂飙背后的五大隐忧与排行榜避坑铁律</h2>
+          <span class="badge badge-muted">冷静看清泡沫 · 实证数据拆穿 5 个常见错觉</span>
+        </div>
+
+        <div class="callout callout-red">
+          <div class="callout-title">严正警示：复用或复现社区仓库前必须守住的 5 条红线</div>
+          <ul class="risk-list">
+            <li><strong>隐忧 1 · 训练集刷榜 ≠ 零样本泛化（跨库一测即露馅）：</strong>绝大多数分钟级 Speedrun（<code>BlinkMimic</code>、<code>InstantTrack</code>、<code>XMimic</code>、<code>BlinkMimic 2</code>、<code>Uni-SuperMimic</code>）汇报的都是 <code>40</code> 条 LAFAN1 训练集或 BONES-SEED 训练库自身的通关率，<strong>并未测量未见留出动作</strong>。一旦放到跨数据集留出集，<code>SuperMimicKit</code> 在 BONES 留出集只失败 <code>27/13,023</code>（<code>0.21%</code>），在 LaFAN 留出集却失败 <code>6/8</code>（<code>75%</code>），在 GRAIL 更是惨败 <strong><code>1,437 / 2,079</code>（高达 <code>69.1%</code> 失败）</strong>！少数汇报真实留出泛化的只有 <code>ScaleBFM_Plus</code>（<code>99.5%</code>）、<code>HoloMotion v2.1</code>（<code>90.04%</code>）、<code>muscle-supermimic</code>（<code>108</code> 段 KIT 留出）和 <code>TGI</code>（5 类留出地形）。</li>
+            <li><strong>隐忧 2 · 85% 以上项目停留在干净仿真，真机验证极度稀疏：</strong>46 个社区项目中，真正把策略跑在物理机器人上的只有官方仓、<code>MorphMimic</code>（仅自有弱腰配置 <code>g1_amber</code>，且 78k 后检查点出现训练指标无法暴露的站立摇晃）、<code>TGI</code>（2.5D G1 楼梯/床垫录像）、<code>NJU Repro-Sim2Real</code>（针对单段舞蹈微调）及 <code>supermimic_deploy</code>。<code>Bumi</code> 虽然做好了仿真与板上假 SDK 测试，但一换进 MuJoCo sim2sim 就有 <code>2</code> 段动作摔倒；<code>TrackerLab</code> 新步态转弯滑脚达 <code>0.107 m/s</code> 未通过作者画面验收。</li>
+            <li><strong>隐忧 3 · 清洗子集、约束行数与计时口径分裂：</strong>同一套 BONES-SEED，不同作者清洗出 <code>128,904</code>、<code>128,961</code>、<code>129,398</code>、<code>129,487</code>、<code>129,491</code>、<code>129,514</code>、<code>129,943</code> 七种规模；<code>XMimic</code> 训练期把 MuJoCo 约束行数缩减为 <code>256</code>（BlinkMimic 与评测为 <code>500</code>）；有人含编译（<code>BlinkMimic 2</code>）、有人扣除编译（<code>Uni-SuperMimic</code> / <code>XMimic</code>）；<code>supermimic-m5</code> 回报按已走步数计算且失败后不补零——把数字直接排成天梯必然得出谬论。</li>
+            <li><strong>隐忧 4 · 多种子统计学检验稀缺与临界脆弱性：</strong>除了 <code>InstantTrack v1.4</code>（15 配对种子，<code>p=0.10</code>）、<code>XMimic/XSoma</code>（4–8 次运行）、<code>TGI</code>（5 种子）及少数 3 种子工作外，大量项目仅凭<strong>单次运行（1 seed）</strong>报喜。<code>BlinkMimic</code> 把稳定门槛从连续 3 检查点升到 6 个，达标率就从 <code>3/3</code> 掉到 <code>2/3</code>；<code>backflip-5090</code> 甚至出现首次严格验收 1 帧穿模失败、复评才通过的临界抖动。</li>
+            <li><strong>隐忧 5 · 观测作弊依赖与仓库生命周期波动：</strong>多个社区复现加入了论文未用的<strong>锚点相对观测（anchor-relative obs）</strong>或世界系真值位姿，真机部署时必须另配高精度里程计/动捕，否则在长片段上迅速漂移；此外开源生态迭代极快，<code>supermimic-pera</code> 在 12 月 3 日核查时已 404，<code>SuperMimic-Reproduced</code> 已归档停更，<code>SuperMimicKit</code> 缺顶层代码许可证。</li>
+          </ul>
+        </div>
+
+        <details class="fold">
+          <summary>四层证据溯源与核验边界（论文实证 / 作者宣称 / 源码核查 / 审稿推论）</summary>
+          <ul>
+            <li><strong>第一层 · 论文与官方实证</strong>：<code>SuperMimic</code>（<code>arXiv:2610.28480</code>, CoRL 2026）及官方仓 <code>HybridRobotics/supermimic @ 5fb92297</code> 的 BONES-SEED <code>129,514</code> 段消融、SONIC 对照与 Unitree G1 真机部署；<code>XMimic / XSoma</code>、<code>HoloMotion-1.5/2.1</code> 等公开技术报告。</li>
+            <li><strong>第二层 · 作者宣称数据</strong>：<code>miao-org/awesome-supermimic @ 019ae46</code> 的 <code>README_zh-CN.md</code>、<code>README.md</code> 及 <code>docs/project-review-2026-12-03.zh-CN.md</code> 所摘录的 46 个社区仓库实测耗时、硬件型号、数据集条数、演示录像与限制说明。</li>
+            <li><strong>第三层 · 仓库核查与门禁边界</strong>：所有引用的具体时间、成功率、失败条数、提交哈希与 404 不可访问状态均严格核对至 <code>2026-12-03</code> 核查快照（<code>@019ae46</code>），未对未公开权重或未开源仓库做外部指标外推。</li>
+            <li><strong>第四层 · 审稿人与计算推论</strong>：第 3 章四组扩展公式是跨项目（<code>TGI</code> / <code>InstinctMJ</code> / <code>XSoma</code> / <code>In-Hand Rotation</code> / <code>muscle-supermimic</code> / <code>MorphMimic</code> / <code>supermimic-locomujoco</code>）的数学机制抽象统一表达；手算算例中的编译耗时占比（<code>74.4% / 27.9%</code>）、脏片段剔除归因（<code>70.7%</code>）与连续达标增量（<code>+15%</code>）均直接基于核查原数字按四则运算推演验证。</li>
+          </ul>
+        </details>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js" defer></script>
+</body>
+</html>
