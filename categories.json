@@ -1,6 +1,7 @@
 {
   "surveys": "专题横评",
   "optimization": "数值最优化理论",
+  "estimation": "滤波与状态估计",
   "control": "MPC 与现代控制",
   "locomotion": "人形运动控制",
   "rl": "强化学习与 Sim2Real",
