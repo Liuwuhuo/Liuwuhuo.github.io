@@ -102,6 +102,24 @@ def audit_file(path: Path) -> list[str]:
         cat_val = cat_m.group(1).strip().lower() if cat_m else ""
         archetype = "survey" if cat_val == "surveys" else ("fieldnote" if cat_val == "notes" else "paper")
 
+    if 'class="tech-doc"' in txt:
+        prose_only = re.sub(r"<(pre|code|script|svg)\b[^>]*>.*?</\1>", "", txt, flags=re.S | re.I)
+        excl_cnt = prose_only.count("！")
+        if excl_cnt > 0:
+            errors.append(f"{rel}: tech-doc mode forbids Chinese exclamation marks ('！') in prose, found {excl_cnt}")
+        if 'class="kpi-grid"' in txt:
+            errors.append(f"{rel}: tech-doc mode forbids poster .kpi-grid in hero")
+
+    layout_m = re.search(r'<meta\s+name="math-layout"\s+content="([^"]+)"', txt, re.I)
+    math_layout = layout_m.group(1).strip().lower() if layout_m else "paired"
+    if math_layout == "inline":
+        if 'class="contract-box"' not in txt:
+            errors.append(f"{rel}: math-layout='inline' requires a notation .contract-box")
+        math_boxes = re.findall(r'<div class="math-box">', txt)
+        if len(math_boxes) < 5:
+            errors.append(f"{rel}: math-layout='inline' requires >= 5 .math-box derivation blocks, got {len(math_boxes)}")
+        return errors
+
     sec_m = re.search(r"<section[^>]*id=\"sec-math\"[^>]*>(.*?)</section>", txt, re.S)
     if not sec_m:
         if archetype in MATH_REQUIRED_ARCHETYPES:
