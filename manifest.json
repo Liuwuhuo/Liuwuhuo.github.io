@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T09:11:17Z",
+  "generatedAt": "2026-12-08T09:20:35Z",
   "count": 11,
   "categories": {
     "surveys": "专题横评",
@@ -396,7 +396,7 @@
       "title": "专题横评：人形全身动作跟踪与可微世界模型演进（2024–2026）",
       "summary": "横评 11 篇代表性论文与开源工程（10 篇来自 RoboLibrary S/A 级高信号池 + 1 篇外部基线 ASAP），拆解从 Model-Free RL 动作跟踪到可微世界模型 BPTT（分钟级训练）与物理先验拉格朗日世界模型的三代演进。",
       "path": "notes/surveys/humanoid-motion-tracking-world-models.html",
-      "category": "专题横评",
+      "category": "人形运动控制",
       "categorySlug": "surveys",
       "archetype": "survey",
       "tags": [

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Liuwuhuo · 具身智能与机器人控制精读库</title>
+  <title>Liuwuhuo · 具身智能与数值最优化技术库</title>
   <script>
     (function () {
       var s = localStorage.getItem("theme");
@@ -23,6 +23,12 @@
       --border: #e4e4e7;
       --accent: #2563eb;
       --accent-soft: rgba(37, 99, 235, 0.09);
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.10);
+      --purple: #7c3aed;
+      --purple-soft: rgba(124, 58, 237, 0.10);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.11);
       --tag-bg: rgba(37, 99, 235, 0.08);
       --tag-fg: #1d4ed8;
       --shadow: 0 1px 2px rgba(9, 9, 11, 0.05);
@@ -39,6 +45,12 @@
       --border: #26262c;
       --accent: #3b82f6;
       --accent-soft: rgba(59, 130, 246, 0.14);
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
       --tag-bg: rgba(59, 130, 246, 0.12);
       --tag-fg: #60a5fa;
       --shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
@@ -64,7 +76,7 @@
       gap: 16px;
       padding-bottom: 20px;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
     .brand h1 {
       margin: 0 0 6px;
@@ -103,8 +115,65 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
-      margin-bottom: 22px;
+      margin-bottom: 26px;
     }
+
+    /* Segmented Type Tabs (体裁一级分区栏) */
+    .type-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .type-tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .type-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 13px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .type-tab:hover { color: var(--text); }
+    .type-tab.active {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      box-shadow: var(--shadow);
+    }
+    .type-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .dot-monograph { background: var(--green); }
+    .dot-survey { background: var(--purple); }
+    .dot-paper { background: var(--accent); }
+    .dot-codebase { background: var(--amber); }
+    .dot-fieldnote { background: var(--muted); }
+    .type-cnt {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      opacity: 0.8;
+    }
+
     .search-row {
       display: flex;
       gap: 10px;
@@ -118,35 +187,50 @@
     }
     .search-box input {
       width: 100%;
-      padding: 10px 14px;
+      padding: 9px 14px;
       border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
-      font-size: 14px;
+      font-size: 13.5px;
       outline: none;
     }
     .search-box input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
     .stats {
-      font-size: 13px;
+      font-size: 12.5px;
       color: var(--muted);
       white-space: nowrap;
     }
 
+    /* Domain Pills (研究方向二级筛选栏) */
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .filter-lbl {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-right: 2px;
+      white-space: nowrap;
+    }
     .pills {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 7px;
     }
     .pill {
-      padding: 5px 12px;
+      padding: 4px 11px;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--muted);
-      font-size: 13px;
+      font-size: 12.5px;
       cursor: pointer;
       transition: all 0.15s;
+      white-space: nowrap;
     }
     .pill:hover { border-color: var(--accent); color: var(--text); }
     .pill.active {
@@ -156,9 +240,69 @@
       font-weight: 600;
     }
     .pill .cnt {
-      margin-left: 5px;
-      opacity: 0.8;
+      margin-left: 4px;
+      opacity: 0.82;
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+    }
+
+    /* Grouped Sections */
+    .sections-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+    }
+    .group-sec {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .group-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 9px;
+      border-bottom: 1px solid var(--border);
+    }
+    .group-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .group-bar {
+      width: 4px;
+      height: 17px;
+      border-radius: 3px;
+      flex-shrink: 0;
+      transform: translateY(2px);
+    }
+    .bar-monograph { background: var(--green); }
+    .bar-survey { background: var(--purple); }
+    .bar-paper { background: var(--accent); }
+    .bar-codebase { background: var(--amber); }
+    .bar-fieldnote { background: var(--muted); }
+    .group-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .group-sub {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .group-count {
+      font-family: var(--font-mono);
       font-size: 12px;
+      color: var(--muted);
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      white-space: nowrap;
     }
 
     .grid {
@@ -177,27 +321,57 @@
       transition: border-color 0.15s, transform 0.15s;
     }
     .card:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .card-monograph:hover { border-color: var(--green); }
+    .card-survey:hover { border-color: var(--purple); }
+    .card-codebase:hover { border-color: var(--amber); }
+
     .card-meta {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
       font-size: 12px;
       color: var(--muted);
-      margin-bottom: 8px;
+      margin-bottom: 9px;
     }
+    .card-date {
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .meta-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .arch-badge {
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+    .arch-monograph { background: var(--green-soft); color: var(--green); }
+    .arch-survey { background: var(--purple-soft); color: var(--purple); }
+    .arch-paper { background: var(--accent-soft); color: var(--accent); }
+    .arch-codebase { background: var(--amber-soft); color: var(--amber); }
+    .arch-fieldnote { background: var(--surface-2); color: var(--muted); }
+
     .cat-badge {
       padding: 2px 8px;
-      border-radius: 6px;
-      background: var(--accent-soft);
-      color: var(--accent);
-      font-weight: 600;
+      border-radius: 5px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 11.5px;
+      font-weight: 500;
     }
     .card-title {
       margin: 0 0 8px;
-      font-size: 16px;
+      font-size: 15.8px;
       font-weight: 700;
-      line-height: 1.4;
+      line-height: 1.42;
     }
     .card-title a {
       color: var(--text);
@@ -206,7 +380,7 @@
     .card-title a:hover { color: var(--accent); }
     .card-summary {
       margin: 0 0 12px;
-      font-size: 13.5px;
+      font-size: 13.3px;
       color: var(--muted);
       flex: 1;
     }
@@ -253,10 +427,12 @@
       font-weight: 500;
       white-space: nowrap;
     }
+    .card-monograph .card-links a { color: var(--green); font-weight: 600; }
+    .card-survey .card-links a { color: var(--purple); font-weight: 600; }
     .card-links a:hover { text-decoration: underline; }
     .arxiv-code {
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--muted);
     }
     details.toc-preview {
@@ -283,7 +459,7 @@
       border-radius: var(--radius);
     }
     footer {
-      margin-top: 40px;
+      margin-top: 44px;
       padding-top: 16px;
       border-top: 1px solid var(--border);
       font-size: 12.5px;
@@ -293,13 +469,21 @@
       flex-wrap: wrap;
       gap: 8px;
     }
+
+    @media (max-width: 640px) {
+      header { flex-direction: column; align-items: stretch; gap: 12px; }
+      .header-actions { justify-content: flex-start; }
+      .type-tabs { width: 100%; }
+      .type-tab { flex: 1; justify-content: center; padding: 6px 9px; font-size: 12.5px; }
+      .group-sub { display: none; }
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
       <div class="brand">
-        <h1>Liuwuhuo · 论文精读与技术笔记</h1>
+        <h1>Liuwuhuo · 技术专题与论文精读库</h1>
         <p>具身智能 · 世界模型 · 机器人控制 · 数值优化 · 量子计算 — 原生 MathML 公式 + 数值推导算例 + SVG 架构图</p>
       </div>
       <div class="header-actions">
@@ -309,16 +493,22 @@
     </header>
 
     <section class="controls">
-      <div class="search-row">
-        <div class="search-box">
-          <input id="searchInput" type="search" placeholder="搜索论文标题、摘要、标签、arXiv ID 或章节目录…" />
-        </div>
+      <div class="type-row">
+        <div class="type-tabs" id="typeTabs" role="tablist" aria-label="文档体裁切换"></div>
         <div class="stats" id="statsText">加载中…</div>
       </div>
-      <div class="pills" id="categoryPills"></div>
+      <div class="search-row">
+        <div class="search-box">
+          <input id="searchInput" type="search" placeholder="搜索专题与论文标题、摘要、标签、arXiv ID 或章节目录…" />
+        </div>
+      </div>
+      <div class="filter-bar">
+        <span class="filter-lbl">研究方向</span>
+        <div class="pills" id="categoryPills"></div>
+      </div>
     </section>
 
-    <main id="notesContainer" class="grid"></main>
+    <main id="notesContainer" class="sections-stack"></main>
 
     <footer>
       <span>由纯静态 HTML + Python stdlib 索引构建，零外部 CDN 依赖</span>
@@ -343,10 +533,51 @@
         applyTheme(next);
       });
 
+      const ARCH_ORDER = ["monograph", "survey", "paper", "codebase", "fieldnote"];
+      const ARCH_META = {
+        monograph: {
+          tab: "技术专题",
+          badge: "专题",
+          title: "深度技术专题",
+          sub: "跨方向体系讲义 · 核心方程链与从上到下一例贯通数值推演",
+          action: "阅读专题 →",
+        },
+        survey: {
+          tab: "路线横评",
+          badge: "横评",
+          title: "路线横评与开源生态",
+          sub: "赛道多方案同基准横评、技术演进脉络与开源生态审计",
+          action: "查看横评 →",
+        },
+        paper: {
+          tab: "论文精读",
+          badge: "论文",
+          title: "前沿论文精读",
+          sub: "一手 TeX / 源码交叉对账 ·「精华提炼 ↔ 深度解读」双版本互跳",
+          action: "阅读精读 →",
+        },
+        codebase: {
+          tab: "源码剖析",
+          badge: "源码",
+          title: "开源框架源码剖析",
+          sub: "系统架构、内存布局与核心算子热路径逐文件走读",
+          action: "源码剖析 →",
+        },
+        fieldnote: {
+          tab: "工程随笔",
+          badge: "随笔",
+          title: "工程排障与技术随笔",
+          sub: "真机部署排障复盘、调参实验记录与架构权衡笔记",
+          action: "阅读随笔 →",
+        },
+      };
+
       let allNotes = [];
+      let activeType = "all";
       let activeCat = "all";
       let query = "";
 
+      const typeTabsEl = document.getElementById("typeTabs");
       const pillsEl = document.getElementById("categoryPills");
       const containerEl = document.getElementById("notesContainer");
       const statsEl = document.getElementById("statsText");
@@ -361,101 +592,197 @@
           .replace(/"/g, "&quot;");
       }
 
-      function renderPills() {
+      function getArch(n) {
+        return ARCH_META[n.archetype] ? n.archetype : "paper";
+      }
+
+      function matchesQuery(n, q) {
+        if (!q) return true;
+        const hay = [
+          n.title, n.summary, n.category, n.arxiv, n.venue,
+          ...(n.arxivList || []), ...(n.tags || []), ...(n.headings || []), ...(n.keywords || [])
+        ].join(" ").toLowerCase();
+        return hay.includes(q);
+      }
+
+      function renderTypeTabs() {
+        const q = query.trim().toLowerCase();
+        const domainFiltered = allNotes.filter((n) =>
+          (activeCat === "all" || n.category === activeCat) && matchesQuery(n, q)
+        );
         const counts = new Map();
+        for (const n of domainFiltered) {
+          const a = getArch(n);
+          counts.set(a, (counts.get(a) || 0) + 1);
+        }
+        const totalByArch = new Map();
         for (const n of allNotes) {
+          const a = getArch(n);
+          totalByArch.set(a, (totalByArch.get(a) || 0) + 1);
+        }
+
+        const tabs = [
+          `<button class="type-tab ${activeType === "all" ? "active" : ""}" data-type="all" type="button">
+            全部分区<span class="type-cnt">${domainFiltered.length}</span>
+          </button>`
+        ];
+        for (const arch of ARCH_ORDER) {
+          if (!totalByArch.get(arch) && activeType !== arch) continue;
+          const meta = ARCH_META[arch];
+          const cnt = counts.get(arch) || 0;
+          tabs.push(`
+            <button class="type-tab ${activeType === arch ? "active" : ""}" data-type="${esc(arch)}" type="button">
+              <span class="type-dot dot-${esc(arch)}"></span>${esc(meta.tab)}<span class="type-cnt">${cnt}</span>
+            </button>
+          `);
+        }
+        typeTabsEl.innerHTML = tabs.join("");
+        typeTabsEl.querySelectorAll(".type-tab").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            activeType = btn.getAttribute("data-type");
+            renderAll();
+          });
+        });
+      }
+
+      function renderPills() {
+        const q = query.trim().toLowerCase();
+        const typeFiltered = allNotes.filter((n) =>
+          (activeType === "all" || getArch(n) === activeType) && matchesQuery(n, q)
+        );
+        const counts = new Map();
+        for (const n of typeFiltered) {
           counts.set(n.category, (counts.get(n.category) || 0) + 1);
         }
-        const items = [["all", "全部", allNotes.length]];
-        for (const [cat, cnt] of counts.entries()) {
-          items.push([cat, cat, cnt]);
+        const allCats = Array.from(new Set(allNotes.map((n) => n.category)));
+        if (activeCat !== "all" && !counts.get(activeCat) && !allCats.includes(activeCat)) {
+          activeCat = "all";
+        }
+
+        const items = [["all", "全部", typeFiltered.length]];
+        for (const cat of allCats) {
+          const cnt = counts.get(cat) || 0;
+          if (cnt > 0 || activeCat === cat) {
+            items.push([cat, cat, cnt]);
+          }
         }
         pillsEl.innerHTML = items.map(([val, label, cnt]) => `
-          <button class="pill ${activeCat === val ? "active" : ""}" data-cat="${esc(val)}">
+          <button class="pill ${activeCat === val ? "active" : ""}" data-cat="${esc(val)}" type="button">
             ${esc(label)}<span class="cnt">${cnt}</span>
           </button>
         `).join("");
         pillsEl.querySelectorAll(".pill").forEach((btn) => {
           btn.addEventListener("click", () => {
             activeCat = btn.getAttribute("data-cat");
-            renderPills();
-            renderNotes();
+            renderAll();
           });
         });
+      }
+
+      function renderCard(n) {
+        const arch = getArch(n);
+        const meta = ARCH_META[arch];
+        const tagsHtml = (n.tags || []).map((t) =>
+          `<span class="tag" data-tag="${esc(t)}">${esc(t)}</span>`
+        ).join("");
+        const tocHtml = (n.headings && n.headings.length) ? `
+          <details class="toc-preview">
+            <summary>章节大纲（${n.headings.length} 节）</summary>
+            <ul>${n.headings.slice(0, 8).map((h) => `<li>${esc(h)}</li>`).join("")}</ul>
+          </details>` : "";
+        const arxivIds = (n.arxivList && n.arxivList.length) ? n.arxivList : (n.arxiv ? [n.arxiv] : []);
+        const arxivHtml = arxivIds.map((id) =>
+          `<a class="arxiv-code" href="https://arxiv.org/abs/${esc(id)}" target="_blank" rel="noopener">arXiv:${esc(id)}</a>`
+        ).join(" ");
+        const deepHtml = n.deepPath
+          ? `<a class="deep-link" href="${esc(n.deepPath)}">深度解读 (${n.deepReadMinutes || 20}m) →</a>`
+          : "";
+        const primaryLabel = n.deepPath ? "精华提炼 →" : meta.action;
+        const cleanTitle = String(n.title || "").replace(/^(专题精讲|专题横评)[：:]\s*/, "");
+
+        return `
+          <article class="card card-${esc(arch)}">
+            <div class="card-meta">
+              <div class="meta-badges">
+                <span class="arch-badge arch-${esc(arch)}">${esc(meta.badge)}</span>
+                <span class="cat-badge">${esc(n.category)}</span>
+              </div>
+              <span class="card-date">${esc(n.date)} · ${n.readMinutes || 5}m</span>
+            </div>
+            <h3 class="card-title"><a href="${esc(n.path)}">${esc(cleanTitle)}</a></h3>
+            <p class="card-summary">${esc(n.summary)}</p>
+            ${tocHtml}
+            <div class="tags">${tagsHtml}</div>
+            <div class="card-footer">
+              <div class="card-links">
+                <a href="${esc(n.path)}">${primaryLabel}</a>
+                ${deepHtml}
+                ${arxivHtml}
+              </div>
+              ${n.venue ? `<span class="arxiv-code">${esc(n.venue)}</span>` : ""}
+            </div>
+          </article>`;
       }
 
       function renderNotes() {
         const q = query.trim().toLowerCase();
         const filtered = allNotes.filter((n) => {
+          if (activeType !== "all" && getArch(n) !== activeType) return false;
           if (activeCat !== "all" && n.category !== activeCat) return false;
-          if (!q) return true;
-          const hay = [
-            n.title, n.summary, n.category, n.arxiv, n.venue,
-            ...(n.arxivList || []), ...(n.tags || []), ...(n.headings || []), ...(n.keywords || [])
-          ].join(" ").toLowerCase();
-          return hay.includes(q);
+          return matchesQuery(n, q);
         });
 
-        statsEl.textContent = `显示 ${filtered.length} / 共 ${allNotes.length} 篇精读`;
+        const deepTotal = filtered.filter((n) => Boolean(n.deepPath)).length;
+        const pageTotal = filtered.length + deepTotal;
+        statsEl.textContent = `显示 ${filtered.length} 项（共 ${pageTotal} 页 HTML）`;
 
         if (!filtered.length) {
-          containerEl.innerHTML = `<div class="empty">没有匹配的精读笔记，试试清空筛选条件或更换关键词。</div>`;
+          containerEl.innerHTML = `<div class="empty">没有匹配的专题或论文，可切换顶部体裁/方向标签或清空搜索词。</div>`;
           return;
         }
 
-        containerEl.innerHTML = filtered.map((n) => {
-          const tagsHtml = (n.tags || []).map((t) =>
-            `<span class="tag" data-tag="${esc(t)}">${esc(t)}</span>`
-          ).join("");
-          const tocHtml = (n.headings && n.headings.length) ? `
-            <details class="toc-preview">
-              <summary>章节大纲（${n.headings.length} 节）</summary>
-              <ul>${n.headings.slice(0, 8).map((h) => `<li>${esc(h)}</li>`).join("")}</ul>
-            </details>` : "";
-          const arxivIds = (n.arxivList && n.arxivList.length) ? n.arxivList : (n.arxiv ? [n.arxiv] : []);
-          const arxivHtml = arxivIds.map((id) =>
-            `<a class="arxiv-code" href="https://arxiv.org/abs/${esc(id)}" target="_blank" rel="noopener">arXiv:${esc(id)}</a>`
-          ).join(" ");
-          const deepHtml = n.deepPath
-            ? `<a class="deep-link" href="${esc(n.deepPath)}">深度解读 (${n.deepReadMinutes || 20}m) →</a>`
-            : "";
-          const actionLabelMap = {
-            monograph: "阅读专题 →",
-            survey: "查看横评 →",
-            codebase: "源码剖析 →",
-            fieldnote: "阅读随笔 →",
-          };
-          const primaryLabel = n.deepPath
-            ? "精华提炼 →"
-            : (actionLabelMap[n.archetype] || "阅读精读 →");
-          return `
-            <article class="card">
-              <div class="card-meta">
-                <span class="cat-badge">${esc(n.category)}</span>
-                <span>${esc(n.date)} · ${n.readMinutes || 5} min</span>
-              </div>
-              <h2 class="card-title"><a href="${esc(n.path)}">${esc(n.title)}</a></h2>
-              <p class="card-summary">${esc(n.summary)}</p>
-              ${tocHtml}
-              <div class="tags">${tagsHtml}</div>
-              <div class="card-footer">
-                <div class="card-links">
-                  <a href="${esc(n.path)}">${primaryLabel}</a>
-                  ${deepHtml}
-                  ${arxivHtml}
+        const groupsToRender = activeType === "all" ? ARCH_ORDER : [activeType];
+        const sectionsHtml = [];
+        for (const arch of groupsToRender) {
+          const items = filtered.filter((n) => getArch(n) === arch);
+          if (!items.length) continue;
+          const meta = ARCH_META[arch];
+          const deepCnt = items.filter((n) => Boolean(n.deepPath)).length;
+          const countLabel = deepCnt > 0
+            ? `${items.length} 篇 · ${items.length + deepCnt} 页`
+            : `${items.length} 篇`;
+          sectionsHtml.push(`
+            <section class="group-sec">
+              <div class="group-head">
+                <div class="group-title-wrap">
+                  <span class="group-bar bar-${esc(arch)}"></span>
+                  <h2 class="group-title">${esc(meta.title)}</h2>
+                  <span class="group-sub">${esc(meta.sub)}</span>
                 </div>
-                ${n.venue ? `<span class="arxiv-code">${esc(n.venue)}</span>` : ""}
+                <span class="group-count">${esc(countLabel)}</span>
               </div>
-            </article>`;
-        }).join("");
+              <div class="grid">
+                ${items.map(renderCard).join("")}
+              </div>
+            </section>
+          `);
+        }
+
+        containerEl.innerHTML = sectionsHtml.join("");
 
         containerEl.querySelectorAll(".tag").forEach((el) => {
           el.addEventListener("click", () => {
             searchEl.value = el.getAttribute("data-tag");
             query = searchEl.value;
-            renderNotes();
+            renderAll();
           });
         });
+      }
+
+      function renderAll() {
+        renderTypeTabs();
+        renderPills();
+        renderNotes();
       }
 
       function init(data) {
@@ -463,13 +790,12 @@
         if (data && data.generatedAt) {
           updatedEl.textContent = `索引更新于 ${data.generatedAt}`;
         }
-        renderPills();
-        renderNotes();
+        renderAll();
       }
 
       searchEl.addEventListener("input", (e) => {
         query = e.target.value || "";
-        renderNotes();
+        renderAll();
       });
 
       if (window.__NOTES_MANIFEST__) {
