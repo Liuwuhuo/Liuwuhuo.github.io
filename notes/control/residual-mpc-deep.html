@@ -3,14 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Residual MPC 零基础全栈精讲：从浮基动力学与 ADMM 到 GPU 并行残差强化学习</title>
-  <meta name="note-title" content="Residual MPC 零基础全栈精讲：从浮基动力学与 ADMM 到 GPU 并行残差强化学习" />
-  <meta name="description" content="面向零基础读者的 Residual MPC (MIT Biomimetic Robotics Lab, arXiv:2510.12717) 教科书级精讲：从欠驱动浮基刚体动力学、为什么传统 MPC 塞不进 RL、SQP/KKT/ADMM 与 cuDSS 一次分解 25 次回代手算算例，到三种力矩融合安全性证明与触地前负向对抗吸收冲击机理。" />
+  <title>Residual MPC 深度解读：从浮基动力学与 ADMM 到 GPU 并行残差强化学习</title>
+  <meta name="note-title" content="Residual MPC 深度解读：从浮基动力学与 ADMM 到 GPU 并行残差强化学习" />
+  <meta name="description" content="面向跨方向工程师的 Residual MPC (MIT Biomimetic Robotics Lab, arXiv:2510.12717) 教科书级精讲：从欠驱动浮基刚体动力学、为什么传统 MPC 塞不进 RL、SQP/KKT/ADMM 与 cuDSS 一次分解 25 次回代手算算例，到三种力矩融合安全性证明与触地前负向对抗吸收冲击机理。" />
   <meta name="category" content="control" />
+  <meta name="archetype" content="paper" />
   <meta name="tags" content="Tutorial, Residual MPC, Humanoid, ADMM, cuDSS, CusADi, Sim2Real" />
   <meta name="date" content="2026-12-04" />
   <meta name="arxiv" content="2510.12717" />
-  <meta name="venue" content="零基础全栈精讲版 · MIT Humanoid" />
+  <meta name="venue" content="深度解读 · MIT Humanoid" />
   <meta name="edition" content="deep" />
   <meta name="parent-note" content="notes/control/residual-mpc.html" />
   <script>
@@ -28,7 +29,7 @@
     <div class="topbar-inner">
       <a class="back-link" href="../../index.html">← 返回精读库主页</a>
       <div class="top-actions">
-        <a class="chip-btn chip-btn-primary" href="residual-mpc.html">← 切换至专家速查版</a>
+        <a class="chip-btn chip-btn-primary" href="residual-mpc.html">← 切换至精华提炼</a>
         <a class="chip-btn" href="https://arxiv.org/abs/2510.12717" target="_blank" rel="noopener">arXiv:2510.12717</a>
         <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
       </div>
@@ -39,7 +40,7 @@
     <aside class="toc">
       <div class="toc-title">精讲目录</div>
       <ul>
-        <li><a href="#sec-prereq">0. 零基础前置概念地图</a></li>
+        <li><a href="#sec-prereq">0. 前置背景与机制映射</a></li>
         <li><a href="#sec-why">1. 核心死结与 GPU 破局</a></li>
         <li><a href="#sec-loop">2. 100 Hz 全系统闭环流水线</a></li>
         <li><a href="#sec-math">3. 张量布局与公式手算推导</a></li>
@@ -53,11 +54,11 @@
     <article>
       <header class="hero">
         <div class="hero-badges">
-          <span class="badge badge-blue">零基础全栈精讲版</span>
+          <span class="badge badge-blue">深度解读</span>
           <span class="badge badge-green">MIT Biomimetic Robotics Lab · arXiv:2510.12717</span>
           <span class="badge badge-muted">MIT Humanoid · 24-DoF · 100 Hz</span>
         </div>
-        <h1>Residual MPC 零基础全栈精讲：从浮基动力学与 ADMM 到 GPU 并行残差强化学习</h1>
+        <h1>Residual MPC 深度解读：从浮基动力学与 ADMM 到 GPU 并行残差强化学习</h1>
         <p class="subtitle">这是一份写给聪明但零 MPC/QP/KKT/ADMM/人形控制背景读者的教科书级精讲。我们将从“为什么人形机器人躯干没人推也能走、为什么以前没人把 MPC 塞进 GPU 强化学习”讲起，用 1 维手算算例拆解 ADMM 与稀疏 <code>LDLᵀ</code> 分解复用，再逐符号打通 Eq. (3)–(27)、三种力矩融合的数学安全性证明，以及足底触地前“负向对抗缓冲”的物理本质。</p>
 
         <div class="kpi-grid">
@@ -83,7 +84,7 @@
       <!-- SECTION 0 -->
       <section class="card" id="sec-prereq">
         <div class="sec-head">
-          <h2>0. 零基础前置概念地图（5 分钟补齐控制论 + 强化学习背景）</h2>
+          <h2>0. 前置背景与机制映射（5 分钟补齐控制论 + 强化学习背景）</h2>
           <span class="badge badge-muted">浮基物理 · 摩擦锥 · MPC vs PPO · SQP/KKT/ADMM</span>
         </div>
 
@@ -807,7 +808,7 @@
         <h3>新手进阶阅读路线（3 篇串起“MPC + RL 融合”技术脉络）</h3>
         <ul>
           <li><strong>第 1 站 · 并行化内核母本：CusADi（arXiv:2408.09662, Jeon et al.）</strong>——理解如何把 <code>CasADi</code> 表达式树编译成无分支 GPU CUDA 并行内核，是本篇能跑通 <code>2,048</code> 环境 MPC 的地基。</li>
-          <li><strong>第 2 站 · 力矩级残差融合（本文，arXiv:2510.12717）</strong>——用 <code>cuDSS</code> 解决大规模 KKT 矩阵求解痛点，并建立“标量 <code>V_MPC</code> 观测 + 固定默认姿态 <code>q̂_leg</code> PD 融合 + 触地前对抗缓冲”范式（可随时切回 <a href="residual-mpc.html">专家速查版</a> 速查全部公式与数值）。</li>
+          <li><strong>第 2 站 · 力矩级残差融合（本文，arXiv:2510.12717）</strong>——用 <code>cuDSS</code> 解决大规模 KKT 矩阵求解痛点，并建立“标量 <code>V_MPC</code> 观测 + 固定默认姿态 <code>q̂_leg</code> PD 融合 + 触地前对抗缓冲”范式（可随时切回 <a href="residual-mpc.html">精华提炼</a> 速查全部公式与数值）。</li>
           <li><strong>第 3 站 · 分层跟踪 vs 参数调优对照：DTC（Jenelten et al., Science Robotics 2024）与 Actor-Critic MPC（Romero et al., 2024）</strong>——横向对比“策略直接改写 MPC 代价权重/轨迹跟踪”与本文“并行力矩残差叠加”两条技术路线的优劣取舍。</li>
         </ul>
 
@@ -817,7 +818,7 @@
             <li><strong>[论文实证]</strong> 基于 <code>arXiv:2510.12717v1</code> 原始 TeX 源码（<code>merged_source.tex</code>，§I–VI、App. A、Eq. 3 / 4–5 / 16–27、Table I–II、Fig. 1–17）逐一核验：浮基 6 行运动动力学约束、<code>CusADi + cuDSS</code> 1× 分解与 25 轮 ADMM 复用实测耗时（<code>492.82 ± 2.8 ms</code> / 1k envs，ADMM 占 <code>70.7%</code>）、三种融合架构消融、<code>95% KDE</code> 可行速度增益（<code>v_x +78%</code>, <code>v_y +12%</code>, <code>ω_z +9%</code>）、触地前 <code>cos(ϑ) → −1</code> 对抗实测与 MIT Humanoid 真机部署。</li>
             <li><strong>[作者宣称]</strong> 作者声称这是足式机器人领域首个将高频力矩级 MPC 嵌入 GPU 并行 RL 训练闭环的残差架构（§I），并推论触地前踝关节反向对抗调制是学习型控制器抵抗未知接触时序与地形凹凸的关键原因（§V-D）。</li>
             <li><strong>[源码/公开状态边界]</strong> 论文未公开本项目训练与真机控制完整源码；逐关节 <code>K_p, K_d</code> 矩阵具体数值、Table I 中高斯核带宽 <code>σ</code> 具体数值及完整域随机化范围正文未披露；此外 Table I 将 <em>Joint regularization</em> 误印为权重 <code>+1.0</code> 配二次惩罚项（已在第 4 节折页中标出勘误提示）。</li>
-            <li><strong>[审稿推论]</strong> 第 0.3 节 1 维 ADMM 手算算例、第 3.3 节不复用分解与复用分解耗时对比、第 3.4 节 MPC 发散安全弹簧数值演示以及第 6 节 G1 跨平台迁移蓝图，均基于原文严格公式与已知工程约束推演/构建，旨在帮助零基础读者建立直觉，非论文直接给出的代码。</li>
+            <li><strong>[审稿推论]</strong> 第 0.3 节 1 维 ADMM 手算算例、第 3.3 节不复用分解与复用分解耗时对比、第 3.4 节 MPC 发散安全弹簧数值演示以及第 6 节 G1 跨平台迁移蓝图，均基于原文严格公式与已知工程约束推演/构建，旨在帮助跨方向工程师通过低维算例建立定量直觉，非论文直接给出的代码。</li>
           </ul>
         </details>
       </section>

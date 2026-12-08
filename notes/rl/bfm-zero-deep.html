@@ -3,14 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BFM-Zero 零基础全栈精讲：手把手读懂离策略无监督人形行为基础模型</title>
-  <meta name="note-title" content="BFM-Zero 零基础全栈精讲：从后继特征手算推导到 Unitree G1 零样本可提示控制" />
-  <meta name="description" content="面向零基础读者的 BFM-Zero (ICLR 2026) 教科书级全栈精讲：从传统 RL 为何陷入一任务一重训孤岛、人形 BFM 两大技术流派全景坐标、后继特征 3 状态走廊手算算例、超球面 SLERP 几何直觉，到 436/463 维张量拆解、四大核心方程推导与 LeCAR-Lab/BFM-Zero @ 05ad611 源码逐文件对账。" />
+  <title>BFM-Zero 深度解读：手把手读懂离策略无监督人形行为基础模型</title>
+  <meta name="note-title" content="BFM-Zero 深度解读：从后继特征手算推导到 Unitree G1 零样本可提示控制" />
+  <meta name="description" content="面向跨方向工程师的 BFM-Zero (ICLR 2026) 教科书级全栈精讲：从传统 RL 为何陷入一任务一重训孤岛、人形 BFM 两大技术流派全景坐标、后继特征 3 状态走廊手算算例、超球面 SLERP 几何直觉，到 436/463 维张量拆解、四大核心方程推导与 LeCAR-Lab/BFM-Zero @ 05ad611 源码逐文件对账。" />
   <meta name="category" content="rl" />
+  <meta name="archetype" content="paper" />
   <meta name="tags" content="Tutorial, BFM-Zero, Unsupervised RL, Forward-Backward, Successor Features, Humanoid, Unitree G1, ICLR 2026" />
   <meta name="date" content="2026-12-04" />
   <meta name="arxiv" content="2511.04131" />
-  <meta name="venue" content="零基础全栈精讲版 · 配套源码走读 @ 05ad611" />
+  <meta name="venue" content="深度解读 · 配套源码走读 @ 05ad611" />
   <meta name="edition" content="deep" />
   <meta name="parent-note" content="notes/rl/bfm-zero.html" />
   <script>
@@ -28,7 +29,7 @@
     <div class="topbar-inner">
       <a class="back-link" href="../../index.html">← 返回精读库主页</a>
       <div class="top-actions">
-        <a class="chip-btn chip-btn-primary" href="bfm-zero.html">← 切换至专家速查版</a>
+        <a class="chip-btn chip-btn-primary" href="bfm-zero.html">← 切换至精华提炼</a>
         <a class="chip-btn" href="https://arxiv.org/abs/2511.04131" target="_blank" rel="noopener">arXiv:2511.04131</a>
         <a class="chip-btn" href="https://github.com/LeCAR-Lab/BFM-Zero" target="_blank" rel="noopener">GitHub</a>
         <a class="chip-btn" href="https://lecar-lab.github.io/BFM-Zero/" target="_blank" rel="noopener">Project Page</a>
@@ -41,7 +42,7 @@
     <aside class="toc">
       <div class="toc-title">精讲目录</div>
       <ul>
-        <li><a href="#sec-prereq">0. 零基础前置概念地图</a></li>
+        <li><a href="#sec-prereq">0. 前置背景与机制映射</a></li>
         <li><a href="#sec-why">1. 核心矛盾与四大破局</a></li>
         <li><a href="#sec-loop">2. 非对称训练与推理闭环</a></li>
         <li><a href="#sec-math">3. 张量布局与公式手推</a></li>
@@ -55,12 +56,12 @@
     <article>
       <header class="hero">
         <div class="hero-badges">
-          <span class="badge badge-blue">零基础全栈精讲版</span>
+          <span class="badge badge-blue">深度解读</span>
           <span class="badge badge-green">ICLR 2026 · CMU LeCAR-Lab × Meta FAIR × 清华姚班</span>
           <span class="badge badge-muted">Unitree G1 · 29-DoF · 50 Hz</span>
           <span class="badge badge-muted">配套源码走读 @ 05ad611</span>
         </div>
-        <h1>BFM-Zero 零基础全栈精讲：从“后继特征”手算算例到真机零样本可提示人形控制</h1>
+        <h1>BFM-Zero 深度解读：从“后继特征”手算算例到真机零样本可提示人形控制</h1>
         <p style="margin:0 0 8px;font-size:12px;color:var(--muted);">
           原论文作者：Yitang Li<sup>*</sup>, Zhengyi Luo<sup>*</sup>, Tonghe Zhang<sup>$</sup>, Cunxi Dai<sup>$</sup>, Andrea Tirinzoni, Anssi Kanervisto, Haoyang Weng, Kris Kitani, Mateusz Guzek, Ahmed Touati, Alessandro Lazaric, Matteo Pirotta<sup>†</sup>, Guanya Shi<sup>†</sup>
         </p>
@@ -89,7 +90,7 @@
       <!-- CHAPTER 0 -->
       <section class="card" id="sec-prereq">
         <div class="sec-head">
-          <h2>0. 零基础前置概念地图：为什么人形机器人急需“行为基础模型（BFM）”？</h2>
+          <h2>0. 前置背景与机制映射：为什么人形机器人急需“行为基础模型（BFM）”？</h2>
           <span class="badge badge-muted">5 分钟打通 RL 痛点 · BFM 双流派 · 后继特征 · 超球面几何</span>
         </div>
 
@@ -914,7 +915,7 @@
         <h3>新手推荐三站式进阶阅读路线</h3>
         <ul>
           <li><strong>第 1 站 · 理论地基：Touati et al. (2021/2023) &amp; FB-CPR / MetaMotivo (ICLR 2025)</strong>——深入理解前向-后向后继度量为何能在不给任何奖励的前提下学出最优策略族，以及潜条件判别器 CPR 的 Jensen-Shannon 变分推导。</li>
-          <li><strong>第 2 站 · 实机破局：BFM-Zero（ICLR 2026，本文）</strong>——掌握非对称历史-特权解耦、大规模并行 <code>UTD=16</code> 离策略配方与三路 Critic 自适应融合（日常查阅公式与表格可一键切回顶栏 <a href="bfm-zero.html">专家速查版</a>）。</li>
+          <li><strong>第 2 站 · 实机破局：BFM-Zero（ICLR 2026，本文）</strong>——掌握非对称历史-特权解耦、大规模并行 <code>UTD=16</code> 离策略配方与三路 Critic 自适应融合（日常查阅公式与表格可一键切回顶栏 <a href="bfm-zero.html">精华提炼</a>）。</li>
           <li><strong>第 3 站 · 横向视野对比：SONIC / BeyondMimic / SuperMimic</strong>——对比“无监督 FB 潜空间闭式奖励推断”与“大规模跟踪 + 可微世界模型 BPTT”两条技术树在算力成本、动作极限动态性与任务提示灵活性上的深层取舍。</li>
         </ul>
 
@@ -924,7 +925,7 @@
             <li><strong>[论文实证]</strong>：<code>arXiv:2511.04131</code>（ICLR 2026 完整 TeX 源码 <code>merged_source.tex</code>，涵盖正文 §1–4、附录 A–H 全部公式、算法伪代码 Alg. 1 及 Table 1–8 定量实验）。</li>
             <li><strong>[作者宣称]</strong>：Unitree G1 真机全部演示（跟踪、姿态到达、奖励组合、猛推/拽倒抗扰恢复）均出自<strong>同一个预训练模型权重</strong>；Booster T1 跨人形泛化已在仿真中同超参验证（App. D Fig. 11）。</li>
             <li><strong>[源码实证]</strong>：官方仓库 <code>LeCAR-Lab/BFM-Zero @ 05ad611</code> 实测核验了 <code>463</code> 维特权状态构成、<code>cov</code> 线性方程组求逆、<code>scale_reg</code> 动态权重、<code>0.5</code> 双集成悲观系数、<code>-0.5</code> 真机动作平滑系数及 <code>reward_wr_inference</code> 温度加权细节。</li>
-            <li><strong>[审稿推论]</strong>：第 0.3 节 3 状态手算算例与第 0.4 节超球面几何对比系基于论文 Eq. (1) 与 SLERP 定义构造的教学辅助推导，旨在降低零基础读者理解门槛。</li>
+            <li><strong>[审稿推论]</strong>：第 0.3 节 3 状态手算算例与第 0.4 节超球面几何对比系基于论文 Eq. (1) 与 SLERP 定义构造的教学辅助推导，旨在帮助跨方向工程师快速对齐数学与系统直觉。</li>
           </ul>
         </details>
       </section>

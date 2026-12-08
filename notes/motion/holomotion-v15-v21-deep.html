@@ -3,14 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HoloMotion v1.5 &amp; v2.1 零基础全栈精讲：从稀疏 MoE 与流匹配到可微世界模型全身控制</title>
-  <meta name="note-title" content="HoloMotion v1.5 &amp; v2.1 零基础全栈精讲：从稀疏 MoE 与流匹配到可微世界模型全身控制" />
-  <meta name="description" content="面向零基础读者的地平线 HoloMotion-1.5 (83 GPU-h 万小时 MoE) 与 HoloMotion-2 v2.1 (稀疏先验 + Latent-Routed MoE Flow + 可微世界模型闭环 RL) 教科书级精讲：包含 MoE 路由、5 步欧拉流匹配积分、entmax 退火手算算例及 HorizonRobotics/HoloMotion 开源栈走读。" />
+  <title>HoloMotion v1.5 &amp; v2.1 深度解读：从稀疏 MoE 与流匹配到可微世界模型全身控制</title>
+  <meta name="note-title" content="HoloMotion v1.5 &amp; v2.1 深度解读：从稀疏 MoE 与流匹配到可微世界模型全身控制" />
+  <meta name="description" content="面向跨方向工程师的地平线 HoloMotion-1.5 (83 GPU-h 万小时 MoE) 与 HoloMotion-2 v2.1 (稀疏先验 + Latent-Routed MoE Flow + 可微世界模型闭环 RL) 教科书级精讲：包含 MoE 路由、5 步欧拉流匹配积分、entmax 退火手算算例及 HorizonRobotics/HoloMotion 开源栈走读。" />
   <meta name="category" content="motion" />
+  <meta name="archetype" content="paper" />
   <meta name="tags" content="Tutorial, HoloMotion, MoE, Flow Matching, World Model, Unitree G1, HoloDeploy" />
   <meta name="date" content="2026-12-04" />
   <meta name="arxiv" content="2611.41643, 2611.39976" />
-  <meta name="venue" content="零基础全栈精讲版 · Horizon Robotics" />
+  <meta name="venue" content="深度解读 · Horizon Robotics" />
   <meta name="edition" content="deep" />
   <meta name="parent-note" content="notes/motion/holomotion-v15-v21.html" />
   <script>
@@ -28,7 +29,7 @@
     <div class="topbar-inner">
       <a class="back-link" href="../../index.html">← 返回精读库主页</a>
       <div class="top-actions">
-        <a class="chip-btn chip-btn-primary" href="holomotion-v15-v21.html">← 切换至专家速查版</a>
+        <a class="chip-btn chip-btn-primary" href="holomotion-v15-v21.html">← 切换至精华提炼</a>
         <a class="chip-btn" href="https://arxiv.org/abs/2611.39976" target="_blank" rel="noopener">HM-1.5: 2611.39976</a>
         <a class="chip-btn" href="https://arxiv.org/abs/2611.41643" target="_blank" rel="noopener">HM-2: 2611.41643</a>
         <a class="chip-btn" href="https://github.com/HorizonRobotics/HoloMotion" target="_blank" rel="noopener">GitHub</a>
@@ -41,7 +42,7 @@
     <aside class="toc">
       <div class="toc-title">精讲目录</div>
       <ul>
-        <li><a href="#sec-prereq">0. 零基础前置概念地图</a></li>
+        <li><a href="#sec-prereq">0. 前置背景与机制映射</a></li>
         <li><a href="#sec-why">1. 双版本核心破局思路</a></li>
         <li><a href="#sec-loop">2. 全景架构与 50 Hz 闭环</a></li>
         <li><a href="#sec-math">3. 张量布局与公式推导</a></li>
@@ -55,12 +56,12 @@
     <article>
       <header class="hero">
         <div class="hero-badges">
-          <span class="badge badge-blue">零基础全栈精讲版</span>
+          <span class="badge badge-blue">深度解读</span>
           <span class="badge badge-green">Horizon Robotics · Unitree G1 29-DoF</span>
           <span class="badge badge-muted">MoE · Flow Matching · Differentiable WM</span>
           <span class="badge badge-muted">Repo @ ecbbf2d3</span>
         </div>
-        <h1>HoloMotion v1.5 &amp; v2.1 零基础全栈精讲：从稀疏 MoE 与流匹配到可微世界模型全身控制</h1>
+        <h1>HoloMotion v1.5 &amp; v2.1 深度解读：从稀疏 MoE 与流匹配到可微世界模型全身控制</h1>
         <p class="subtitle">这是一份写给聪明但零混合专家（MoE）、零流匹配（Flow Matching）、零人形机器人背景工程师的教科书级指南。我们将从“交响乐手 vs 爵士乐手”直觉讲起，手算 <code>K=5</code> 步欧拉积分与 <code>entmax</code> 退火门控算例，逐符号拆解 <strong>HoloMotion-1.5（83 GPU-h 训完 10,103.5 h）</strong> 与 <strong>HoloMotion-2 v2.1（稀疏先验 + Latent-Routed MoE Flow + 可微世界模型闭环 RL）</strong>，并带你走读 <code>HorizonRobotics/HoloMotion</code> 开源代码栈。</p>
 
         <div class="kpi-grid">
@@ -86,7 +87,7 @@
       <!-- SECTION 0 -->
       <section class="card" id="sec-prereq">
         <div class="sec-head">
-          <h2>0. 零基础前置概念地图（5 分钟打通 MoE、流匹配与稀疏指令）</h2>
+          <h2>0. 前置背景与机制映射（5 分钟打通 MoE、流匹配与稀疏指令）</h2>
           <span class="badge badge-muted">双路线分工 · 稀疏 MoE · 1D 流匹配手算</span>
         </div>
 

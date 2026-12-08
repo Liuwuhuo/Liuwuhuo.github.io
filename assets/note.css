@@ -605,6 +605,47 @@ details.fold[open] summary { margin-bottom: 8px; }
 .callout ul { margin: 4px 0 0; padding-left: 16px; }
 .callout li { margin: 3px 0; font-size: 12.5px; }
 
+/* Code blocks & diffs (for codebase & fieldnote archetypes) */
+.code-wrap {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  margin: 8px 0;
+  overflow: hidden;
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 11px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+pre.code-block {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--code-bg);
+}
+.code-wrap + pre.code-block { border-top: 1px solid var(--border); }
+pre.code-block code {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: inherit;
+  color: inherit;
+}
+.diff-add { color: var(--green); }
+.diff-del { color: var(--red); }
+
 /* Responsive mobile */
 @media (max-width: 860px) {
   .layout { grid-template-columns: 1fr; padding: 12px 10px 42px; gap: 12px; }

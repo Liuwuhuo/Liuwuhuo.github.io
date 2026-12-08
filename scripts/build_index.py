@@ -242,6 +242,18 @@ def parse_note(path: Path, category_map: dict[str, str]) -> dict[str, Any]:
     body_text = _clean(parser.body_chunks)
     edition = parser.meta.get("edition", "").strip().lower()
     parent_note = parser.meta.get("parent-note", "").strip()
+    archetype = parser.meta.get("archetype", "").strip().lower()
+    if not archetype:
+        if raw_cat == "surveys":
+            archetype = "survey"
+        elif path.stem.endswith("-guide"):
+            archetype = "monograph"
+        elif path.stem.endswith("-ecosystem"):
+            archetype = "survey"
+        elif raw_cat == "notes":
+            archetype = "fieldnote"
+        else:
+            archetype = "paper"
 
     item: dict[str, Any] = {
         "title": title,
@@ -249,6 +261,7 @@ def parse_note(path: Path, category_map: dict[str, str]) -> dict[str, Any]:
         "path": rel_path,
         "category": category,
         "categorySlug": folder_slug,
+        "archetype": archetype,
         "tags": tags,
         "arxiv": arxiv,
         "arxivList": arxiv_list,

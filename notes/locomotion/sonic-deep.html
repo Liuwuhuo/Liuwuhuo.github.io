@@ -3,14 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SONIC 零基础全栈精讲：手把手读懂 1 亿帧人形动作跟踪与 FSQ 通用运动 Token 基座</title>
-  <meta name="note-title" content="SONIC 零基础全栈精讲：手把手读懂 1 亿帧人形动作跟踪与 FSQ 通用运动 Token 基座" />
-  <meta name="description" content="面向零基础读者的 SONIC（Science Robotics · NVIDIA GEAR Lab, arXiv:2511.07820）教科书级精讲：从为什么动作跟踪是人形控制的 Next-Token Prediction、VQ-VAE 码本坍缩 vs FSQ 有界标量取整与 STE 直通梯度手算算例、VLA 预测 64d Token 为何比 81d SMPL 高 42 个百分点，到 Eqs. 1–8 逐符号推导与 NVlabs/GR00T-WholeBodyControl 源码交叉审计。" />
+  <title>SONIC 深度解读：手把手读懂 1 亿帧人形动作跟踪与 FSQ 通用运动 Token 基座</title>
+  <meta name="note-title" content="SONIC 深度解读：手把手读懂 1 亿帧人形动作跟踪与 FSQ 通用运动 Token 基座" />
+  <meta name="description" content="面向跨方向工程师的 SONIC（Science Robotics · NVIDIA GEAR Lab, arXiv:2511.07820）教科书级精讲：从为什么动作跟踪是人形控制的 Next-Token Prediction、VQ-VAE 码本坍缩 vs FSQ 有界标量取整与 STE 直通梯度手算算例、VLA 预测 64d Token 为何比 81d SMPL 高 42 个百分点，到 Eqs. 1–8 逐符号推导与 NVlabs/GR00T-WholeBodyControl 源码交叉审计。" />
   <meta name="category" content="locomotion" />
+  <meta name="archetype" content="paper" />
   <meta name="tags" content="Tutorial, SONIC, Humanoid, Motion Tracking, FSQ, BFM, VLA, GR00T, Unitree G1" />
   <meta name="date" content="2026-12-04" />
   <meta name="arxiv" content="2511.07820" />
-  <meta name="venue" content="零基础全栈精讲版 · 配套源码走读 @ 1e1ec4f" />
+  <meta name="venue" content="深度解读 · 配套源码走读 @ 1e1ec4f" />
   <meta name="edition" content="deep" />
   <meta name="parent-note" content="notes/locomotion/sonic.html" />
   <script>
@@ -28,7 +29,7 @@
     <div class="topbar-inner">
       <a class="back-link" href="../../index.html">← 返回精读库主页</a>
       <div class="top-actions">
-        <a class="chip-btn chip-btn-primary" href="sonic.html">← 切换至专家速查版</a>
+        <a class="chip-btn chip-btn-primary" href="sonic.html">← 切换至精华提炼</a>
         <a class="chip-btn" href="https://arxiv.org/abs/2511.07820" target="_blank" rel="noopener">arXiv:2511.07820</a>
         <a class="chip-btn" href="https://github.com/NVlabs/GR00T-WholeBodyControl" target="_blank" rel="noopener">GitHub</a>
         <a class="chip-btn" href="https://nvlabs.github.io/GEAR-SONIC/" target="_blank" rel="noopener">Project Page</a>
@@ -41,7 +42,7 @@
     <aside class="toc">
       <div class="toc-title">精讲目录</div>
       <ul>
-        <li><a href="#sec-prereq">0. 零基础前置概念地图</a></li>
+        <li><a href="#sec-prereq">0. 前置背景与机制映射</a></li>
         <li><a href="#sec-why">1. 核心破局与三轴 Scaling</a></li>
         <li><a href="#sec-arch">2. 统一 Token 与四频架构</a></li>
         <li><a href="#sec-math">3. 张量布局与公式手算推导</a></li>
@@ -55,12 +56,12 @@
     <article>
       <header class="hero">
         <div class="hero-badges">
-          <span class="badge badge-blue">零基础全栈精讲版</span>
+          <span class="badge badge-blue">深度解读</span>
           <span class="badge badge-green">Science Robotics · NVIDIA GEAR Lab</span>
           <span class="badge badge-muted">Unitree G1 · 29-DoF · 50 Hz</span>
           <span class="badge badge-muted">配套源码走读 @ 1e1ec4f</span>
         </div>
-        <h1>SONIC 零基础全栈精讲：从动作跟踪 Scaling 第一性原理、FSQ 直通量化手算到 VLA 全身移动操作</h1>
+        <h1>SONIC 深度解读：从动作跟踪 Scaling 第一性原理、FSQ 直通量化手算到 VLA 全身移动操作</h1>
         <p class="subtitle">这是一份面向零机器人与强化学习基础读者的教科书级全栈拆解。我们将先回答“为什么过去人形控制堆算力不涨分，而动作跟踪能成为人形机器人的 Next-Token Prediction”，再用真实数字手算一遍 <strong>FSQ 有限标量量化与直通梯度（STE）</strong>为什么不会像 VQ-VAE 那样发生码本坍缩，接着逐符号拆解原论文 <code>Eqs. (1)–(8)</code>，最后深入官方仓库 <code>NVlabs/GR00T-WholeBodyControl</code> 揭开 4 个未写进论文正文的工业级工程秘籍。</p>
 
         <div class="kpi-grid">
@@ -86,7 +87,7 @@
       <!-- CHAPTER 0 -->
       <section class="card" id="sec-prereq">
         <div class="sec-head">
-          <h2>0. 零基础前置概念地图（5 分钟补齐物理与潜空间直觉）</h2>
+          <h2>0. 前置背景与机制映射（5 分钟补齐物理与潜空间直觉）</h2>
           <span class="badge badge-muted">Scaling 第一性原理 · 浮基 PD · FSQ vs VQ-VAE 手算</span>
         </div>
 
@@ -877,7 +878,7 @@
         <h3>新手推荐三站式进阶精读路线</h3>
         <ul>
           <li><strong>第 1 站 · 单动作/中小规模高动态跟踪基石：BeyondMimic（Science Robotics 2026）</strong>——弄懂 <code>10 Hz, ζ=2.0</code> 电枢惯量低增益 PD 设定与局部系高斯指数核奖励的物理起源。</li>
-          <li><strong>第 2 站 · 工业级全栈多模态行为基座：SONIC（本文，可切回 <a href="sonic.html">专家速查版</a> 查阅浓缩表）</strong>——掌握如何用三路编码器 + <code>FSQ-32-32</code> 通用运动 Token + 10 Hz 掩码运动学规划器 + 四频 C++ TensorRT 栈把全身跟踪变成 VLA 可调用的通用底座。</li>
+          <li><strong>第 2 站 · 工业级全栈多模态行为基座：SONIC（本文，可切回 <a href="sonic.html">精华提炼</a> 查阅浓缩表）</strong>——掌握如何用三路编码器 + <code>FSQ-32-32</code> 通用运动 Token + 10 Hz 掩码运动学规划器 + 四频 C++ TensorRT 栈把全身跟踪变成 VLA 可调用的通用底座。</li>
           <li><strong>第 3 站 · 算力降千倍的可微世界模型革命：<a href="../world-model/supermimic-deep.html">SuperMimic（CoRL 2026 Oral &amp; Best Paper）</a></strong>——看 UC Berkeley 如何在 SONIC 开源的 <code>BONES-SEED</code> 数据集上，用 1 个共享确定性世界模型 + <code>H=32</code> 步 BPTT 把 128 卡 7 天压缩到单卡 3 小时并攻克全部侧滚翻与 360° 空翻。</li>
         </ul>
 
@@ -887,7 +888,7 @@
             <li><strong>论文实测证据</strong>：一手 TeX 源码 <code>/tmp/paper-read/sonic/merged_source.tex</code>（<code>arXiv:2511.07820</code> 正文与补充材料全部方程 Eqs. 1–8、Fig. 2/5/6/S1–S7、Table 1–3 与 Table S1–S4）。</li>
             <li><strong>作者口径说明</strong>：<code>6.0 m/s</code> 明确标注为命令空间上限而非机器人物理可达极速；Table 3 各组消融为全测试集单次确定性评估，未附加假设检验 P 值。</li>
             <li><strong>源码实证（<code>NVlabs/GR00T-WholeBodyControl @ 1e1ec4f</code>）</strong>：逐行核对了 <code>sonic_release.yaml</code>、<code>sonic_v1_1.yaml</code>、<code>g1_recon_and_all_latent.yaml</code>、<code>local_dir_hist.yaml</code>、<code>all_mlp_v1.yaml</code>、<code>universal_token_modules.py</code>、<code>token_losses.py</code>、<code>motion_lib_base.py</code>、<code>g1.py</code> 与 <code>README.md</code>。</li>
-            <li><strong>教学算例边界</strong>：第 0.3 节 2D <code>L=5</code> FSQ/STE 手算算例与第 3.2 节分箱采样算例基于原论文与源码精确数学算子构造，用于建立零基础数值直觉。</li>
+            <li><strong>教学算例边界</strong>：第 0.3 节 2D <code>L=5</code> FSQ/STE 手算算例与第 3.2 节分箱采样算例基于原论文与源码精确数学算子构造，用于建立跨方向数值直觉。</li>
           </ul>
         </details>
       </section>

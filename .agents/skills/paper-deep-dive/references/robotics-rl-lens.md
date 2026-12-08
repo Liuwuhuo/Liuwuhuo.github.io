@@ -33,7 +33,7 @@
 
 ## 2. 开源代码交叉审计协议（Paper-vs-Code Cross-Audit）
 
-凡 `fetch_paper.py --clone-repo` 拉取到官方或高保真开源仓库时，必须检索入口配置、环境观测/奖励定义与训练器代码，并在笔记中输出（速查版放入第 5 节默认闭合 `<details class="fold">`，零基础精讲版独立成节）：
+凡 `fetch_paper.py --clone-repo` 拉取到官方或高保真开源仓库时，必须检索入口配置、环境观测/奖励定义与训练器代码，并在笔记中输出（精华提炼版放入默认闭合 `<details class="fold">`，深度解读版或 `codebase` 原型独立成节）：
 
 1. **源码走读导航表**：`阅读顺序 | 源码文件路径 | 核心类/函数 | 对应论文章节与看点`（标注精确 `commit SHA`）。
 2. **Paper vs. Code Diff & 隐藏工程 Trick 表**：

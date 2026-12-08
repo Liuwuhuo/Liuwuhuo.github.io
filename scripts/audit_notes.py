@@ -24,13 +24,15 @@ ROOT = Path(__file__).resolve().parent.parent
 NOTES_DIR = ROOT / "notes"
 
 STANDARD_OPERATORS = {
-    "𝔼", "ℝ", "ℤ", "ℂ", "𝒩", "max", "min", "exp", "log", "ln", "sin", "cos", "tanh",
+    "𝔼", "ℝ", "ℤ", "ℂ", "𝒩", "max", "min", "arg", "sup", "inf", "exp", "log", "ln", "sin", "cos", "tanh",
     "clip", "diag", "Top", "MoE", "entmax", "BCE", "KL", "MSE", "sigmoid", "symlog", "sign", "sg",
-    "Tr", "Re", "Im", "mod", "gcd", "CNOT", "QFT", "EMA",
+    "Tr", "Re", "Im", "mod", "gcd", "CNOT", "QFT", "EMA", "rank", "null", "ker", "vec", "cond", "s.t.",
     "shared", "valid", "dense", "cmd", "des", "res", "residual", "sim",
-    "root", "torso", "MPC", "RNEA", "QP", "WM", "BPTT",
+    "root", "torso", "MPC", "NMPC", "SQP", "WQP", "HQP", "OCP", "RNEA", "QP", "WM", "BPTT", "GN", "IPM", "ADMM",
 }
 DUMMY_LOOP_INDICES = {"t", "i", "j", "k", "b", "c", "e"}
+MATH_REQUIRED_ARCHETYPES = {"paper", "monograph"}
+VALID_ARCHETYPES = {"paper", "monograph", "survey", "codebase", "fieldnote"}
 
 
 def audit_file(path: Path) -> list[str]:
@@ -90,9 +92,20 @@ def audit_file(path: Path) -> list[str]:
     if not h2s or not (h2s[0].startswith("1.") or h2s[0].startswith("0.")):
         errors.append(f"{rel}: first <h2> must start with '1.' or '0.', got: {h2s[:1]}")
 
+    arch_m = re.search(r'<meta\s+name="archetype"\s+content="([^"]+)"', txt, re.I)
+    if arch_m:
+        archetype = arch_m.group(1).strip().lower()
+        if archetype not in VALID_ARCHETYPES:
+            errors.append(f"{rel}: invalid archetype '{archetype}', expected one of {sorted(VALID_ARCHETYPES)}")
+    else:
+        cat_m = re.search(r'<meta\s+name="category"\s+content="([^"]+)"', txt, re.I)
+        cat_val = cat_m.group(1).strip().lower() if cat_m else ""
+        archetype = "survey" if cat_val == "surveys" else ("fieldnote" if cat_val == "notes" else "paper")
+
     sec_m = re.search(r"<section[^>]*id=\"sec-math\"[^>]*>(.*?)</section>", txt, re.S)
     if not sec_m:
-        errors.append(f"{rel}: missing <section id=\"sec-math\">")
+        if archetype in MATH_REQUIRED_ARCHETYPES:
+            errors.append(f"{rel}: missing <section id=\"sec-math\"> (required for archetype='{archetype}')")
         return errors
 
     sec = sec_m.group(1)
