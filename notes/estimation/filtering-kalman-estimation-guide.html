@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>卡尔曼滤波（Kalman Filter）：从数学底座、关节基准实例到完整矩阵推导与实时工程实现</title>
-  <meta name="note-title" content="卡尔曼滤波（Kalman Filter）：从数学底座、关节基准实例到完整矩阵推导与实时工程实现" />
-  <meta name="description" content="专著级单点深挖卡尔曼滤波：按「背景脉络与可跳过数学底座 → 1 kHz 机器人关节基准实例 → 结合实例的交叉协方差与零滞后互补机制剖析 → 任意 n 维线性系统完整无跳步矩阵推导 → C++17 纳秒级工程落地与向外拓展版图」五段式展开。" />
+  <title>卡尔曼滤波（Kalman Filter）：递推状态估计原理、矩阵推导与实时实现</title>
+  <meta name="note-title" content="卡尔曼滤波（Kalman Filter）：递推状态估计原理、矩阵推导与实时实现" />
+  <meta name="description" content="系统阐述线性卡尔曼滤波：从状态估计问题演进与基础线性代数工具出发，结合 1 kHz 机器人旋转关节测速问题解析方差收缩、交叉协方差跨维状态恢复与频域零滞后互补机理，完整推导任意维度下的最小均方误差最优解与极大后验等价性，并给出单精度 Joseph 保正定实现、新息一致性检验与算法拓展谱系。" />
   <meta name="category" content="estimation" />
   <meta name="archetype" content="monograph" />
   <meta name="math-layout" content="progressive" />
   <meta name="tags" content="Kalman Filter, State Estimation, Covariance, Riccati, Disturbance Observer, Joseph Form, NIS, C++" />
   <meta name="date" content="2026-12-09" />
   <meta name="arxiv" content="none" />
-  <meta name="venue" content="Technical Monograph · 状态估计系列卷一（五段式专著标准卷）" />
+  <meta name="venue" content="Technical Monograph · 状态估计与现代控制基础" />
   <script>
     (function () {
       var s = localStorage.getItem("theme");
@@ -39,44 +39,40 @@
     <aside class="toc">
       <div class="toc-title">Contents</div>
       <ul>
-        <li><a href="#sec-prelim">1. 背景脉络与最小数学底座</a></li>
-        <li><a href="#sec-example">2. 贯穿实例：1 kHz 机器人关节</a></li>
-        <li><a href="#sec-analysis">3. 结合实例的硬核机制剖析</a></li>
-        <li><a href="#sec-derivation">4. 一般系统完整的理论推导</a></li>
-        <li><a href="#sec-applications">5. 工程落地、应用与拓展路线</a></li>
+        <li><a href="#sec-prelim">1. 状态估计问题与预备知识</a></li>
+        <li><a href="#sec-example">2. 物理系统建模：1 kHz 伺服关节</a></li>
+        <li><a href="#sec-analysis">3. 滤波机制：方差收缩与跨维修正</a></li>
+        <li><a href="#sec-derivation">4. 多变量卡尔曼滤波的最优性推导</a></li>
+        <li><a href="#sec-applications">5. 数值实现细节与方法拓展</a></li>
       </ul>
     </aside>
 
     <article>
       <header class="hero">
-        <div class="doc-eyebrow">TECHNICAL MONOGRAPH · STATE ESTIMATION VOL. I · BENCHMARKED IN C++17 &amp; PYTHON ON i7-13700KF</div>
-        <h1>卡尔曼滤波（Kalman Filter）：从数学底座、关节基准实例到完整矩阵推导与实时工程实现</h1>
-        <p class="doc-abstract">本专题作为状态估计系列的基石卷，按工科专著章节的五段式结构只把<strong>线性卡尔曼滤波（Kalman Filter）</strong>一件事彻底讲透：第 1 章交代它从维纳频域滤波破局而出的学科坐标与三块最小数学积木（熟手可直接跳过或折叠）；第 2 章立住一个贯穿全文的真实机器人基准问题——仅安装 <code>14-bit</code> 位置编码器的 <code>1 kHz</code> 旋转关节如何获取无滞后角速度与未知外力矩；第 3 章直接在该实例的 <code>2 × 2</code> 矩阵与实测波形上解剖非对角交叉协方差跨维纠偏、零滞后频域互补以及可观性边界；第 4 章沿用同一套符号升维至任意 <code>n</code> 维空间，在正文主干不跳步地给出最小均方误差矩阵求导、新息正交性与贝叶斯极大后验二次规划的完整证明；第 5 章收束至 <code>float32</code> Joseph 保正定、<code>NIS</code> 在线听诊、<code>17.35 ns</code> C++17 内核以及打破线性假设后的拓展路线图。</p>
+        <div class="doc-eyebrow">STATE ESTIMATION MONOGRAPH · THEORY, DERIVATION &amp; REAL-TIME C++17 IMPLEMENTATION</div>
+        <h1>卡尔曼滤波（Kalman Filter）：递推状态估计原理、矩阵推导与实时实现</h1>
+        <p class="doc-abstract">在反馈控制与机器人系统中，控制律通常需要依赖完整的内部物理状态（如位置、速度、姿态或未知外部扰动力），而传感器往往只能提供部分维度的带噪测量。卡尔曼滤波（Kalman Filter）给出了线性动态系统下的最优递推估计框架：它将物理演化模型与实时传感器观测结合起来，仅通过维护当前时刻的状态均值向量与误差协方差矩阵，就能在不引入额外相位滞后的前提下抑制测量噪声，并借助变量间的动态耦合恢复出未直接测量的隐藏状态。</p>
       </header>
 
-      <!-- ==================== PART 1: BACKGROUND & MATH PRELIMINARIES ==================== -->
+      <!-- ==================== SECTION 1 ==================== -->
       <section class="card" id="sec-prelim">
-        <div class="step-kicker">Part 01 · Historical Context &amp; Minimal Mathematical Preliminaries</div>
-        <h2>1. 背景脉络与最小数学底座</h2>
+        <h2>1. 状态估计问题与预备知识</h2>
 
-        <h3>1.1 学科坐标：从高斯最小二乘、维纳频域滤波到卡尔曼的时域破局</h3>
-        <p>在工程与自然科学中，“状态估计”要解决的核心矛盾始终是：<strong>系统内部真正决定未来演化的物理状态 <code>x<sub>k</sub></code>（如飞行器三维位置速度、电机转子角速度、外部负载扰动）往往无法直接完整测量，我们拿到的只是被随机噪声污染的部分传感器投影 <code>z<sub>k</sub></code></strong>。</p>
-        <p>在 1960 年以前，人类处理这一矛盾主要有两代工具：第一代是 Gauss（1795）为推算谷神星轨道发明的<strong>批处理最小二乘法</strong>，它需要把所有历史观测攒成一张不断膨胀的大矩阵重头求逆，无法在每毫秒来一帧新数据的实时控制环里滚动运行；第二代是 Wiener 与 Kolmogorov 在 1940 年代建立的<strong>维纳频域最优滤波</strong>，它通过信号与噪声的功率谱密度构造最优传递函数，但受限于三大工程枷锁——要求信号是无限长平稳随机过程、需要求解复杂的 Wiener-Hopf 谱分解积分方程，且极难推广到多变量时变耦合系统。</p>
-        <p>1960 年，Rudolf E. Kalman 发表了现代控制史上的奠基论文，完成了从“频域传递函数”向<strong>“时域状态空间 + 马尔可夫一步递推”</strong>的范式跃迁：只要用一阶差分方程描述系统的物理演化，过去所有无穷多帧历史观测浓缩成的全部统计信息，就都可以无损地压缩进当前时刻的<strong>一个状态均值向量 <code>x̂<sub>k</sub></code> 和一张误差协方差矩阵 <code>P<sub>k</sub></code></strong> 之中。每来一帧新测量，只需做一次极低维的矩阵乘加即可完成最优更新，完全抛弃历史原始数据。同年秋季，NASA Ames 研究中心的 Stanley Schmidt 将其成功移植到内存仅有数千字的阿波罗登月飞船导航计算机上，奠定了此后六十余年航空航天、机器人控制与导航定位的标准状态估计底座。</p>
+        <p>面对一串夹杂着随机抖动的传感器采样值，最常见的处理方式是在时间轴上做局部平滑——例如取最近若干采样点的滑动平均，或者串接一个低通滤波器。这类纯信号处理方法把读数看作一条孤立的数值曲线，不关心背后被测对象遵循怎样的物理规律：当读数突然上升时，滤波器无从分辨这究竟是一次偶然的噪声毛刺，还是执行器刚刚收到加速指令开始运动，只能等待趋势持续数拍之后才慢慢跟上。因此，单靠平滑历史测量数据，降噪与低延迟天然难以兼得。</p>
 
-        <p style="font-size:12.8px;color:var(--muted);margin-top:10px;"><em>阅读导航：下方 1.2 节仅提炼第 3、4 章推导真正要用到的三块线性代数与概率积木（零闲置定义）。已熟悉协方差传播与矩阵迹求导的读者可<a href="#sec-example">直接跳过预备底座进入第 2 章：贯穿基准实例 →</a></em></p>
+        <p>要打破这一限制，自然的思路是把系统自身的运动方程引入估计过程。早在 1795 年，Gauss 在仅掌握少量带噪天文观测的条件下，正是结合天体轨道动力学建立<strong>最小二乘法（Least Squares）</strong>才重新定位了谷神星；但批处理最小二乘需要保存全部历史观测并反复求解不断膨胀的法方程，无法放入每毫秒刷新一次的实时控制环。1940 年代 Wiener 提出了基于功率谱密度的<strong>维纳最优滤波</strong>，虽能连续在线运行，却依赖无限长平稳随机过程假设，很难处理多变量时变耦合系统。</p>
 
-        <h3>1.2 本章推导仅需的三块最小数学底座（按需展开完整证明）</h3>
-        <p>通读并亲手推完整个多维卡尔曼滤波，只需要提前备齐以下三条核心数学性质：</p>
-        <ol>
-          <li><strong>随机向量的误差协方差矩阵 <code>P ∈ ℝ<sup>n×n</sup></code></strong>：设估计误差列向量 <code>e = x̂ − x ∈ ℝ<sup>n</sup></code> 满足零均值 <code>𝔼[e] = 0</code>，其协方差定义为外积期望 <code>P = 𝔼[e e<sup>T</sup>]</code>。主对角元素 <code>P<sub>ii</sub> = 𝔼[e<sub>i</sub><sup>2</sup>] ≥ 0</code> 度量第 <code>i</code> 个分量的自身方差；<strong>非对角元素 <code>P<sub>ij</sub> = 𝔼[e<sub>i</sub> e<sub>j</sub>]</code> 度量分量 <code>i</code> 与分量 <code>j</code> 误差的线性耦合相关性</strong>（<code>P</code> 恒为实对称半正定矩阵 <code>P = P<sup>T</sup> ⪰ 0</code>）。</li>
-          <li><strong>仿射变换下的协方差“夹心传播法则”</strong>：若随机向量满足线性映射 <code>y = A x + b</code>（<code>A</code> 为确定性矩阵，<code>b</code> 为确定性常向量），则平移常向量 <code>b</code> 只改变均值（<code>𝔼[y] = A 𝔼[x] + b</code>）而不增加任何不确定度，输出协方差严格遵循左右夹心乘法：<strong><code>Cov(y) = A Cov(x) A<sup>T</sup></code></strong>。这是卡尔曼时间预测步不确定度传播的唯一代数引擎。</li>
-          <li><strong>矩阵迹（Trace）与标量对矩阵求导的两条恒等式</strong>：方阵的迹 <code>Tr(P) = ∑<sub>i=1</sub><sup>n</sup> P<sub>ii</sub></code> 恰好等于所有状态分量的均方误差总和 <code>𝔼[‖e‖<sub>2</sub><sup>2</sup>]</code>，且满足循环移位不变性 <code>Tr(M N) = Tr(N M)</code>。在第 4 章对增益矩阵 <code>K ∈ ℝ<sup>n×m</sup></code> 求极小时，只用到两条矩阵微积分公式（其中 <code>M = M<sup>T</sup></code> 为对称阵）：<strong>一次项导数 <code>∂Tr(K B) / ∂K = B<sup>T</sup></code></strong>，<strong>二次型导数 <code>∂Tr(K M K<sup>T</sup>) / ∂K = 2 K M</code></strong>。</li>
-        </ol>
+        <p>1960 年，R. E. Kalman 将最优估计问题重新表述在<strong>时域状态空间</strong>之中：只要当前时刻的物理状态足以决定系统未来的演化（马尔可夫性），过去所有历史观测所蕴含的统计信息，就可以无损地浓缩为当前时刻的<strong>状态估计向量 <code>x̂<sub>k</sub></code></strong> 与<strong>误差协方差矩阵 <code>P<sub>k</sub></code></strong>。每当新测量到达，只需在“物理模型前推一步的预测值”与“传感器当拍读数”之间做一次按不确定度加权的线性修正，历史原始数据即可当场丢弃。凭借极低的单步计算与内存开销，这套递推算法在发表次年便被移植至阿波罗飞船导航计算机，成为现代控制与机器人状态估计的基础模块。</p>
 
         <details class="fold">
-          <summary>展开数学底座完整证明与几何图解：为什么非对角协方差 P₁₂ 决定了“测一个量能否推算出另一个量”？</summary>
-          <p><strong>1. 二维协方差椭圆的几何切面直觉：</strong> 对于二维高斯随机向量 <code>[x<sub>1</sub>, x<sub>2</sub>]<sup>T</sup> ∼ 𝒩(μ, P)</code>，等概率密度面 <code>(x − μ)<sup>T</sup> P<sup>−1</sup> (x − μ) = const</code> 是平面上的一个椭圆。如下方左图所示，当非对角元 <code>P<sub>12</sub> = 0</code> 时，椭圆长短轴与坐标轴平行——此时即便传感器精确测出横轴 <code>x<sub>1</sub> = z</code>（沿橙色竖直线切一刀），截面上纵轴 <code>x<sub>2</sub></code> 的概率重心依然停在原均值 <code>μ<sub>2</sub></code> 处纹丝不动；而如下方右图所示，一旦物理耦合使 <code>P<sub>12</sub> &gt; 0</code>，椭圆逆时针倾斜——<strong>再沿 <code>x<sub>1</sub> = z</code> 竖直切一刀，截面概率峰值就会顺着倾斜脊线自动上移 <code>Δx<sub>2</sub> = (P<sub>21</sub> / P<sub>11</sub>)(z − μ<sub>1</sub>)</code></strong>。这就是卡尔曼能够“隔山打牛”估计隐藏变量的全部几何秘密：</p>
+          <summary>预备数学工具（按需展开）：协方差椭圆切面、线性夹心传播法则与矩阵迹求导</summary>
+          <p>后文的分析与完整矩阵推导仅用到以下三条线性代数与概率性质（已熟悉的读者可直接略过）：</p>
+          <ol>
+            <li><strong>误差协方差矩阵 <code>P ∈ ℝ<sup>n×n</sup></code> 与非对角相关性</strong>：设零均值估计误差向量为 <code>e = x̂ − x ∈ ℝ<sup>n</sup></code>（<code>𝔼[e] = 0</code>），其协方差矩阵定义为 <code>P = 𝔼[e e<sup>T</sup>] = P<sup>T</sup> ⪰ 0</code>。主对角元素 <code>P<sub>ii</sub> = 𝔼[e<sub>i</sub><sup>2</sup>]</code> 为第 <code>i</code> 分量的方差；非对角元素 <code>P<sub>ij</sub> = 𝔼[e<sub>i</sub> e<sub>j</sub>]</code> 度量分量 <code>i</code> 与分量 <code>j</code> 误差的线性相关性。如下方二维高斯等密度椭圆所示：当 <code>P<sub>12</sub> = 0</code>（图 a）时椭圆主轴平行于坐标轴，测出 <code>x<sub>1</sub> = z</code> 对推断 <code>x<sub>2</sub></code> 毫无帮助；当 <code>P<sub>12</sub> &gt; 0</code>（图 b）时椭圆倾斜，沿 <code>x<sub>1</sub> = z</code> 截取的条件分布重心会自动顺着倾斜脊线上移 <code>Δx<sub>2</sub> = (P<sub>21</sub> / P<sub>11</sub>)(z − μ<sub>1</sub>)</code>。</li>
+            <li><strong>线性变换下的协方差“夹心传播法则”</strong>：若随机向量满足仿射映射 <code>y = A x + b</code>（<code>A</code> 为确定性矩阵，<code>b</code> 为确定性常向量），常向量平移不改变离散程度，输出协方差满足 <code>Cov(y) = A Cov(x) A<sup>T</sup></code>。</li>
+            <li><strong>矩阵迹（Trace）及两条矩阵求导恒等式</strong>：协方差的迹 <code>Tr(P) = ∑<sub>i=1</sub><sup>n</sup> P<sub>ii</sub> = 𝔼[‖e‖<sub>2</sub><sup>2</sup>]</code> 等于全状态均方误差之和，且满足循环移位不变性 <code>Tr(M N) = Tr(N M)</code>。对任意矩阵 <code>K ∈ ℝ<sup>n×m</sup></code> 及对称阵 <code>M = M<sup>T</sup></code>，有一次项导数 <code>∂Tr(K B) / ∂K = B<sup>T</sup></code> 与二次型导数 <code>∂Tr(K M K<sup>T</sup>) / ∂K = 2 K M</code>。</li>
+          </ol>
+
           <div class="plot-wrap">
             <svg class="plot-svg" viewBox="0 0 780 236" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="协方差椭圆倾斜角与条件观测跨维修正几何图解">
   <rect x="42" y="34" width="320" height="170" fill="var(--code-bg)" stroke="var(--border)" />
@@ -111,9 +107,8 @@
 </svg>
           </div>
 
-          <p><strong>2. 夹心传播法则与两条矩阵迹导数的三行严格证明：</strong> 记中心化偏差 <code>x̃ = x − 𝔼[x]</code>，则 <code>y − 𝔼[y] = (A x + b) − (A 𝔼[x] + b) = A x̃</code>，直接按定义求外积期望并把确定性矩阵 <code>A</code> 提出期望号外，即证夹心法则；再将矩阵迹按元素双重求和展开对分量 <code>K<sub>ab</sub></code> 求偏导，即证迹求导恒等式：</p>
           <div class="math-box">
-            <div class="eq-label"><span>预备定理证明 · 协方差夹心传播与矩阵迹对增益矩阵 K 的偏导数</span><span>Sandwich Rule &amp; Trace Calculus</span></div>
+            <div class="eq-label"><span>协方差夹心传播与矩阵迹偏导数验证</span><span>Sandwich Rule &amp; Trace Derivatives</span></div>
             <div class="eq-row">
               <span class="eq-tag">协方差夹心传播</span>
               <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
@@ -146,31 +141,30 @@
               </math>
             </div>
           </div>
-          <p class="where-line"><strong>符号说明：</strong> <code>x̃ = x − 𝔼[x]</code> 为零均值随机扰动，下标 <code>α, β</code> 遍历矩阵 <code>K</code> 的行列索引，<code>M = M<sup>T</sup></code> 为实对称矩阵。同时注意迹与期望都是线性算子，满足恒等式 <code>𝔼[‖e‖<sub>2</sub><sup>2</sup>] = 𝔼[Tr(e<sup>T</sup> e)] = 𝔼[Tr(e e<sup>T</sup>)] = Tr(𝔼[e e<sup>T</sup>]) = Tr(P)</code>。</p>
+          <p class="where-line"><strong>符号说明：</strong> <code>x̃ = x − 𝔼[x]</code> 为中心化随机偏差，下标 <code>α, β</code> 遍历矩阵 <code>K</code> 的行列元素，<code>M = M<sup>T</sup></code> 为实对称矩阵。</p>
         </details>
       </section>
 
-      <!-- ==================== PART 2: BENCHMARK INSTANCE ==================== -->
+      <!-- ==================== SECTION 2 ==================== -->
       <section class="card" id="sec-example">
-        <div class="step-kicker">Part 02 · The Unifying Benchmark Instance</div>
-        <h2>2. 贯穿基准实例：仅装位置编码器的 1 kHz 机器人旋转关节</h2>
+        <h2>2. 物理系统建模：1 kHz 旋转伺服关节的速度估计</h2>
 
-        <h3>2.1 物理场景与单路滤波的工程死结</h3>
-        <p>为了让接下来的机理剖析与一般矩阵推导都有一个触手可及的实体靶子，我们定义一个贯穿全文的基准工程对象：<strong>一台运行在 <code>1 kHz</code>（采样周期 <code>Δt = 0.001 s</code>）底层伺服闭环下的人形机器人膝关节执行器</strong>，其折算至关节输出轴的等效转动惯量为 <code>J = 0.045 kg·m<sup>2</sup></code>，粘滞摩擦阻尼系数为 <code>b = 0.15 N·m·s/rad</code>。</p>
-        <p>该关节的传感器与控制配置完全对应量产机器人的真实成本约束：</p>
+        <h3>2.1 编码器差分噪声与低通滤波的相位滞后</h3>
+        <p>下面结合一个具体的机器人伺服控制问题来观察上述矛盾。考虑人形机器人膝关节或髋关节处的一台旋转执行器，底层位置—速度控制环运行在 <code>1 kHz</code>（采样周期 <code>Δt = 0.001 s</code>），折算至关节输出轴的等效转动惯量为 <code>J = 0.045 kg·m<sup>2</sup></code>，粘滞摩擦阻尼系数为 <code>b = 0.15 N·m·s/rad</code>。</p>
+        <p>受体积与成本限制，关节输出轴通常只装有一颗测量角度 <code>θ</code> 的 <code>14-bit</code> 磁编码器，没有安装独立的测速电机，也没有昂贵的关节扭矩传感器：</p>
         <ul>
-          <li><strong>唯一传感器（仅测角度 <code>θ</code>，无测速计、无关节扭矩传感器）</strong>：输出轴安装一颗 <code>14-bit</code> 磁编码器（最小量化步长 <code>Δ<sub>lsb</sub> = 2π / 16384 ≈ 3.835 × 10<sup>−4</sup> rad</code>），叠加电路热噪声（标准差 <code>σ<sub>elec</sub> = 7.5 × 10<sup>−4</sup> rad</code>）后，单次角度测量噪声总方差恒为 <code>R = σ<sub>elec</sub><sup>2</sup> + Δ<sub>lsb</sub><sup>2</sup> / 12 = 5.748 × 10<sup>−7</sup> rad<sup>2</sup></code>（对应标准差 <code>0.000758 rad ≈ 0.043°</code>）。</li>
-          <li><strong>朴素做法一（直接后向差分求角速度）为何翻车</strong>：控制器 PD 阻尼项 <code>−K<sub>d</sub> ω</code> 需要实时角速度。若用相邻两帧编码器读数做后向差分 <code>ω<sub>diff,k</sub> = (z<sub>k</sub> − z<sub>k−1</sub>) / Δt</code>，方差翻倍再除以 <code>Δt<sup>2</sup> = 10<sup>−6</sup></code>，速度噪声标准差会瞬间放大 <code>√2 / Δt = 1414</code> 倍至 <strong><code>1.07 rad/s</code></strong>，直接引发电机高频电流啸叫与发热。</li>
-          <li><strong>朴素做法二（串接低通滤波器）为何翻车</strong>：若在差分速度后串接截止频率 <code>f<sub>c</sub> = 25 Hz</code> 的二阶 Butterworth 低通滤波器，高频毛刺虽被抹平，但因果频域截断会引入 <strong><code>10 ms</code>（整整 10 个控制周期）的相位滞后</strong>，在敏捷摆动中把阻尼耗散力变成反相激振力，吃光闭环相位裕度。</li>
+          <li><strong>角度测量噪声特征</strong>：<code>14-bit</code> 分辨率对应的最小量化步长为 <code>Δ<sub>lsb</sub> = 2π / 16384 ≈ 3.835 × 10<sup>−4</sup> rad</code>，叠加采集电路热噪声（标准差 <code>σ<sub>elec</sub> = 7.5 × 10<sup>−4</sup> rad</code>）后，单次角度测量噪声总方差为 <code>R = σ<sub>elec</sub><sup>2</sup> + Δ<sub>lsb</sub><sup>2</sup> / 12 = 5.748 × 10<sup>−7</sup> rad<sup>2</sup></code>（对应标准差 <code>0.000758 rad ≈ 0.043°</code>）。</li>
+          <li><strong>直接差分求速度的噪声放大</strong>：控制器阻尼项 <code>−K<sub>d</sub> ω</code> 需要实时角速度 <code>ω</code>。若直接对相邻两帧角度做后向差分 <code>ω<sub>diff,k</sub> = (z<sub>k</sub> − z<sub>k−1</sub>) / Δt</code>，两次独立噪声相减令方差翻倍，再除以 <code>Δt = 10<sup>−3</sup> s</code>，速度噪声标准差会放大 <code>√2 / Δt = 1414</code> 倍至 <strong><code>1.07 rad/s</code></strong>，直接引起电机高频电流啸叫与温升。</li>
+          <li><strong>串接低通滤波的相位代价</strong>：若在差分速度后串接截止频率 <code>f<sub>c</sub> = 25 Hz</code> 的二阶 Butterworth 低通滤波器，高频毛刺虽能平抑，却会引入约 <strong><code>10 ms</code>（10 个控制周期）的相位滞后</strong>。在快速摆腿换向时，滞后的阻尼力矩会侵蚀闭环相位裕度并诱发振荡。</li>
         </ul>
 
-        <h3>2.2 基准关节的二维离散状态空间建模</h3>
-        <p>单路平滑之所以陷入“降噪必滞后”的死胡同，是因为它丢掉了控制器自己手里握着的另一半关键信息——<strong>上一拍刚刚下发给电机的电流指令力矩 <code>u<sub>k−1</sub> = τ<sub>cmd,k−1</sub></code> 以及刚体转动定律 <code>J ω̇ = τ<sub>cmd</sub> − b ω + J w<sub>a</sub></code></strong>（其中 <code>w<sub>a</sub></code> 为未建模角加速度扰动，设标准差 <code>σ<sub>a</sub> = 35.0 rad/s<sup>2</sup></code>）。选取关节角与角速度构成二维状态向量 <code>x<sub>k</sub> = [θ<sub>k</sub>, ω<sub>k</sub>]<sup>T</sup> ∈ ℝ<sup>2</sup></code>，在采样周期 <code>Δt = 0.001 s</code> 上离散化，便得到贯穿后续章节的基准状态空间实例：</p>
+        <h3>2.2 旋转关节的离散状态空间模型</h3>
+        <p>实际上，在下一帧编码器读数传回之前，控制器完全知道自己上一拍刚向电机下发了多大的电流指令力矩 <code>u<sub>k−1</sub> = τ<sub>cmd,k−1</sub></code>。根据刚体转动定律 <code>J ω̇ = τ<sub>cmd</sub> − b ω + J w<sub>a</sub></code>（其中 <code>w<sub>a</sub></code> 表示未建模的摩擦波动与外部扰动角加速度，设标准差为 <code>σ<sub>a</sub> = 35.0 rad/s<sup>2</sup></code>），取关节角与角速度组成二维状态向量 <code>x<sub>k</sub> = [θ<sub>k</sub>, ω<sub>k</sub>]<sup>T</sup> ∈ ℝ<sup>2</sup></code>，在周期 <code>Δt = 0.001 s</code> 上离散化，即可写出该系统的线性状态空间模型：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>贯穿基准实例 · 1 kHz 旋转关节的二维状态演化与单维编码器观测方程</span><span>2-State Benchmark Actuator Model</span></div>
+          <div class="eq-label"><span>1 kHz 旋转关节的二维离散状态演化与单维位置编码器观测方程</span><span>Discrete Joint State-Space Model</span></div>
           <div class="eq-row">
-            <span class="eq-tag">离散动力学演化</span>
+            <span class="eq-tag">状态与观测方程</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <munder><munder><mrow><mo>[</mo><mtable><mtr><mtd><msub><mi>θ</mi><mi>k</mi></msub></mtd></mtr><mtr><mtd><msub><mi>ω</mi><mi>k</mi></msub></mtd></mtr></mtable><mo>]</mo></mrow><mo>⏟</mo></munder><msub><mi>x</mi><mi>k</mi></msub></munder>
@@ -197,7 +191,7 @@
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">过程与观测协方差</span>
+            <span class="eq-tag">噪声协方差矩阵</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <mi>Q</mi><mo>=</mo><msubsup><mi>σ</mi><mi>a</mi><mn>2</mn></msubsup>
@@ -211,28 +205,27 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>基准实例精确数值：</strong> 代入物理参数得 <code>A = [[1, 0.001], [0, 0.99667]]</code>，<code>B = [1.111 × 10<sup>−5</sup>, 0.02222]<sup>T</sup></code>，<code>H = [1, 0]</code>；单步过程噪声协方差 <code>Q = [[3.063 × 10<sup>−10</sup>, 6.125 × 10<sup>−7</sup>], [6.125 × 10<sup>−7</sup>, 1.225 × 10<sup>−3</sup>]]</code>，编码器测量方差 <code>R = [5.748 × 10<sup>−7</sup>]</code>。设上电时刻 <code>k = 0</code> 角度粗略已知而初始角速度完全未知（冷启动对角协方差 <code>P<sub>0</sub><sup>+</sup> = diag(1.0 × 10<sup>−5</sup>, 4.00)</code>，即速度初始不确定度高达 <code>σ<sub>ω,0</sub> = 2.0 rad/s</code>）。</p>
+        <p class="where-line"><strong>模型具体数值：</strong> 代入关节参数得 <code>A = [[1, 0.001], [0, 0.99667]]</code>，<code>B = [1.111 × 10<sup>−5</sup>, 0.02222]<sup>T</sup></code>，<code>H = [1, 0]</code>；单步过程协方差 <code>Q = [[3.063 × 10<sup>−10</sup>, 6.125 × 10<sup>−7</sup>], [6.125 × 10<sup>−7</sup>, 1.225 × 10<sup>−3</sup>]]</code>，测量方差 <code>R = [5.748 × 10<sup>−7</sup>]</code>。设上电初态 <code>k = 0</code> 时角度粗略已知而初始角速度未知，取初始协方差 <code>P<sub>0</sub><sup>+</sup> = diag(1.0 × 10<sup>−5</sup>, 4.00)</code>（即初始速度标准差为 <code>2.0 rad/s</code>）。</p>
       </section>
 
-      <!-- ==================== PART 3: INSTANCE-DRIVEN HARDCORE MECHANISM ANALYSIS ==================== -->
+      <!-- ==================== SECTION 3 ==================== -->
       <section class="card" id="sec-analysis">
-        <div class="step-kicker">Part 03 · Instance-Driven Mechanism Deep-Dive</div>
-        <h2>3. 结合实例的硬核机制剖析：从标量精度相加到矩阵跨维纠偏</h2>
+        <h2>3. 滤波机制：方差收缩与跨维状态修正</h2>
 
-        <h3>3.1 最小融合原子：两路带噪角度怎么按方差占空比合二为一？</h3>
-        <p>在直接跳进二维矩阵之前，先单独拎出基准关节的第一维角度 <code>θ</code> 看最纯粹的单步融合直觉。假设在第 <code>k</code> 毫秒，动力学模型给出了角度先验预测 <code>θ̂<sup>−</sup></code>（误差方差为 <code>p<sup>−</sup></code>），同时编码器传回了带噪读数 <code>z = θ + v</code>（误差方差为 <code>r</code>，与先验误差独立）。</p>
-        <p>用线性加权构造融合估值 <code>θ̂<sup>+</sup> = (1 − K) θ̂<sup>−</sup> + K z = θ̂<sup>−</sup> + K (z − θ̂<sup>−</sup>)</code>（两个权重之和取 <code>1</code> 是为了保证无偏性 <code>𝔼[θ̂<sup>+</sup>] = θ</code>；差值 <code>ỹ = z − θ̂<sup>−</sup></code> 称为<strong>新息 Innovation</strong>）。融合后的误差方差为 <code>p<sup>+</sup>(K) = (1 − K)<sup>2</sup> p<sup>−</sup> + K<sup>2</sup> r</code>。对标量 <code>K</code> 求导令导数 <code>−2(1 − K)p<sup>−</sup> + 2 K r = 0</code>，当场解出最优权重与后验方差：</p>
+        <h3>3.1 标量融合与精度可加性</h3>
+        <p>有了关节的离散模型，先单独考察第一维角度 <code>θ</code> 在某一个采样时刻的融合方式。设模型推算出的先验角度为 <code>θ̂<sup>−</sup></code>（误差方差 <code>p<sup>−</sup></code>），同拍编码器读数为 <code>z = θ + v</code>（误差方差 <code>r</code>，与先验误差独立）。</p>
+        <p>用线性加权构造融合后的新估值 <code>θ̂<sup>+</sup> = (1 − K) θ̂<sup>−</sup> + K z = θ̂<sup>−</sup> + K (z − θ̂<sup>−</sup>)</code>，其中权重之和取 <code>1</code> 以保证无偏性 <code>𝔼[θ̂<sup>+</sup>] = θ</code>，差值 <code>ỹ = z − θ̂<sup>−</sup></code> 称为<strong>新息（Innovation）</strong>。由于两路误差独立，后验误差方差为 <code>p<sup>+</sup>(K) = (1 − K)<sup>2</sup> p<sup>−</sup> + K<sup>2</sup> r</code>。对标量 <code>K</code> 求导令 <code>−2(1 − K)p<sup>−</sup> + 2 K r = 0</code>，即可解得最优权重与融合后的方差：</p>
         <p style="text-align:center;font-family:var(--font-mono);font-size:13.3px;margin:10px 0;"><code>K = p<sup>−</sup> / (p<sup>−</sup> + r) ，　p<sup>+</sup> = (1 − K) p<sup>−</sup> = (p<sup>−</sup> r) / (p<sup>−</sup> + r)  ⟺  1 / p<sup>+</sup> = 1 / p<sup>−</sup> + 1 / r</code></p>
-        <p>如 <strong>Fig. 1(a)</strong> 所示，这个最简单的式子揭示了卡尔曼更新的第一条物理铁律——<strong>统计精度（方差倒数 <code>1/p</code>）像并联电导一样严格可加</strong>：卡尔曼增益 <code>K</code> 就是先验不确定度在总新息不确定度 <code>(p<sup>−</sup> + r)</code> 中所占的比例；只要模型预测方差不是无穷大，融合后的后验分布（蓝实线）就永远比单独相信编码器（紫虚线）或单独相信模型（橙虚线）更窄、更准。</p>
+        <p>如 <strong>Fig. 1(a)</strong> 所示，方差的倒数 <code>1 / p</code>（统计精度）在最优融合下严格可加：卡尔曼增益 <code>K</code> 代表先验不确定度在总新息方差 <code>(p<sup>−</sup> + r)</code> 中所占的比重，融合后的后验方差永远小于单独任一信息源。</p>
 
-        <h3>3.2 逐毫秒解剖基准关节 2×2 矩阵：非对角项 P<sub>θω</sub> 如何自动涌现“两点差分测速”？</h3>
-        <p>现在把整个二维关节实例运转起来，回答那个最核心的疑问：<strong>编码器观测矩阵是 <code>H = [1, 0]</code>，根本没测第二维角速度 <code>ω</code>，位置残差 <code>z<sub>k</sub> − θ̂<sub>k</sub><sup>−</sup></code> 凭什么能跨维度把未知的角速度算出来？</strong></p>
-        <p>直接拿第 2.2 节的冷启动初值 <code>P<sub>0</sub><sup>+</sup> = [[10<sup>−5</sup>, 0], [0, 4.00]]</code>（此刻角度与速度误差相关性严格为 <code>0</code>，对应第 1.2 节图 a 的正立椭圆），按第 1.2 节的<strong>夹心传播法则</strong>往前推演第一个毫秒（<code>k = 1</code>）：</p>
+        <h3>3.2 交叉协方差如何从位置残差恢复隐藏角速度</h3>
+        <p>现在回到完整的二维关节模型，考察更核心的问题：<strong>观测矩阵 <code>H = [1, 0]</code> 只读取了位置 <code>θ</code>，位置残差 <code>z<sub>k</sub> − θ̂<sub>k</sub><sup>−</sup></code> 是怎样跨维度修正未测量的角速度 <code>ω</code> 的？</strong></p>
+        <p>从上电初态 <code>P<sub>0</sub><sup>+</sup> = [[10<sup>−5</sup>, 0], [0, 4.00]]</code> 出发（此刻位置与速度误差互不相关），执行第 1 毫秒的时间预测步 <code>P<sub>1</sub><sup>−</sup> = A P<sub>0</sub><sup>+</sup> A<sup>T</sup> + Q</code>，把 <code>2 × 2</code> 矩阵乘法直接展开：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>基准关节第 1 毫秒预测协方差展开：运动学积分催生非对角交叉协方差 P_θω &gt; 0</span><span>Cross-Covariance Generation at k = 1 ms</span></div>
+          <div class="eq-label"><span>关节预测步产生非对角交叉协方差 P_θω 与单维位置观测下的二维增益向量</span><span>Cross-Covariance &amp; Cross-State Gain</span></div>
           <div class="eq-row">
-            <span class="eq-tag">2×2 夹心展开</span>
+            <span class="eq-tag">预测协方差展开</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <msubsup><mi>P</mi><mn>1</mn><mo>−</mo></msubsup>
@@ -253,7 +246,7 @@
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">H=[1,0] 增益闭式</span>
+            <span class="eq-tag">H=[1,0] 增益分量</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <msub><mi>K</mi><mi>k</mi></msub>
@@ -268,16 +261,16 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>代数透视：</strong> <code>P<sub>θθ,k</sub><sup>−</sup>, P<sub>ωω,k</sub><sup>−</sup></code> 为先验角度与角速度方差，非对角元 <code>P<sub>ωθ,k</sub><sup>−</sup> = P<sub>θω,k</sub><sup>−</sup></code> 为预测步自动生成的角度—角速度误差协方差；第二维速度增益 <code>K<sub>ω,k</sub> = P<sub>ωθ,k</sub><sup>−</sup> / (P<sub>θθ,k</sub><sup>−</sup> + R)</code> 的量纲为 <code>s<sup>−1</sup></code>（即把弧度位置残差直接换算成 <code>rad/s</code> 角速度修正量的最优线性回归斜率）。</p>
+        <p class="where-line"><strong>矩阵耦合机制：</strong> 运动学积分项 <code>θ<sub>k</sub> = θ<sub>k−1</sub> + Δt · ω<sub>k−1</sub></code> 在一次预测后便生成了正的非对角元 <code>P<sub>ωθ,1</sub><sup>−</sup> &gt; 0</code>（上一拍速度估得偏慢，这一拍位置预测必然同向滞后）。将 <code>H = [1, 0]</code> 代入增益式后，第二行速度增益 <code>K<sub>ω,k</sub> = P<sub>ωθ,k</sub><sup>−</sup> / (P<sub>θθ,k</sub><sup>−</sup> + R)</code>（量纲 <code>s<sup>−1</sup></code>）恰好是以位置新息估计速度误差的最小均方线性回归斜率。</p>
 
-        <p>把第 2.2 节的关节真实数字代进去连跑前几毫秒，会看到一段比任何抽象定理都震撼的物理演化过程（见下方走读与 <strong>Fig. 1(b)</strong>）：</p>
+        <p>代入第 2.2 节的关节参数连续追踪前 <code>18 ms</code> 的数值变化，可以清楚看到滤波器内部完成了三个阶段的自适应过渡（见 <strong>Fig. 1(b)</strong>）：</p>
 
         <div class="trace-box">
-          <div class="trace-title">基准关节逐毫秒数值解剖 · 为什么 K_ω 在第 2 ms 冲顶至 700.9 s⁻¹，随后回落锁定在 38.9 s⁻¹？</div>
+          <div class="trace-title">关节上电前 18 ms 数值演化 · 从首帧定位置、次帧涌现两点差分到稳态降噪</div>
           <ul style="margin:0;padding-left:18px;">
-            <li><strong><code>k = 1 ms</code>（单点只能锚定位置，尚不足以定准速度）：</strong> 预测后 <code>P<sub>θθ,1</sub><sup>−</sup> = 1.40 × 10<sup>−5</sup></code>，非对角项从零生长为 <code>P<sub>ωθ,1</sub><sup>−</sup> = 3.99 × 10<sup>−3</sup></code>。因编码器噪声极小（<code>R = 5.75 × 10<sup>−7</sup></code>），位置增益高达 <strong><code>K<sub>θ,1</sub> = 0.9606</code></strong>（第一帧先把初始位置锚死，<code>P<sub>θθ,1</sub><sup>+</sup></code> 骤降至 <code>5.52 × 10<sup>−7</sup></code>），此时速度增益为 <code>K<sub>ω,1</sub> = 273.6 s<sup>−1</sup></code>，速度标准差仅从 <code>2.00</code> 小幅降至 <code>1.70 rad/s</code>——因为物理上<strong>单个时刻的一个位置点无法确定运动速度</strong>。</li>
-            <li><strong><code>k = 2 ms</code>（自动涌现“两点有限差分”锁定初速度）：</strong> 由于第 1 毫秒已经把位置锚准了（<code>P<sub>θθ,1</sub><sup>+</sup></code> 极小），第 2 毫秒的位置先验不确定度 <code>P<sub>θθ,2</sub><sup>−</sup> = 3.75 × 10<sup>−6</sup></code> 几乎全是由未知速度乘以 <code>Δt</code> 贡献的。此时算出的速度增益突然冲上峰值 <strong><code>K<sub>ω,2</sub> = 700.9 s<sup>−1</sup></code></strong>（直逼纯两点差分系数 <code>1 / Δt = 1000 s<sup>−1</sup></code>），一举把速度标准差从 <code>1.70 rad/s</code> 劈半压至 <code>0.86 rad/s</code>。<strong>没有人教滤波器什么是后向差分，矩阵递推在拿到第二个位置点的瞬间自己涌现出了两点测速。</strong></li>
-            <li><strong><code>k = 3 ~ 15 ms → ∞</code>（模型接管高频，稳态降噪 <code>25×</code>）：</strong> 一旦初速度被锁定，<code>P<sub>ωω</sub></code> 迅速收敛，不需要再靠高增益硬吃编码器量化毛刺。至 <code>15 ms</code> 左右矩阵收敛至离散代数 Riccati 稳态：<strong><code>K<sub>∞</sub> = [0.2597, 38.92 s<sup>−1</sup>]<sup>T</sup></code></strong>。对比直接差分把编码器噪声乘以 <code>1000 s<sup>−1</sup></code>，稳态卡尔曼主要依靠电机指令力矩模型前推速度，仅以 <code>38.92 s<sup>−1</sup></code> 的温和增益用编码器修正低频漂移——<strong>高频差分噪声被压低了 <code>1000 / 38.92 ≈ 25.7</code> 倍，稳态速度标准差锁死在 <code>0.0856 rad/s</code>（比原始差分净降 <code>12.5×</code>），稳态角度标准差更是降至 <code>0.000386 rad</code>（比编码器自身硬件精度还高一倍）</strong>。</li>
+            <li><strong><code>k = 1 ms</code>（首帧锚定位置）：</strong> <code>P<sub>θθ,1</sub><sup>−</sup> = 1.40 × 10<sup>−5</sup></code>，<code>P<sub>ωθ,1</sub><sup>−</sup> = 3.99 × 10<sup>−3</sup></code>。因编码器测量方差极小（<code>R = 5.75 × 10<sup>−7</sup></code>），位置增益达 <code>K<sub>θ,1</sub> = 0.9606</code>，先把初始角度锁准（<code>P<sub>θθ,1</sub><sup>+</sup></code> 降至 <code>5.52 × 10<sup>−7</sup></code>）；此时单个采样点尚不足以确定速度，<code>K<sub>ω,1</sub> = 273.6 s<sup>−1</sup></code>，速度标准差仅从 <code>2.00</code> 略降至 <code>1.70 rad/s</code>。</li>
+            <li><strong><code>k = 2 ms</code>（次帧自动涌现两点差分测速）：</strong> 第 1 帧把位置锚准后，第 2 帧的位置预测误差 <code>P<sub>θθ,2</sub><sup>−</sup> = 3.75 × 10<sup>−6</sup></code> 几乎全部来自未知的初速度。此时速度增益跃升至峰值 <strong><code>K<sub>ω,2</sub> = 700.9 s<sup>−1</sup></code></strong>（逼近纯有限差分系数 <code>1 / Δt = 1000 s<sup>−1</sup></code>），一步将速度标准差压低一半至 <code>0.86 rad/s</code>——矩阵递推在拿到第二个位置点时自动实现了两点差分初始化。</li>
+            <li><strong><code>k = 3 ~ 15 ms → ∞</code>（模型接管高频动态，稳态降噪 <code>25×</code>）：</strong> 初速度收敛后，<code>P<sub>ωω</sub></code> 迅速减小，滤波器不再用高增益放大编码器量化噪声，约 <code>15 ms</code> 后收敛至稳态增益 <strong><code>K<sub>∞</sub> = [0.2597, 38.92 s<sup>−1</sup>]<sup>T</sup></code></strong>。相比直接差分将角度噪声乘以 <code>1000 s<sup>−1</sup></code>，稳态下滤波器依靠指令力矩模型前推高频速度变化，仅以 <code>38.92 s<sup>−1</sup></code> 的低增益修正累积漂移，使高频差分噪声衰减 <code>25.7</code> 倍，稳态速度标准差降至 <code>0.0856 rad/s</code>，稳态角度标准差降至 <code>0.000386 rad</code>（优于编码器单次测量精度一倍）。</li>
           </ul>
         </div>
 
@@ -360,34 +353,30 @@
   <text x="794" y="238" text-anchor="end" font-size="9.3" fill="#16a34a">稳态 K_ω,∞ = 38.9 s⁻¹ (较直接差分降噪 25×)</text>
   <text x="628" y="294" text-anchor="middle" font-size="10.2" fill="var(--muted)">时间步 k (ms) · 仅凭位置编码器在 15 ms 内锁定未知角速度</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 1 · 高斯乘积收缩直觉与基准 1 kHz 机器人关节前 18 ms 矩阵演化实测。</strong> (a) 标量高斯信念相乘：融合后验（蓝实线）方差恒小于先验与观测任一方；(b) 基准关节冷启动（初速完全未知 <code>σ<sub>ω,0</sub> = 2.0 rad/s</code>）：第 <code>1 ms</code> 锚定位置，第 <code>2 ms</code> 跨维速度增益 <code>K<sub>ω</sub></code>（绿点线）自动冲顶至 <code>700.9 s<sup>−1</sup></code> 完成两点测速初始化，<code>15 ms</code> 内平稳回落至 <code>38.9 s<sup>−1</sup></code>，将隐藏角速度不确定度（蓝锯齿线）压至 <code>0.0856 rad/s</code>。</div>
+          <div class="plot-caption"><strong>Fig. 1 · 高斯后验方差收缩与 1 kHz 旋转关节前 18 ms 收敛过程。</strong> (a) 标量高斯分布相乘：融合后验（蓝实线）标准差恒小于先验与测量任一方；(b) 关节冷启动演化：第 <code>2 ms</code> 跨维速度增益 <code>K<sub>ω</sub></code>（绿点线）自动跃升至 <code>700.9 s<sup>−1</sup></code> 提取初速度，<code>15 ms</code> 内回落至稳态 <code>38.9 s<sup>−1</sup></code>，隐藏角速度标准差（蓝锯齿线）收敛至 <code>0.0856 rad/s</code>。</div>
         </div>
 
-        <h3>3.3 频域零滞后机理与增广外力矩的可观性边界</h3>
-        <p>顺着这个基准关节再追问两个深层工程问题：</p>
-        <ol>
-          <li><strong>为什么稳态增益降到了 <code>38.9 s<sup>−1</sup></code> 却完全不像低通滤波器那样产生 <code>10 ms</code> 相位滞后？</strong>
-            <br/>把稳态卡尔曼更新式 <code>x̂<sub>k</sub><sup>+</sup> = (I − K<sub>∞</sub> H)(A x̂<sub>k−1</sub><sup>+</sup> + B u<sub>k−1</sub>) + K<sub>∞</sub> z<sub>k</sub></code> 转到频域看：如果把力矩模型预测通道关掉（假设 <code>u<sub>k−1</sub> ≡ 0</code>），单看编码器到速度的传递函数确实是一个低通滤波器；但因为预测步每一拍都实时注入了已知的真实力矩加速度 <code>B u<sub>k−1</sub></code>，在频域上总估计输出严格满足<strong>互补恒等式 <code>X̂(z) = G<sub>LP</sub>(z) Z<sub>enc</sub>(z) + [I − G<sub>LP</sub>(z)] X<sub>model</sub>(z)</code></strong>。低通支路 <code>G<sub>LP</sub></code> 滤除编码器高频噪声时损失的高频幅值与相位，被高通模型支路 <code>[I − G<sub>LP</sub>]</code> 分毫不差地实时补齐，两路相加在全频段增益恒为 <code>1</code>、相移严格为 <code>0°</code>。</li>
-          <li><strong>如果关节在运动中突然撞上外部障碍物（产生模型不知道的外力矩 <code>τ<sub>d</sub></code>），上述二维滤波器会怎样？怎么破？</strong>
-            <br/>由于二维模型只认指令力矩 <code>u<sub>k−1</sub></code>，外部突发负载 <code>τ<sub>d</sub></code> 会导致模型预测持续偏离真实轨迹，产生稳态速度偏置。破局手法是<strong>状态增广（State Augmentation）</strong>：把未知外力矩建模为随机游走状态 <code>τ<sub>d,k</sub> = τ<sub>d,k−1</sub> + w<sub>τ,k−1</sub></code> 拼入第三维 <code>x<sub>k</sub> = [θ<sub>k</sub>, ω<sub>k</sub>, τ<sub>d,k</sub>]<sup>T</sup> ∈ ℝ<sup>3</sup></code>（此时 <code>A<sub>3</sub> = [[1, Δt, Δt<sup>2</sup>/(2J)], [0, 1−bΔt/J, Δt/J], [0, 0, 1]]</code>，观测仍为 <code>H<sub>3</sub> = [1, 0, 0]</code>）。
-            <br/><strong>什么时候增广有效、什么时候失效？</strong> 检查 <code>n</code> 步<strong>卡尔曼可观性矩阵</strong> <code>𝒪 = [H<sub>3</sub>; H<sub>3</sub> A<sub>3</sub>; H<sub>3</sub> A<sub>3</sub><sup>2</sup>]</code>：经直接计算该 <code>3 × 3</code> 上三角阵行列式为 <code>det(𝒪) = Δt<sup>3</sup> / J ≠ 0</code>（满秩 <code>rank = 3</code>），因此仅靠位置编码器就能同时唯一反推出隐藏角速度与未知外力矩；反之，若试图同时增广“外部负载力矩”与“电机电流常数零偏力矩”两个独立状态（<code>n = 4</code>），因两者对加速度的作用方向完全共线，<code>rank(𝒪) = 3 &lt; 4</code>，不可观零空间方向的协方差将随时间无界发散——<strong>动手增广状态前先验算 <code>rank(𝒪) = n</code>，是设计状态估计器的硬性安全边界</strong>。</li>
-        </ol>
+        <h3>3.3 频域互补特性与扰动增广的可观性边界</h3>
+        <p>结合上述关节模型，还可以看清两个决定实际控制品质的结构特性：</p>
+        <ul>
+          <li><strong>零相位滞后的频域解释（最优互补滤波同构）</strong>：对稳态更新式 <code>x̂<sub>k</sub><sup>+</sup> = (I − K<sub>∞</sub> H)(A x̂<sub>k−1</sub><sup>+</sup> + B u<sub>k−1</sub>) + K<sub>∞</sub> z<sub>k</sub></code> 取离散 <code>Z</code> 变换，输出估值可分解为编码器低通支路与动力学模型高通支路之和 <code>X̂(z) = G<sub>LP</sub>(z) Z<sub>enc</sub>(z) + [I − G<sub>LP</sub>(z)] X<sub>model</sub>(z)</code>。低通支路滤除编码器量化噪声时损失的高频幅值与相位，恰好由实时注入电机指令力矩 <code>u<sub>k−1</sub></code> 的高通模型支路补齐，两路叠加在全频段满足幅值增益为 <code>1</code>、相位延迟为 <code>0°</code>。</li>
+          <li><strong>未知外部扰动力矩增广与可观性秩条件</strong>：当关节受到未建模外部负载力矩 <code>τ<sub>d</sub></code> 时，仅靠指令力矩 <code>u<sub>k−1</sub></code> 预测会产生稳态偏差。此时可将 <code>τ<sub>d</sub></code> 作为随机游走变量（<code>τ<sub>d,k</sub> = τ<sub>d,k−1</sub> + w<sub>τ,k−1</sub></code>）增广为第 3 维状态 <code>x<sub>k</sub> = [θ<sub>k</sub>, ω<sub>k</sub>, τ<sub>d,k</sub>]<sup>T</sup> ∈ ℝ<sup>3</sup></code>（转移阵首行末列为 <code>Δt<sup>2</sup>/(2J)</code>、次行末列为 <code>Δt/J</code>，观测阵 <code>H<sub>3</sub> = [1, 0, 0]</code>）。构造三步<strong>卡尔曼可观性矩阵</strong> <code>𝒪 = [H<sub>3</sub>; H<sub>3</sub> A<sub>3</sub>; H<sub>3</sub> A<sub>3</sub><sup>2</sup>]</code>，其行列式 <code>det(𝒪) = Δt<sup>3</sup> / J ≠ 0</code>（满秩 <code>rank = 3</code>），保证了仅凭角度测量即可同时唯一恢复角速度与外部负载力矩。但若试图同时增广两个作用方向共线的未知常值力矩（<code>n = 4</code>），则 <code>rank(𝒪) = 3 &lt; 4</code>，不可观子空间上的协方差将无界发散——因此任何状态增广都必须以 <code>rank(𝒪) = n</code> 为前提。</li>
+        </ul>
       </section>
 
-      <!-- ==================== PART 4: COMPLETE UNABRIDGED THEORETICAL DERIVATION ==================== -->
+      <!-- ==================== SECTION 4 ==================== -->
       <section class="card" id="sec-derivation">
-        <div class="step-kicker">Part 04 · Complete Unabridged Mathematical Derivation in ℝⁿ</div>
-        <h2>4. 完整的理论推导：任意 n 维线性系统的最优估计证明</h2>
+        <h2>4. 多变量卡尔曼滤波的最优性推导</h2>
 
-        <p>在第 2、3 章二维关节实例把物理图景彻底铺平之后，本章沿用<strong>完全相同的符号体系</strong>，将维度正式升维至一般离散时间线性随机系统（状态 <code>x<sub>k</sub> ∈ ℝ<sup>n</sup></code>，确定性输入 <code>u<sub>k</sub> ∈ ℝ<sup>p</sup></code>，多传感器观测 <code>z<sub>k</sub> ∈ ℝ<sup>m</sup></code>），在正文主干不跳步地完整推导出五条卡尔曼递推方程、全局最小均方误差最优性、新息正交性以及它与高斯极大后验二次规划的严格等价性。</p>
+        <p>前面在二维关节系统上具体观察了预测传播与跨维修正的运作方式。本章沿用相同的符号体系，将状态维度推广至一般离散时间线性随机系统（状态 <code>x<sub>k</sub> ∈ ℝ<sup>n</sup></code>，控制输入 <code>u<sub>k</sub> ∈ ℝ<sup>p</sup></code>，多传感器观测 <code>z<sub>k</sub> ∈ ℝ<sup>m</sup></code>），完整推导五条递推方程及其最小均方误差最优性。</p>
 
-        <h3>4.1 系统统计假设与时间预测步（先验均值与协方差递推）推导</h3>
-        <p>考虑一般线性时变/定常状态空间方程（允许系统矩阵带时间下标 <code>A<sub>k</sub>, B<sub>k</sub>, H<sub>k</sub></code>，为排版清爽以下简记为 <code>A, B, H</code>）：</p>
+        <h3>4.1 时间预测与先验协方差传播</h3>
+        <p>考虑一般线性状态空间模型（系统矩阵允许随时间步 <code>k</code> 变化，简记为 <code>A, B, H</code>）：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>一般 n 维离散线性随机系统与白噪声正交统计假设</span><span>General Linear Stochastic State-Space</span></div>
+          <div class="eq-label"><span>一般 n 维离散线性随机系统与零均值白噪声假设</span><span>Linear Stochastic State-Space Model</span></div>
           <div class="eq-row">
-            <span class="eq-tag">动力学与观测</span>
+            <span class="eq-tag">状态与观测方程</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <msub><mi>x</mi><mi>k</mi></msub><mo>=</mo><mi>A</mi><msub><mi>x</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><mi>B</mi><msub><mi>u</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><msub><mi>w</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub>
@@ -397,7 +386,7 @@
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">噪声正交契约</span>
+            <span class="eq-tag">噪声统计特性</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <mi>𝔼</mi><mrow><mo>[</mo><msub><mi>w</mi><mi>k</mi></msub><mo>]</mo></mrow><mo>=</mo><mn>0</mn>
@@ -413,13 +402,13 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>维度与符号契约：</strong> <code>A ∈ ℝ<sup>n×n</sup>, B ∈ ℝ<sup>n×p</sup>, H ∈ ℝ<sup>m×n</sup></code>；<code>Q ⪰ 0</code> 为 <code>n × n</code> 过程噪声协方差，<code>R ≻ 0</code> 为严格正定的 <code>m × m</code> 观测噪声协方差；克罗内克符号 <code>δ<sub>kj</sub></code> 在 <code>k = j</code> 时为 <code>1</code>、在 <code>k ≠ j</code> 时为 <code>0</code>（即不同时刻噪声互不相关，且初态误差与未来一切噪声独立）。</p>
+        <p class="where-line"><strong>维度与符号说明：</strong> <code>A ∈ ℝ<sup>n×n</sup>, B ∈ ℝ<sup>n×p</sup>, H ∈ ℝ<sup>m×n</sup></code>；<code>Q ⪰ 0</code> 为 <code>n × n</code> 过程噪声协方差，<code>R ≻ 0</code> 为严格正定的 <code>m × m</code> 观测噪声协方差；克罗内克符号 <code>δ<sub>kj</sub></code> 表示不同时刻噪声序列互不相关，且初始状态误差与未来各拍噪声独立。</p>
 
-        <p><strong>第一步：推导时间预测方程。</strong> 假设上一时刻 <code>k − 1</code> 测量更新完毕后，我们已经拥有无偏后验估计 <code>x̂<sub>k−1</sub><sup>+</sup></code>（即后验误差 <code>e<sub>k−1</sub><sup>+</sup> := x̂<sub>k−1</sub><sup>+</sup> − x<sub>k−1</sub></code> 满足 <code>𝔼[e<sub>k−1</sub><sup>+</sup>] = 0</code>）及其协方差 <code>P<sub>k−1</sub><sup>+</sup> = 𝔼[e<sub>k−1</sub><sup>+</sup> (e<sub>k−1</sub><sup>+</sup>)<sup>T</sup>]</code>。在尚未收到 <code>z<sub>k</sub></code> 之前，由于零均值白噪声 <code>w<sub>k−1</sub></code> 无法预测（最优预测值为 <code>0</code>），最自然的先验状态推演定义为 <strong><code>x̂<sub>k</sub><sup>−</sup> := A x̂<sub>k−1</sub><sup>+</sup> + B u<sub>k−1</sub></code></strong>。</p>
-        <p>将该定义减去真实状态方程 <code>x<sub>k</sub> = A x<sub>k−1</sub> + B u<sub>k−1</sub> + w<sub>k−1</sub></code>，已知控制项 <code>B u<sub>k−1</sub></code> 精确抵消，得到先验误差演化式：<code>e<sub>k</sub><sup>−</sup> := x̂<sub>k</sub><sup>−</sup> − x<sub>k</sub> = A e<sub>k−1</sub><sup>+</sup> − w<sub>k−1</sub></code>。首先对其取期望：<code>𝔼[e<sub>k</sub><sup>−</sup>] = A 𝔼[e<sub>k−1</sub><sup>+</sup>] − 𝔼[w<sub>k−1</sub>] = 0</code>，无偏性得以保持；其次求外积期望计算先验协方差矩阵 <code>P<sub>k</sub><sup>−</sup></code>——注意 <code>e<sub>k−1</sub><sup>+</sup></code> 只依赖 <code>k − 1</code> 及更早的历史，与刚发生的未来过程噪声 <code>w<sub>k−1</sub></code> 严格独立（交叉项 <code>𝔼[e<sub>k−1</sub><sup>+</sup> w<sub>k−1</sub><sup>T</sup>] = 0</code>），应用第 1.2 节夹心法则立即导出预测协方差方程：</p>
+        <p>设时刻 <code>k − 1</code> 更新后的后验估计 <code>x̂<sub>k−1</sub><sup>+</sup></code> 无偏（即 <code>e<sub>k−1</sub><sup>+</sup> := x̂<sub>k−1</sub><sup>+</sup> − x<sub>k−1</sub></code> 满足 <code>𝔼[e<sub>k−1</sub><sup>+</sup>] = 0</code>），协方差为 <code>P<sub>k−1</sub><sup>+</sup> = 𝔼[e<sub>k−1</sub><sup>+</sup> (e<sub>k−1</sub><sup>+</sup>)<sup>T</sup>]</code>。在收到 <code>z<sub>k</sub></code> 之前，零均值白噪声 <code>w<sub>k−1</sub></code> 的最优预测为零，因此先验状态预测取为 <code>x̂<sub>k</sub><sup>−</sup> = A x̂<sub>k−1</sub><sup>+</sup> + B u<sub>k−1</sub></code>。</p>
+        <p>将其减去真实状态方程，确定性输入项 <code>B u<sub>k−1</sub></code> 抵消，得先验误差 <code>e<sub>k</sub><sup>−</sup> := x̂<sub>k</sub><sup>−</sup> − x<sub>k</sub> = A e<sub>k−1</sub><sup>+</sup> − w<sub>k−1</sub></code>。显然 <code>𝔼[e<sub>k</sub><sup>−</sup>] = A 𝔼[e<sub>k−1</sub><sup>+</sup>] − 𝔼[w<sub>k−1</sub>] = 0</code> 保持无偏；再由于 <code>e<sub>k−1</sub><sup>+</sup></code> 仅依赖 <code>k − 1</code> 及更早的数据，与新发生的过程噪声 <code>w<sub>k−1</sub></code> 互不相关（<code>𝔼[e<sub>k−1</sub><sup>+</sup> w<sub>k−1</sub><sup>T</sup>] = 0</code>），求外积期望即得先验协方差传播式：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>推导步骤 1 · 先验误差分解与时间预测协方差递推证明</span><span>Prior Error &amp; Covariance Propagation</span></div>
+          <div class="eq-label"><span>时间预测协方差递推推导</span><span>Prior Covariance Propagation</span></div>
           <div class="eq-row">
             <span class="eq-tag">先验协方差展开</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
@@ -435,19 +424,16 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>因果独立性关键点：</strong> 展开式中的两个交叉项 <code>−A 𝔼[e<sub>k−1</sub><sup>+</sup> w<sub>k−1</sub><sup>T</sup>]</code> 与 <code>−𝔼[w<sub>k−1</sub> (e<sub>k−1</sub><sup>+</sup>)<sup>T</sup>] A<sup>T</sup></code> 因白噪声马尔可夫因果性恒等于零矩阵；若过程噪声存在跨拍时间自相关（有色噪声），则该对消不成立，必须先把有色噪声本身增广进状态向量恢复白噪声假设。</p>
+        <p class="where-line"><strong>马尔可夫独立性要求：</strong> 交叉项归零依赖于 <code>w<sub>k−1</sub></code> 为白噪声；若实际系统存在时间相关的有色过程扰动（如慢变外力），须如第 3.3 节那样将其增广为状态分量后方可应用本式。</p>
 
-        <h3>4.2 线性无偏观测更新与通用后验协方差（Joseph 恒等式）推导</h3>
-        <p><strong>第二步：构造一般线性观测更新并强制无偏约束。</strong> 当时刻 <code>k</code> 的多维传感器读数 <code>z<sub>k</sub> = H x<sub>k</sub> + v<sub>k</sub></code> 到达时，最一般的线性组合估计形式为 <code>x̂<sub>k</sub><sup>+</sup> = G<sub>k</sub> x̂<sub>k</sub><sup>−</sup> + K<sub>k</sub> z<sub>k</sub></code>，其中 <code>G<sub>k</sub> ∈ ℝ<sup>n×n</sup></code> 与 <code>K<sub>k</sub> ∈ ℝ<sup>n×m</sup></code> 为待定权重矩阵。</p>
-        <p>两边同时减去真值 <code>x<sub>k</sub></code> 并代入 <code>z<sub>k</sub> = H x<sub>k</sub> + v<sub>k</sub></code> 与 <code>x̂<sub>k</sub><sup>−</sup> = x<sub>k</sub> + e<sub>k</sub><sup>−</sup></code>，整理得：<code>e<sub>k</sub><sup>+</sup> = x̂<sub>k</sub><sup>+</sup> − x<sub>k</sub> = (G<sub>k</sub> + K<sub>k</sub> H − I) x<sub>k</sub> + G<sub>k</sub> e<sub>k</sub><sup>−</sup> + K<sub>k</sub> v<sub>k</sub></code>。为了使估计器对任意真值轨迹 <code>x<sub>k</sub></code> 均保持无偏（<code>𝔼[e<sub>k</sub><sup>+</sup>] = 0</code>，已知 <code>𝔼[e<sub>k</sub><sup>−</sup>] = 0, 𝔼[v<sub>k</sub>] = 0</code>），括号系数必须恒为零矩阵，即 <strong><code>G<sub>k</sub> = I − K<sub>k</sub> H</code></strong>。代回后即固定了线性无偏更新的唯一合法形态：</p>
-        <p style="text-align:center;font-family:var(--font-mono);font-size:13.3px;margin:8px 0;"><code>x̂<sub>k</sub><sup>+</sup> = (I − K<sub>k</sub> H) x̂<sub>k</sub><sup>−</sup> + K<sub>k</sub> z<sub>k</sub> = x̂<sub>k</sub><sup>−</sup> + K<sub>k</sub> (z<sub>k</sub> − H x̂<sub>k</sub><sup>−</sup>) ，　后验误差 e<sub>k</sub><sup>+</sup> = (I − K<sub>k</sub> H) e<sub>k</sub><sup>−</sup> + K<sub>k</sub> v<sub>k</sub></code></p>
-
-        <p><strong>第三步：展开对任意增益矩阵 <code>K<sub>k</sub></code> 均成立的后验误差协方差。</strong> 由于当拍测量噪声 <code>v<sub>k</sub></code> 与先验误差 <code>e<sub>k</sub><sup>−</sup></code> 相互独立（<code>𝔼[e<sub>k</sub><sup>−</sup> v<sub>k</sub><sup>T</sup>] = 0</code>），对 <code>e<sub>k</sub><sup>+</sup> (e<sub>k</sub><sup>+</sup>)<sup>T</sup></code> 直接取期望并应用夹心法则，立刻得到著名的 <strong>Joseph 通用协方差恒等式</strong>：</p>
+        <h3>4.2 线性无偏更新与 Joseph 协方差展开</h3>
+        <p>当新测量 <code>z<sub>k</sub> = H x<sub>k</sub> + v<sub>k</sub></code> 到达时，考虑一般线性后验估计器 <code>x̂<sub>k</sub><sup>+</sup> = G<sub>k</sub> x̂<sub>k</sub><sup>−</sup> + K<sub>k</sub> z<sub>k</sub></code>（待定矩阵 <code>G<sub>k</sub> ∈ ℝ<sup>n×n</sup>, K<sub>k</sub> ∈ ℝ<sup>n×m</sup></code>）。两边减去真值 <code>x<sub>k</sub></code> 并代入 <code>x̂<sub>k</sub><sup>−</sup> = x<sub>k</sub> + e<sub>k</sub><sup>−</sup></code> 与 <code>z<sub>k</sub> = H x<sub>k</sub> + v<sub>k</sub></code>，可得后验误差 <code>e<sub>k</sub><sup>+</sup> = (G<sub>k</sub> + K<sub>k</sub> H − I) x<sub>k</sub> + G<sub>k</sub> e<sub>k</sub><sup>−</sup> + K<sub>k</sub> v<sub>k</sub></code>。</p>
+        <p>要求估计器对任意真实状态 <code>x<sub>k</sub></code> 均满足无偏条件 <code>𝔼[e<sub>k</sub><sup>+</sup>] = 0</code>，首项系数必须为零，从而唯一确定 <code>G<sub>k</sub> = I − K<sub>k</sub> H</code>。代回即得到熟悉的“预测加新息修正”形式 <code>x̂<sub>k</sub><sup>+</sup> = x̂<sub>k</sub><sup>−</sup> + K<sub>k</sub> (z<sub>k</sub> − H x̂<sub>k</sub><sup>−</sup>)</code>，对应后验误差为 <code>e<sub>k</sub><sup>+</sup> = (I − K<sub>k</sub> H) e<sub>k</sub><sup>−</sup> + K<sub>k</sub> v<sub>k</sub></code>。因当拍测量噪声 <code>v<sub>k</sub></code> 与先验误差 <code>e<sub>k</sub><sup>−</sup></code> 独立（<code>𝔼[e<sub>k</sub><sup>−</sup> v<sub>k</sub><sup>T</sup>] = 0</code>），求外积期望即得对<strong>任意</strong>增益矩阵 <code>K<sub>k</sub></code> 恒成立的 <strong>Joseph 协方差展开式</strong>：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>推导步骤 2 · 对任意增益矩阵 K_k 恒成立的 Joseph 后验协方差二次展开</span><span>General Joseph Covariance Identity</span></div>
+          <div class="eq-label"><span>对任意增益矩阵 K_k 均成立的 Joseph 后验协方差恒等式</span><span>Joseph Covariance Identity</span></div>
           <div class="eq-row">
-            <span class="eq-tag">Joseph 通用展开</span>
+            <span class="eq-tag">对称平方和形态</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <msubsup><mi>P</mi><mi>k</mi><mo>+</mo></msubsup><mrow><mo>(</mo><msub><mi>K</mi><mi>k</mi></msub><mo>)</mo></mrow>
@@ -463,7 +449,7 @@
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">按 K_k 幂次整理</span>
+            <span class="eq-tag">按 K_k 二次展开</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <msubsup><mi>P</mi><mi>k</mi><mo>+</mo></msubsup><mrow><mo>(</mo><msub><mi>K</mi><mi>k</mi></msub><mo>)</mo></mrow>
@@ -479,20 +465,18 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>物理含义：</strong> 这里定义的对称矩阵 <code>S<sub>k</sub> := H P<sub>k</sub><sup>−</sup> H<sup>T</sup> + R ∈ ℝ<sup>m×m</sup></code> 恰好是新息残差向量 <code>ỹ<sub>k</sub> = z<sub>k</sub> − H x̂<sub>k</sub><sup>−</sup> = −H e<sub>k</sub><sup>−</sup> + v<sub>k</sub></code> 的精确协方差矩阵 <code>Cov(ỹ<sub>k</sub>)</code>。因 <code>P<sub>k</sub><sup>−</sup> ⪰ 0</code> 且 <code>R ≻ 0</code>，<code>S<sub>k</sub></code> 必定严格正定可逆（<code>S<sub>k</sub> ≻ 0</code>）。</p>
+        <p class="where-line"><strong>新息协方差正定性：</strong> 矩阵 <code>S<sub>k</sub> := H P<sub>k</sub><sup>−</sup> H<sup>T</sup> + R ∈ ℝ<sup>m×m</sup></code> 恰为新息向量 <code>ỹ<sub>k</sub> = z<sub>k</sub> − H x̂<sub>k</sub><sup>−</sup> = −H e<sub>k</sub><sup>−</sup> + v<sub>k</sub></code> 的协方差矩阵 <code>Cov(ỹ<sub>k</sub>)</code>。由于 <code>P<sub>k</sub><sup>−</sup> ⪰ 0</code> 且 <code>R ≻ 0</code>，<code>S<sub>k</sub></code> 恒严格正定可逆。</p>
 
-        <h3>4.3 最小均方误差矩阵求导、最优卡尔曼增益与新息正交性定理</h3>
-        <p><strong>第四步：对全状态总均方误差 <code>J(K<sub>k</sub>) = Tr(P<sub>k</sub><sup>+</sup>)</code> 求矩阵导数取极小。</strong> 利用迹的线性性质以及转置迹相等 <code>Tr(P<sub>k</sub><sup>−</sup> H<sup>T</sup> K<sub>k</sub><sup>T</sup>) = Tr((K<sub>k</sub> H P<sub>k</sub><sup>−</sup>)<sup>T</sup>) = Tr(K<sub>k</sub> H P<sub>k</sub><sup>−</sup>)</code>，将上式两边取迹得到关于矩阵 <code>K<sub>k</sub></code> 的标量二次代价函数，并直接代入第 1.2 节准备好的第三条迹求导公式令梯度为零：</p>
+        <h3>4.3 最小均方误差矩阵求导与新息正交性</h3>
+        <p>现在选择增益矩阵 <code>K<sub>k</sub></code>，使后验总均方误差 <code>J(K<sub>k</sub>) = 𝔼[‖e<sub>k</sub><sup>+</sup>‖<sub>2</sub><sup>2</sup>] = Tr(P<sub>k</sub><sup>+</sup>(K<sub>k</sub>))</code> 最小。利用转置矩阵迹相等 <code>Tr(P<sub>k</sub><sup>−</sup> H<sup>T</sup> K<sub>k</sub><sup>T</sup>) = Tr(K<sub>k</sub> H P<sub>k</sub><sup>−</sup>)</code>，对第 4.2 节展开式取迹并应用预备工具中的矩阵迹求导法则令梯度为零：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>推导步骤 3 · 矩阵迹微积分求驻点导出全局唯一最优卡尔曼增益 K_k</span><span>MMSE Matrix Calculus Optimality</span></div>
+          <div class="eq-label"><span>最小均方误差（MMSE）矩阵迹求导与最优协方差化简</span><span>Optimal Gain Derivation</span></div>
           <div class="eq-row">
-            <span class="eq-tag">总均方误差目标</span>
+            <span class="eq-tag">迹代价函数</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <mi>J</mi><mrow><mo>(</mo><msub><mi>K</mi><mi>k</mi></msub><mo>)</mo></mrow>
-                <mo>=</mo>
-                <mi>𝔼</mi><mrow><mo>[</mo><msubsup><mrow><mo>‖</mo><msubsup><mi>e</mi><mi>k</mi><mo>+</mo></msubsup><mo>‖</mo></mrow><mn>2</mn><mn>2</mn></msubsup><mo>]</mo></mrow>
                 <mo>=</mo>
                 <mi>Tr</mi><mrow><mo>(</mo><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><mo>)</mo></mrow>
                 <mo>−</mo><mn>2</mn><mspace width="0.15em"/><mi>Tr</mi><mrow><mo>(</mo><msub><mi>K</mi><mi>k</mi></msub><mi>H</mi><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><mo>)</mo></mrow>
@@ -501,7 +485,7 @@
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">一阶驻点与最优解</span>
+            <span class="eq-tag">驻点与最优增益</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <mfrac><mrow><mo>∂</mo><mi>J</mi><mrow><mo>(</mo><msub><mi>K</mi><mi>k</mi></msub><mo>)</mo></mrow></mrow><mrow><mo>∂</mo><msub><mi>K</mi><mi>k</mi></msub></mrow></mfrac>
@@ -520,7 +504,7 @@
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">最优协方差化简</span>
+            <span class="eq-tag">最优协方差简写</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <msubsup><mi>P</mi><mi>k</mi><mo>+</mo></msubsup>
@@ -535,9 +519,9 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>矩阵不等式全局最优性：</strong> 甚至无需只看迹标量——对任意其他候选增益矩阵 <code>K̃</code>，配方后恒有矩阵偏序差 <code>P<sub>k</sub><sup>+</sup>(K̃) − P<sub>k</sub><sup>+</sup>(K<sub>k</sub>) = (K̃ − K<sub>k</sub>) S<sub>k</sub> (K̃ − K<sub>k</sub>)<sup>T</sup> ⪰ 0</code>。这意味着最优卡尔曼增益 <code>K<sub>k</sub></code> 不仅让总迹最小，而且同时在<strong>状态空间任意投影方向 <code>c<sup>T</sup> x<sub>k</sub></code> 上</strong>都达到了最小方差下界；注意最后一行简写式 <code>(I − K<sub>k</sub> H) P<sub>k</sub><sup>−</sup></code> 仅在 <code>K<sub>k</sub></code> 精确满足驻点等式 <code>K<sub>k</sub> S<sub>k</sub> = P<sub>k</sub><sup>−</sup> H<sup>T</sup></code> 时才与 Joseph 式相等。</p>
+        <p class="where-line"><strong>矩阵偏序最优性：</strong> 对任意候选增益 <code>K̃ ∈ ℝ<sup>n×m</sup></code>，将 <code>P<sub>k</sub><sup>+</sup>(K̃)</code> 围绕最优增益 <code>K<sub>k</sub></code> 配方可得矩阵差 <code>P<sub>k</sub><sup>+</sup>(K̃) − P<sub>k</sub><sup>+</sup>(K<sub>k</sub>) = (K̃ − K<sub>k</sub>) S<sub>k</sub> (K̃ − K<sub>k</sub>)<sup>T</sup> ⪰ 0</code>，证明 <code>K<sub>k</sub></code> 在状态空间任意线性组合方向上均同时达到最小方差；第三行简写式仅在精确满足 <code>K<sub>k</sub> S<sub>k</sub> = P<sub>k</sub><sup>−</sup> H<sup>T</sup></code> 时成立。</p>
 
-        <p><strong>新息正交性与白化性质（后面第 5 章在线故障诊断的理论根基）：</strong> 用刚刚解出的最优增益检验后验残余误差 <code>e<sub>k</sub><sup>+</sup></code> 与当拍新息 <code>ỹ<sub>k</sub> = −H e<sub>k</sub><sup>−</sup> + v<sub>k</sub></code> 的相关性：<code>𝔼[e<sub>k</sub><sup>+</sup> ỹ<sub>k</sub><sup>T</sup>] = 𝔼[((I − K<sub>k</sub> H)e<sub>k</sub><sup>−</sup> + K<sub>k</sub> v<sub>k</sub>)(−e<sub>k</sub><sup>−T</sup> H<sup>T</sup> + v<sub>k</sub><sup>T</sup>)] = −(I − K<sub>k</sub> H) P<sub>k</sub><sup>−</sup> H<sup>T</sup> + K<sub>k</sub> R = −P<sub>k</sub><sup>−</sup> H<sup>T</sup> + K<sub>k</sub> (H P<sub>k</sub><sup>−</sup> H<sup>T</sup> + R) = 0</code>。这说明最优更新已经把新息里包含的一切线性信息彻底榨干（后验误差与新息严格正交），从而推导出<strong>健康卡尔曼滤波器的新息序列 <code>{ỹ<sub>1</sub>, ỹ<sub>2</sub>, …}</code> 必定是零均值、协方差为 <code>S<sub>k</sub></code> 的严格时间白噪声序列</strong>。</p>
+        <p>代入最优增益 <code>K<sub>k</sub></code> 后，直接计算后验误差 <code>e<sub>k</sub><sup>+</sup></code> 与当拍新息 <code>ỹ<sub>k</sub> = −H e<sub>k</sub><sup>−</sup> + v<sub>k</sub></code> 的互协方差：<code>𝔼[e<sub>k</sub><sup>+</sup> ỹ<sub>k</sub><sup>T</sup>] = −(I − K<sub>k</sub> H) P<sub>k</sub><sup>−</sup> H<sup>T</sup> + K<sub>k</sub> R = −P<sub>k</sub><sup>−</sup> H<sup>T</sup> + K<sub>k</sub> S<sub>k</sub> = 0</code>。这就是<strong>新息正交性原理</strong>：最优更新已将当拍测量中的线性相关信息提取殆尽，由此保证了模型准确时新息序列 <code>{ỹ<sub>1</sub>, ỹ<sub>2</sub>, …}</code> 是互不相关的零均值白噪声序列。</p>
 
         <div class="svg-wrap" style="margin:14px 0;">
           <svg class="diag-svg" viewBox="0 0 760 198" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="多变量卡尔曼滤波预测与更新五方程闭环数据流图">
@@ -554,38 +538,38 @@
             </defs>
 
             <rect x="14" y="28" width="218" height="114" class="box-mpc"/>
-            <text x="26" y="47" class="t-k" style="fill:var(--accent);">① PREDICT · 时间推演 (Eq. 1–2)</text>
+            <text x="26" y="47" class="t-k" style="fill:var(--accent);">① PREDICT · 时间推演</text>
             <text x="26" y="67" class="t-h">先验均值 x̂ₖ⁻ = A x̂ₖ₋₁⁺ + B uₖ₋₁</text>
             <text x="26" y="86" class="t-s">先验协方差 Pₖ⁻ = A Pₖ₋₁⁺ Aᵀ + Q</text>
             <text x="26" y="104" class="t-s">动力学耦合生成非对角交叉协方差</text>
-            <text x="26" y="122" class="t-lbl" style="fill:var(--accent);">注入已知控制输入 uₖ₋₁ ∈ ℝᵖ</text>
+            <text x="26" y="122" class="t-lbl" style="fill:var(--accent);">输入控制量 uₖ₋₁ ∈ ℝᵖ</text>
 
             <rect x="274" y="28" width="216" height="114" class="box"/>
-            <text x="286" y="47" class="t-k">② INNOVATION &amp; GAIN (Eq. 3)</text>
+            <text x="286" y="47" class="t-k">② INNOVATION &amp; GAIN</text>
             <text x="286" y="67" class="t-h">新息 ỹₖ = zₖ − H x̂ₖ⁻ ∈ ℝᵐ</text>
             <text x="286" y="86" class="t-s">新息协方差 Sₖ = H Pₖ⁻ Hᵀ + R ≻ 0</text>
             <text x="286" y="104" class="t-s">最优增益 Kₖ = Pₖ⁻ Hᵀ Sₖ⁻¹ ∈ ℝⁿˣᵐ</text>
-            <text x="286" y="122" class="t-lbl" style="fill:var(--amber);">白化听诊 &amp; 门控：ỹₖᵀ Sₖ⁻¹ ỹₖ ≤ γ_χ²</text>
+            <text x="286" y="122" class="t-lbl" style="fill:var(--amber);">一致性检验：ỹₖᵀ Sₖ⁻¹ ỹₖ ≤ γ_χ²</text>
 
             <rect x="532" y="28" width="214" height="114" class="box-rl"/>
-            <text x="544" y="47" class="t-k" style="fill:var(--green);">③ UPDATE · 正交投影收缩 (Eq. 4–5)</text>
+            <text x="544" y="47" class="t-k" style="fill:var(--green);">③ UPDATE · 正交投影更新</text>
             <text x="544" y="67" class="t-h">后验均值 x̂ₖ⁺ = x̂ₖ⁻ + Kₖ ỹₖ</text>
-            <text x="544" y="86" class="t-s">数值保正定 Joseph 更新：</text>
+            <text x="544" y="86" class="t-s">Joseph 对称保正定协方差更新：</text>
             <text x="544" y="104" class="t-s">Pₖ⁺ = (I−KₖH)Pₖ⁻(I−KₖH)ᵀ + KₖRKₖᵀ</text>
-            <text x="544" y="122" class="t-lbl" style="fill:var(--green);">𝔼[eₖ⁺ ỹₖᵀ] = 0 · 输出全维状态 x̂ₖ⁺</text>
+            <text x="544" y="122" class="t-lbl" style="fill:var(--green);">𝔼[eₖ⁺ ỹₖᵀ] = 0 · 输出状态估计 x̂ₖ⁺</text>
 
             <line x1="232" y1="85" x2="272" y2="85" class="arr-mpc" marker-end="url(#kf-b)"/>
             <line x1="490" y1="85" x2="530" y2="85" class="arr-rl" marker-end="url(#kf-g)"/>
             <path d="M 639 142 L 639 174 L 123 174 L 123 144" class="arr" marker-end="url(#kf-m)"/>
-            <text x="381" y="189" text-anchor="middle" class="t-lbl">马尔可夫一步闭环 z⁻¹：(x̂ₖ⁺, Pₖ⁺) 无损浓缩全部历史观测信息进入下一拍</text>
+            <text x="381" y="189" text-anchor="middle" class="t-lbl">一步递推 z⁻¹：(x̂ₖ⁺, Pₖ⁺) 携带历史统计信息进入下一采样周期</text>
           </svg>
         </div>
 
-        <h3>4.4 第二证明路径（高斯极大后验 MAP ↔ 加权最小二乘凸 QP）与稳态 Riccati 方程</h3>
-        <p>上述 4.1–4.3 节仅用到了一阶均值和二阶协方差，未假设噪声的具体分布形状（证明了卡尔曼滤波在一切噪声分布下都是<strong>最优线性无偏估计器 BLUE</strong>）。若进一步赋予高斯分布假设 <code>x<sub>k</sub> ∼ 𝒩(x̂<sub>k</sub><sup>−</sup>, P<sub>k</sub><sup>−</sup>)</code> 与 <code>z<sub>k</sub> | x<sub>k</sub> ∼ 𝒩(H x<sub>k</sub>, R)</code>，最大化贝叶斯后验概率密度 <code>p(x<sub>k</sub> | z<sub>k</sub>) ∝ p(z<sub>k</sub> | x<sub>k</sub>) p(x<sub>k</sub>)</code> 取负对数后，测量更新步在数学上<strong>严格化归为一道无约束严格凸二次规划（加权最小二乘）</strong>，将状态估计与本站<a href="../optimization/classical-optimization-qp-guide.html">数值最优化与 QP 卷</a>无缝贯通：</p>
+        <h3>4.4 高斯极大后验等价性与稳态 Riccati 方程</h3>
+        <p>前文推导未指定噪声的具体概率密度形状，表明卡尔曼滤波在任意分布下均为<strong>最优线性无偏估计（BLUE）</strong>。若进一步设噪声服从高斯分布 <code>x<sub>k</sub> ∼ 𝒩(x̂<sub>k</sub><sup>−</sup>, P<sub>k</sub><sup>−</sup>)</code> 与 <code>z<sub>k</sub> | x<sub>k</sub> ∼ 𝒩(H x<sub>k</sub>, R)</code>，对贝叶斯后验密度 <code>p(x<sub>k</sub> | z<sub>k</sub>) ∝ p(z<sub>k</sub> | x<sub>k</sub>) p(x<sub>k</sub>)</code> 取负对数，测量更新即化归为求解一道以逆协方差加权的<strong>无约束严格凸二次规划</strong>（从而连接至<a href="../optimization/classical-optimization-qp-guide.html">数值最优化与 QP 卷</a>）：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>贝叶斯高斯极大后验（MAP）二次规划等价形式与稳态离散代数 Riccati 方程（DARE）</span><span>MAP Quadratic Program &amp; DARE</span></div>
+          <div class="eq-label"><span>高斯极大后验（MAP）加权最小二乘形式与稳态离散代数 Riccati 方程（DARE）</span><span>MAP Objective &amp; Steady-State DARE</span></div>
           <div class="eq-row">
             <span class="eq-tag">MAP 二次优化目标</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
@@ -622,25 +606,24 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>收敛定理：</strong> 第一式对 <code>x</code> 求梯度令为零得信息滤波器法方程 <code>[(P<sub>k</sub><sup>−</sup>)<sup>−1</sup> + H<sup>T</sup> R<sup>−1</sup> H] x̂<sub>k</sub><sup>+</sup> = (P<sub>k</sub><sup>−</sup>)<sup>−1</sup> x̂<sub>k</sub><sup>−</sup> + H<sup>T</sup> R<sup>−1</sup> z<sub>k</sub></code>（经下方求逆引理与标准式恒等，证毕高斯条件下卡尔曼在<strong>一切非线性估计器中亦为全局最优</strong>）。第二式将 <code>P<sub>k</sub><sup>+</sup></code> 代回下一拍预测式消去中间量：只要数对 <code>(A, H)</code> 可检测且 <code>(A, Q<sup>1/2</sup>)</code> 可镇定，从任意初值 <code>P<sub>0</sub><sup>+</sup> ⪰ 0</code> 出发，协方差必指数收敛至该 <code>DARE</code> 的唯一半正定稳态解 <code>P<sub>∞</sub><sup>−</sup></code>。</p>
+        <p class="where-line"><strong>等价性与稳态收敛条件：</strong> 第一式对 <code>x</code> 求梯度令为零得信息形式法方程 <code>[(P<sub>k</sub><sup>−</sup>)<sup>−1</sup> + H<sup>T</sup> R<sup>−1</sup> H] x̂<sub>k</sub><sup>+</sup> = (P<sub>k</sub><sup>−</sup>)<sup>−1</sup> x̂<sub>k</sub><sup>−</sup> + H<sup>T</sup> R<sup>−1</sup> z<sub>k</sub></code>，应用下方矩阵求逆引理即还原为标准更新式（证明高斯条件下线性卡尔曼在一切非线性估计器中亦为全局最优）。第二式消去中间量 <code>P<sub>k</sub><sup>+</sup></code>：只要数对 <code>(A, H)</code> 可检测且 <code>(A, Q<sup>1/2</sup>)</code> 可镇定，协方差序列必从任意半正定初值指数收敛至该离散代数 Riccati 方程的唯一半正定解 <code>P<sub>∞</sub><sup>−</sup></code>。</p>
 
         <details class="fold">
-          <summary>展开纯代数恒等验证：Sherman-Morrison-Woodbury 矩阵求逆引理如何将 n×n 信息法方程翻转为 m×m 卡尔曼增益式？</summary>
-          <p>对信息矩阵 <code>(P<sup>−</sup>)<sup>−1</sup> + H<sup>T</sup> R<sup>−1</sup> H</code> 应用标准 Woodbury 求逆恒等式 <code>(M<sup>−1</sup> + U C<sup>−1</sup> V)<sup>−1</sup> = M − M U (C + V M U)<sup>−1</sup> V M</code>，即得后验协方差 <code>P<sup>+</sup> = [(P<sup>−</sup>)<sup>−1</sup> + H<sup>T</sup> R<sup>−1</sup> H]<sup>−1</sup> = P<sup>−</sup> − P<sup>−</sup> H<sup>T</sup> (R + H P<sup>−</sup> H<sup>T</sup>)<sup>−1</sup> H P<sup>−</sup> = (I − K H) P<sup>−</sup></code>；再右乘 <code>H<sup>T</sup> R<sup>−1</sup></code> 利用恒等变形 <code>P<sup>−</sup> H<sup>T</sup> = K (H P<sup>−</sup> H<sup>T</sup> + R)</code> 化简得 <code>P<sup>+</sup> H<sup>T</sup> R<sup>−1</sup> = (I − K H) P<sup>−</sup> H<sup>T</sup> R<sup>−1</sup> = K (R + H P<sup>−</sup> H<sup>T</sup> − H P<sup>−</sup> H<sup>T</sup>) R<sup>−1</sup> = K</code>。将其代入法方程解 <code>x̂<sup>+</sup> = P<sup>+</sup> [(P<sup>−</sup>)<sup>−1</sup> x̂<sup>−</sup> + H<sup>T</sup> R<sup>−1</sup> z] = (I − K H) x̂<sup>−</sup> + K z</code>，将 <code>O(n<sup>3</sup>)</code> 求逆压缩为了低维传感器空间 <code>O(m<sup>3</sup>)</code> 求逆。</p>
+          <summary>展开代数验证：由 Sherman-Morrison-Woodbury 矩阵求逆引理连接信息滤波器与标准卡尔曼形式</summary>
+          <p>应用矩阵求逆恒等式 <code>(M<sup>−1</sup> + U C<sup>−1</sup> V)<sup>−1</sup> = M − M U (C + V M U)<sup>−1</sup> V M</code> 于后验信息矩阵，得 <code>P<sup>+</sup> = [(P<sup>−</sup>)<sup>−1</sup> + H<sup>T</sup> R<sup>−1</sup> H]<sup>−1</sup> = P<sup>−</sup> − P<sup>−</sup> H<sup>T</sup> (R + H P<sup>−</sup> H<sup>T</sup>)<sup>−1</sup> H P<sup>−</sup> = (I − K H) P<sup>−</sup></code>；两边右乘 <code>H<sup>T</sup> R<sup>−1</sup></code> 并代入 <code>P<sup>−</sup> H<sup>T</sup> = K (H P<sup>−</sup> H<sup>T</sup> + R)</code> 化简得 <code>P<sup>+</sup> H<sup>T</sup> R<sup>−1</sup> = K</code>。将其代回法方程解 <code>x̂<sup>+</sup> = P<sup>+</sup> [(P<sup>−</sup>)<sup>−1</sup> x̂<sup>−</sup> + H<sup>T</sup> R<sup>−1</sup> z] = (I − K H) x̂<sup>−</sup> + K z</code>，从而把 <code>n × n</code> 维矩阵求逆转化为低维测量空间 <code>m × m</code> 求逆。</p>
         </details>
       </section>
 
-      <!-- ==================== PART 5: ENGINEERING IMPLEMENTATION, APPLICATIONS & EXTENSIONS ==================== -->
+      <!-- ==================== SECTION 5 ==================== -->
       <section class="card" id="sec-applications">
-        <div class="step-kicker">Part 05 · Engineering Implementation, Applications &amp; Extensions</div>
-        <h2>5. 工程落地、应用与拓展路线</h2>
+        <h2>5. 数值实现细节与方法拓展</h2>
 
-        <h3>5.1 真机实时代码三道防线与基准关节 1 kHz 冲击实测</h3>
-        <p>把第 4 章理论搬进机器人 <code>1 kHz</code> 硬实时 C++ 进程时，只需守住三道工程护栏即可长期稳定运行：</p>
+        <h3>5.1 单精度浮点稳定性、噪声定标与 1 kHz 关节实验</h3>
+        <p>将卡尔曼滤波部署至嵌入式或机器人实时控制进程时，数值实现与参数整定需注意以下三个关键环节：</p>
         <ol>
-          <li><strong>强制用第 4.2 节的 Joseph 对称平方和式替代第 4.3 节简写式</strong>：简写式 <code>(I − K H) P<sup>−</sup></code> 依赖双精度无限尾数对消，在嵌入式单精度 <code>float32</code> 下做大数相减极易丧失正定性。本机 <code>float32</code> 实测验证：对冷启动先验 <code>P<sup>−</sup> = diag(3 × 10<sup>7</sup>, 1.0)</code>、<code>H = [1, 1]</code>、<code>R = 10<sup>−4</sup></code>，因 24 位尾数截断使 <code>K<sub>1</sub> = 1.0</code>，简写式算得 <code>P<sub>naive</sub><sup>+</sup> = [[0, −1], [−1, 1]]</code>，<strong>最小特征值跌至负数 <code>λ<sub>min</sub> = −0.6180</code> 当场崩溃</strong>；而同精度下 Joseph 式 <code>(I − KH)P<sup>−</sup>(I − KH)<sup>T</sup> + K R K<sup>T</sup></code> 为两项半正定 Gram 矩阵之和，算得特征值 <code>[+5.00 × 10<sup>−5</sup>, +2.00005]</code> 无条件严格保正定（多维求 <code>S<sub>k</sub><sup>−1</sup></code> 一律用 Cholesky <code>LL<sup>T</sup></code> 回代）。</li>
-          <li><strong>物理定标 <code>R, Q</code> + 归一化新息平方 <code>NIS<sub>k</sub> = ỹ<sub>k</sub><sup>T</sup> S<sub>k</sub><sup>−1</sup> ỹ<sub>k</sub></code> 在线听诊与抗飞点</strong>：按第 2.2 节静置实测锁死 <code>R</code>，用单一物理加速度/力矩变化率谱强度生成非对角耦合 <code>Q</code>。由第 4.3 节新息白化定理，健康运行时 <code>NIS<sub>k</sub> ∼ χ<sub>m</sub><sup>2</sup></code>（滑动均值 <code>≈ m</code>）；若滑动均值飙升至数十（<code>≫ m</code>）即刻报警“<code>Q</code> 偏小导致假收敛（Filter Divergence）”；若单帧突变超过卡方门限（如单维 <code>5σ</code> 阈值 <code>NIS<sub>k</sub> &gt; 25.0</code>），判定为通信位翻转野值，跳过当拍更新纯靠动力学滑行一毫秒。</li>
-          <li><strong>基准关节三维增广闭环实测与纳秒级 C++17 内核</strong>：将第 2 章关节升级为第 3.3 节的三维无传感外力矩观测器 <code>[θ<sub>k</sub>, ω<sub>k</sub>, τ<sub>d,k</sub>]<sup>T</sup></code>，跟踪 <code>3.5 Hz + 9.0 Hz</code> 敏捷摆动，在 <code>t ∈ [0.38, 0.72] s</code> 施加控制器未知的 <strong><code>−6.5 N·m</code> 外部突发负载冲击</strong>，并在 <code>t = 0.820 s</code> 注入 <strong><code>+0.28 rad</code> 编码器位翻转飞点</strong>，实测结果如下（本机 <code>i7-13700KF</code> 编译下方零分配 <code>C++17 -O3</code> 内核单步中位耗时仅 <strong><code>17.35 ns</code></strong>，<code>29</code> 自由度全身并行仅占 <code>0.50 μs</code>，比 Python <code>NumPy</code> 循环的 <code>7.32 μs</code> 快 <code>420×</code>）：</li>
+          <li><strong>采用 Joseph 对称平方和更新防止单精度失正定</strong>：第 4.3 节的简写式 <code>(I − K H) P<sup>−</sup></code> 属于大数相减且破坏矩阵对称性。在 <code>IEEE-754 float32</code>（24 位有效尾数）下实测：取冷启动先验 <code>P<sup>−</sup> = diag(3 × 10<sup>7</sup>, 1.0)</code>、<code>H = [1, 1]</code>、<code>R = 10<sup>−4</sup></code>，因浮点尾数舍入令 <code>K<sub>1</sub> = 1.0</code>，简写式算得 <code>P<sub>naive</sub><sup>+</sup> = [[0, −1], [−1, 1]]</code>，<strong>最小特征值跌至负数 <code>λ<sub>min</sub> = −0.6180</code> 丧失正定性</strong>；而同精度下使用第 4.2 节的 Joseph 式 <code>(I − KH)P<sup>−</sup>(I − KH)<sup>T</sup> + K R K<sup>T</sup></code>（两项半正定 Gram 矩阵相加），算得特征值 <code>[+5.00 × 10<sup>−5</sup>, +2.00005]</code>，无条件保持对称正定。多维观测求 <code>S<sub>k</sub><sup>−1</sup></code> 时应统一采用 Cholesky 分解回代。</li>
+          <li><strong>物理谱定标与归一化新息平方 <code>NIS<sub>k</sub> = ỹ<sub>k</sub><sup>T</sup> S<sub>k</sub><sup>−1</sup> ỹ<sub>k</sub></code> 在线监控</strong>：测量方差 <code>R</code> 直接由传感器静置采样方差加量化方差确定；过程协方差 <code>Q</code> 按第 2.2 节由连续加速度或扰动变化率谱强度积分生成（保留非对角耦合项）。由第 4.3 节新息白化性质，正常运行时 <code>NIS<sub>k</sub></code> 服从自由度为 <code>m</code> 的卡方分布（均值 <code>≈ m</code>）：若滑动均值远大于 <code>m</code>，表明 <code>Q</code> 设得过小导致协方差过早坍缩拒收新测量（假收敛）；若单拍 <code>NIS<sub>k</sub></code> 突增超过卡方阈值（如单维 <code>5σ</code> 门限 <code>25.0</code>），可判定为通信野值并跳过该拍测量更新。</li>
+          <li><strong>1 kHz 旋转关节测速与未知外负载冲击实验</strong>：将第 2 章关节扩展为三维扰动增广观测器 <code>[θ<sub>k</sub>, ω<sub>k</sub>, τ<sub>d,k</sub>]<sup>T</sup></code>，跟踪 <code>3.5 Hz + 9.0 Hz</code> 复合摆动轨迹，在 <code>t ∈ [0.38, 0.72] s</code> 施加控制器未知的 <code>−6.5 N·m</code> 外部负载冲击，并在 <code>t = 0.820 s</code> 注入 <code>+0.28 rad</code> 编码器单帧飞点。在本机（<code>i7-13700KF</code>）编译下方零动态内存分配 <code>C++17 (-O3)</code> 实现，<strong>单步中位耗时仅 <code>17.35 ns</code></strong>（<code>29</code> 关节并行仅占 <code>0.50 μs</code>，较 Python <code>NumPy</code> 循环的 <code>7.32 μs</code> 快 <code>420×</code>）：</li>
         </ol>
 
         <div class="plot-wrap">
@@ -703,19 +686,19 @@
   <text x="660.2" y="72" text-anchor="middle" font-size="9.3" fill="#d97706">突发外负载 −6.5 N·m (0.38~0.72s)</text>
   <text x="642" y="302" text-anchor="middle" font-size="10.2" fill="var(--muted)">时间 t (s) · 仅凭 14-bit 位置编码器 + 电机指令力矩反推隐藏外力矩 (N·m)</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 2 · 基准 1 kHz 关节测速、抗飞点与无力矩传感器外负载恢复实测。</strong> (a) <code>25 Hz</code> 低通（橙）滞后 <code>10 ms</code> 导致动态误差高达 <code>3.86 rad/s</code>；三维增广 KF（蓝）实现 <code>0 ms</code> 滞后、<code>0.130 rad/s</code> 跟踪并在 <code>0.82 s</code>（<code>NIS = 81552 &gt; 25</code>）零波动拦截飞点。(b) 物理定标 KF（绿，均值 <code>NIS = 0.97 ≈ 1</code>）仅凭位置编码器与指令力矩在 <code>18 ms</code> 内恢复未知 <code>−6.5 N·m</code> 外力矩；故意把 <code>Q</code> 设小 <code>10<sup>4</sup></code> 倍的失配 KF（红虚线）拒绝修正偏差，同时 <code>NIS</code> 冲至 <code>52.3 ≫ 1</code> 准确发出发散告警。</div>
+          <div class="plot-caption"><strong>Fig. 2 · 1 kHz 旋转关节角速度估计、抗飞点与未知外力矩恢复实验。</strong> (a) <code>25 Hz</code> 低通（橙）因 <code>10 ms</code> 相位滞后产生 <code>3.86 rad/s</code> 动态跟踪误差；三维增广 KF（蓝）实现 <code>0 ms</code> 滞后、<code>0.130 rad/s</code> 速度跟踪，并在 <code>0.82 s</code>（<code>NIS = 81552 &gt; 25</code>）拦截编码器飞点。(b) 物理定标 KF（绿，均值 <code>NIS = 0.97 ≈ 1</code>）仅凭位置编码器与指令力矩在 <code>18 ms</code> 内恢复未知 <code>−6.5 N·m</code> 外负载；将 <code>Q</code> 设小 <code>10<sup>4</sup></code> 倍的失配 KF（红虚线）发生假收敛漏检外力，同时 <code>NIS</code> 升至 <code>52.3 ≫ 1</code> 触发一致性告警。</div>
         </div>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th style="width:32%">1 kHz 基准关节在线估计方案</th>
+                <th style="width:32%">1 kHz 关节在线估计方案</th>
                 <th>无飞点速度 RMSE ↓</th>
                 <th>含飞点全程 RMSE ↓</th>
                 <th>飞点峰值误差 ↓</th>
                 <th>相位滞后 ↓</th>
-                <th>未知外力矩恢复</th>
+                <th>未知外力矩估计</th>
               </tr>
             </thead>
             <tbody>
@@ -741,7 +724,7 @@
                 <td class="num">0.687 rad/s</td>
                 <td class="num">0.21 rad/s</td>
                 <td class="num">2 ms</td>
-                <td>无力矩前馈，负载期偏置</td>
+                <td>无力矩模型，负载期偏置</td>
               </tr>
               <tr>
                 <td><strong>4. 三维动力学增广 KF</strong> (<code>[θ, ω, τ<sub>d</sub>]<sup>T</sup> + Joseph + χ<sup>2</sup></code>)</td>
@@ -756,7 +739,7 @@
         </div>
 
         <details class="fold">
-          <summary>展开可直接合入机器人实时控制环的 C++17 零动态内存分配实现（joint_kalman_observer.hpp · 17.35 ns/step）</summary>
+          <summary>展开 C++17 零动态内存分配参考实现（joint_kalman_observer.hpp · 含物理噪声定标、χ² 门控与 Joseph 更新）</summary>
           <div class="code-wrap">
             <div class="code-head">
               <span>joint_kalman_observer.hpp · Zero-Allocation 3-State KF + Disturbance Observer</span>
@@ -825,38 +808,38 @@ struct JointKalmanObserver {
           </div>
         </details>
 
-        <h3>5.2 应用场景与打破线性假设后的拓展版图</h3>
-        <p>吃透线性卡尔曼滤波之后，整个现代状态估计与最优控制家族的后续分支都不再是孤立的新算法，而只是<strong>逐一放宽第 4.1 节某一条理想假设时的自然延伸</strong>：</p>
+        <h3>5.2 从线性卡尔曼向外延伸的算法谱系</h3>
+        <p>当实际工程问题逐一打破第 4.1 节的线性、欧氏空间或无约束单峰假设时，线性卡尔曼滤波便沿四条清晰的主线向外演化：</p>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th style="width:24%">放宽的第 4.1 节假设</th>
-                <th style="width:24%">延伸算法谱系</th>
-                <th>核心改造思路与典型机器人应用场景</th>
+                <th style="width:24%">放宽的模型假设</th>
+                <th style="width:24%">延伸方法</th>
+                <th>核心改造思路与典型机器人场景</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>1. 打破线性方程假设</strong><br/><code>x<sub>k</sub> = f(x<sub>k−1</sub>, u), z = h(x)</code></td>
-                <td><strong>EKF / IEKF / UKF</strong><br/>*(非线性滤波专题)*</td>
-                <td>在当前均值处一阶切线线性化（<code>EKF</code>），单帧内重复重线性化等价高斯-牛顿优化（<code>IEKF</code>，激光雷达 <code>FAST-LIO2</code> 核心），或用 <code>2n+1</code> 个对称 Sigma 点免求导捕获二阶曲率（<code>UKF</code>）。</td>
+                <td><strong>1. 非线性演化或观测</strong><br/><code>x<sub>k</sub> = f(x<sub>k−1</sub>, u), z = h(x)</code></td>
+                <td><strong>EKF / IEKF / UKF</strong></td>
+                <td>在当前均值处作一阶泰勒线性化（<code>EKF</code>），单帧内重复重线性化等价高斯-牛顿迭代（<code>IEKF</code>，如激光惯导 <code>FAST-LIO2</code>），或采集 <code>2n+1</code> 个对称 Sigma 点免求导传递二阶曲率（<code>UKF</code>）。</td>
               </tr>
               <tr>
-                <td><strong>2. 打破平直欧氏空间假设</strong><br/>三维旋转姿态 <code>R ∈ SO(3)</code></td>
-                <td><strong>ESKF / 右不变 InEKF</strong><br/>*(流形状态估计专题)*</td>
-                <td>主状态在旋转矩阵/李群上非线性积分，仅在切空间估计 3 维微小李代数误差；嵌入扩展李群 <code>SE<sub>3</sub>(3)</code> 定义右不变误差（<code>InEKF</code>）可使雅可比彻底脱钩状态估值，根治四足/人形盲走里程计的航向虚假可观坍缩。</td>
+                <td><strong>2. 非欧三维旋转流形</strong><br/>三维姿态 <code>R ∈ SO(3)</code></td>
+                <td><strong>ESKF / 右不变 InEKF</strong></td>
+                <td>主状态在旋转群上做非线性乘法积分，仅在李代数切空间估计 3 维微小角度误差（<code>ESKF</code>）；进一步嵌入扩展李群 <code>SE<sub>3</sub>(3)</code> 定义右不变误差（<code>InEKF</code>）可使线性化雅可比脱离状态估值，消除足式盲走里程计的航向虚假可观性。</td>
               </tr>
               <tr>
-                <td><strong>3. 打破无约束 / 单峰假设</strong><br/>带物理不等式或多模态模糊</td>
-                <td><strong>滑窗 MHE / 粒子滤波 PF</strong><br/>*(约束与非高斯估计)*</td>
-                <td>直接保留最近 <code>N</code> 拍历史窗口求解第 4.4 节带硬边界 <code>G x ≤ h</code> 的凸二次规划即为滚动时域估计（<code>MHE</code>，如保证接触力 <code>f<sub>z</sub> ≥ 0</code>）；放弃单峰高斯改用带权随机样本群即为粒子滤波（<code>AMCL</code> 走廊全局重定位）。</td>
+                <td><strong>3. 硬不等式约束或多峰分布</strong><br/>物理边界或全局对称模糊</td>
+                <td><strong>滚动时域 MHE / 粒子滤波</strong></td>
+                <td>保留最近 <code>N</code> 步窗口在线求解第 4.4 节附加不等式约束 <code>G x ≤ h</code> 的凸二次规划即为 <code>MHE</code>（如限制接触力 <code>f<sub>z</sub> ≥ 0</code>）；用大量带权随机样本替代单峰高斯即为粒子滤波（如激光走廊全局重定位）。</td>
               </tr>
               <tr>
                 <td><strong>4. 时间轴反转的控制对偶</strong><br/><code>(A, H, Q, R) ↔ (A<sup>T</sup>, B<sup>T</sup>, Q<sub>c</sub>, R<sub>c</sub>)</code></td>
-                <td><strong>离散 LQR / 约束 MPC</strong><br/>*(<a href="../control/optimization-qp-mpc-guide.html">最优控制与 MPC 卷 →</a>)*</td>
-                <td>第 4.4 节正向演化的稳态先验 <code>DARE</code> 与有限/无限视界 <code>LQR</code> 逆向递推的动态规划 Riccati 方程在代数上完全同构；给最优状态反馈律叠加上执行器与安全状态硬约束便通向在线滚动模型预测控制（<code>MPC</code>）。</td>
+                <td><strong>离散 LQR / 约束 MPC</strong><br/>(<a href="../control/optimization-qp-mpc-guide.html">最优控制与 MPC 卷 →</a>)</td>
+                <td>第 4.4 节正向递推的稳态先验 <code>DARE</code> 与最优控制 <code>LQR</code> 逆向动态规划的 Riccati 方程在代数上完全同构；在此基础上纳入执行器饱和与状态安全边界便构成在线滚动模型预测控制（<code>MPC</code>）。</td>
               </tr>
             </tbody>
           </table>

@@ -33,7 +33,7 @@ STANDARD_OPERATORS = {
     "root", "torso", "MPC", "NMPC", "SQP", "WQP", "HQP", "OCP", "RNEA", "QP", "WM", "BPTT", "GN", "IPM", "ADMM",
 }
 DUMMY_LOOP_INDICES = {"t", "i", "j", "k", "b", "c", "e", "m", "n"}
-BANNED_HYPE_PHRASES = ("从零读懂", "神来之笔", "拍案叫绝", "一文打通", "零基础", "小白")
+BANNED_HYPE_PHRASES = ("从零读懂", "神来之笔", "拍案叫绝", "一文打通", "零基础", "小白", "硬核", "见证奇迹")
 MATH_REQUIRED_ARCHETYPES = {"paper", "monograph"}
 VALID_ARCHETYPES = {"paper", "monograph", "survey", "codebase", "fieldnote"}
 
