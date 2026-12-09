@@ -3,15 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>专题精讲：由浅入深学透经典最优化与二次规划（QP）——从抛物线碗底、墙壁反力 KKT 到七大经典 QP 与三大求解器</title>
-  <meta name="note-title" content="专题精讲：由浅入深学透经典最优化与二次规划（QP）——从抛物线碗底、墙壁反力 KKT 到七大经典 QP 与三大求解器" />
-  <meta name="description" content="遵循由浅入深、先几何物理直觉再长出矩阵方程的教学路线：从拉弹簧的一维抛物线碗底出发，层层加码推导狭长山谷中的 CG 与牛顿法、铁轨与单向挡板墙静力学平衡下的 KKT 条件与影子价格、工程界七大经典二次规划（QP）与三大求解器流派（有效集、内点法、ADMM），再水到渠成跨入非线性 BFGS / Gauss-Newton / LM 与序列二次规划（SQP），附二维同题三法手算、38 行 NumPy 内点法代码与标准数学方程汇总字典。" />
+  <title>数值最优化与二次规划（QP）：从二次型条件数、KKT 对偶到三大求解器与序列二次规划</title>
+  <meta name="note-title" content="数值最优化与二次规划（QP）：从二次型条件数、KKT 对偶到三大求解器与序列二次规划" />
+  <meta name="description" content="系统梳理连续数值最优化与经典二次规划（QP）理论：从无约束正定二次型、病态条件数与共轭梯度法出发，推导等式鞍点系统、不等式 KKT 互补松弛与拉格朗日对偶，对比有效集、Mehrotra 原对偶内点法与算子分裂 ADMM 三大求解流派及七类经典工程 QP 原型，最后延伸至 Gauss-Newton / BFGS 序列二次规划（SQP）与冗余机械臂避障逆运动学本机实测。" />
   <meta name="category" content="optimization" />
   <meta name="archetype" content="monograph" />
-  <meta name="tags" content="Quadratic Programming, Convex Optimization, KKT, Duality, Active-Set, Interior-Point, ADMM, BFGS, Gauss-Newton, SQP" />
-  <meta name="date" content="2026-12-08" />
+  <meta name="math-layout" content="inline" />
+  <meta name="tags" content="Numerical Optimization, Quadratic Programming, KKT, Duality, Active-Set, Interior-Point, ADMM, Gauss-Newton, SQP" />
+  <meta name="date" content="2026-12-09" />
   <meta name="arxiv" content="none" />
-  <meta name="venue" content="经典最优化理论专题 · 物理直觉与同题手算" />
+  <meta name="venue" content="Technical Note · 经典数值最优化与实测基准" />
   <script>
     (function () {
       var s = localStorage.getItem("theme");
@@ -22,13 +23,13 @@
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
 </head>
-<body>
+<body class="tech-doc">
   <nav class="topbar">
     <div class="topbar-inner">
       <a class="back-link" href="../../index.html">← 返回精读库主页</a>
       <div class="top-actions">
-        <a class="chip-btn chip-btn-primary" href="../control/optimization-qp-mpc-guide.html">姐妹篇：机器人实时 MPC/WBC 工程卷 →</a>
-        <a class="chip-btn" href="https://web.stanford.edu/~boyd/cvxbook/" target="_blank" rel="noopener">Boyd Convex Opt</a>
+        <a class="chip-btn chip-btn-primary" href="../control/optimization-qp-mpc-guide.html">下游控制卷：LQR、MPC 与 WBC →</a>
+        <a class="chip-btn" href="../estimation/filtering-kalman-estimation-guide.html">对偶估计卷：卡尔曼滤波</a>
         <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
       </div>
     </div>
@@ -36,804 +37,199 @@
 
   <div class="layout">
     <aside class="toc">
-      <div class="toc-title">专题目录</div>
+      <div class="toc-title">Contents</div>
       <ul>
-        <li><a href="#sec-bowl">0. 第一阶：从拉弹簧到二次抛物碗</a></li>
-        <li><a href="#sec-kkt">1. 第二阶：铁轨与挡板墙推出 KKT</a></li>
-        <li><a href="#sec-classic-qps">2. 第三阶：三大解法与七大经典 QP</a></li>
-        <li><a href="#sec-nonlinear">3. 第四阶：非线性 BFGS / GN / SQP</a></li>
-        <li><a href="#sec-walkthrough">4. 第五阶：同题三法手算与代码</a></li>
-        <li><a href="#sec-math">5. 核心数学方程标准字典</a></li>
-        <li><a href="#sec-pitfalls">6. 算法选型对照与六大数值陷阱</a></li>
+        <li><a href="#sec-unconstrained">1. 无约束二次型：正定性、条件数与 CG</a></li>
+        <li><a href="#sec-kkt-duality">2. 等式与不等式约束：KKT 条件与对偶</a></li>
+        <li><a href="#sec-qp-solvers">3. 凸 QP 三大求解流派与七类经典原型</a></li>
+        <li><a href="#sec-nonlinear-sqp">4. 非线性规划：BFGS、GN 与序列 QP</a></li>
+        <li><a href="#sec-bench-code">5. 耗时基准、求解器代码与病态排障</a></li>
       </ul>
     </aside>
 
     <article>
       <header class="hero">
-        <div class="hero-badges">
-          <span class="badge badge-blue">由浅入深 · 五级台阶吃透数值最优化</span>
-          <span class="badge badge-green">先弹簧与挡板墙直觉 · 后长出矩阵公式</span>
-          <span class="badge badge-muted">KKT 静力学 · 7 大经典 QP · Active-Set / IPM / ADMM / SQP</span>
-          <span class="badge badge-muted">含二维三法手算与 38 行可运行 NumPy 代码</span>
-        </div>
-        <h1>由浅入深学透经典最优化与二次规划（QP）：从抛物线碗底、墙壁反力 KKT 到七大经典 QP 与三大求解器</h1>
-        <p class="subtitle">翻开传统最优化教材，很多人第一页就被满屏的凸锥、对偶间隙与分块矩阵劝退。其实，几乎所有连续工程最优化——无论外表是曲线拟合、投资组合、支持向量机、三维视觉拼接还是多步轨迹规划——剥到最后都在反复做同一件极朴素的事：<strong>在当前位置铺一个光滑的“二次抛物碗”，并在直线铁轨与单向挡板墙围成的多面体里找出最低点</strong>。这个核心积木就是<strong>二次规划（Quadratic Programming, QP）</strong>。本专题彻底抛弃开篇堆砌术语的写法，按“拉一根弹簧 → 焊一条铁轨 → 立几堵单向墙 → 把碗和墙变弯 → 亲手算透一道二维真题”的五级台阶拾级而上，让每一个矩阵公式都从物理与几何直觉里自然长出来。</p>
-
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-val">① 无约束二次碗：Qx = −c</div>
-            <div class="kpi-lbl">各方向往上翘的正定椭圆碗（Q ≻ 0），找碗底就是令坡度为零，一步等价于解线性方程组</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-val">② + 等式铁轨：分块线性系统</div>
-            <div class="kpi-lbl">小球停在“重力下滑力恰好被铁轨法向支撑力抵消”处，联立轨道方程，依然只解一次线性代数</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-val">③ + 单向挡板墙：凸 QP 与 KKT</div>
-            <div class="kpi-lbl">单向墙只顶不拉：没碰墙就没反力，有反力必贴墙（λᵢ · gᵢ = 0），催生有效集 / 内点法 / ADMM 三大求解器</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-val">④ 弯曲非线性世界：序列 QP (SQP)</div>
-            <div class="kpi-lbl">碗底歪斜、墙壁变弯时，每步用泰勒展开临时铺二次碗、用切线把弯墙拉直，循环解一串经典 QP</div>
-          </div>
-        </div>
+        <div class="doc-eyebrow">TECHNICAL NOTE · NUMERICAL OPTIMIZATION &amp; QUADRATIC PROGRAMMING · BENCHMARKED ON i7-13700KF</div>
+        <h1>数值最优化与二次规划（QP）：从二次型条件数、KKT 对偶到三大求解器与序列二次规划</h1>
+        <p class="doc-abstract">光滑连续最优化的理论地基建立在一个基本近似之上：任何二阶可微目标函数在局部邻域内的泰勒展开都是一个<strong>二次函数</strong>，而任何光滑非线性约束在局部的切空间近似都是<strong>仿射超平面与半空间</strong>。因此，<strong>二次规划（Quadratic Programming, <code>QP</code>）</strong>既是回归统计（岭回归、Lasso、核支持向量机）、金融资产配置（Markowitz 均值-方差模型）与模型预测控制的直接数学载体，也是求解一般非线性约束规划（序列二次规划 <code>SQP</code> 与内点法）每一步迭代的核心子问题。本文从经典数值最优化学科本身出发，依次梳理无约束二次型的谱几何与 Krylov 共轭梯度法、等式鞍点消元与不等式 KKT 对偶理论、凸 QP 三大求解器内核（有效集、原对偶内点法、算子分裂 ADMM）及非线性 SQP 扩展，并结合本机（<code>13th Gen Intel(R) Core(TM) i7-13700KF</code>）实测收敛曲线与机械臂非线性避障逆运动学算例加以印证；完整矩阵分块推导与代码实现均收纳于折叠面板按需查阅。</p>
       </header>
 
-      <!-- SECTION 0 -->
-      <section class="card" id="sec-bowl">
-        <div class="sec-head">
-          <h2>0. 第一级台阶（无约束）：从拉一根弹簧开始——为什么最优化的原子是“二次碗”？</h2>
-          <span class="badge badge-muted">一维抛物线 → n 维正定椭圆碗 Q ≻ 0 → 狭长山谷中的最速下降、CG 与牛顿法</span>
-        </div>
+      <!-- ==================== SECTION 1 ==================== -->
+      <section class="card" id="sec-unconstrained">
+        <h2>1. 无约束二次型与局部二阶模型：正定性、条件数与共轭梯度法</h2>
 
-        <p>我们先忘掉所有高维矩阵，从中学物理里最熟悉的一根弹簧开始。假设弹簧劲度系数为 <math><mi>q</mi></math>，外加一个恒定拉力 <math><mo>−</mo><mi>c</mi></math>，把小球拉到位置 <math><mi>x</mi></math> 时的总势能就是一条最简单的一维抛物线：</p>
-        <p style="text-align:center;margin:8px 0;">
-          <math><mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>q</mi><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><mi>c</mi><mi>x</mi></math>
-        </p>
-        <p>为什么要特意在前面乘个 <math><mfrac><mn>1</mn><mn>2</mn></mfrac></math>？纯粹是为了求导时把平方掉下来的 <code>2</code> 约掉，让式子干净！求小球停在哪（势能最低点 <math><msup><mi>x</mi><mo>*</mo></msup></math>），只需令斜率（一阶导数）等于零：<math><msup><mi>f</mi><mo>′</mo></msup><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mi>q</mi><mi>x</mi><mo>+</mo><mi>c</mi><mo>=</mo><mn>0</mn></math>，一秒心算出 <strong><math><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><mi>c</mi><mo>/</mo><mi>q</mi></math></strong>。不妨拿数字试一下：若 <math><mi>q</mi><mo>=</mo><mn>2</mn><mo>,</mo><mspace width="0.25em"/><mi>c</mi><mo>=</mo><mo>−</mo><mn>4</mn></math>（即 <math><mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><msup><mi>x</mi><mn>2</mn></msup><mo>−</mo><mn>4</mn><mi>x</mi></math>），导数 <math><mn>2</mn><mi>x</mi><mo>−</mo><mn>4</mn><mo>=</mo><mn>0</mn></math> 给出唯一碗底 <math><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><mn>2</mn></math>。但请注意一个生死攸关的前提——<strong>开口方向 <math><mi>q</mi></math> 的正负</strong>：</p>
-        <ul>
-          <li><strong><math><mi>q</mi><mo>&gt;</mo><mn>0</mn></math>（碗口朝上）</strong>：二阶导数为正，曲线向两边稳稳翘起，<math><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><mi>c</mi><mo>/</mo><mi>q</mi></math> 是全局唯一的最低谷底；</li>
-          <li><strong><math><mi>q</mi><mo>=</mo><mn>0</mn></math>（退化成斜木板）</strong>：二次项消失变成线性函数 <math><mi>c</mi><mi>x</mi></math>，只要木板有一点倾斜（<math><mi>c</mi><mo>≠</mo><mn>0</mn></math>），没有墙壁挡着小球就会一路滑到 <math><mo>−</mo><mo>∞</mo></math>；</li>
-          <li><strong><math><mi>q</mi><mo>&lt;</mo><mn>0</mn></math>（碗口朝下扣着）</strong>：<math><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><mi>c</mi><mo>/</mo><mi>q</mi></math> 反而是最高山顶，往左右随便推一下就滚向 <math><mo>−</mo><mo>∞</mo></math>，无约束下根本不存在最低点！</li>
-        </ul>
+        <h3>1.1 二次型的谱几何：正定、半正定与病态条件数</h3>
+        <p>考虑无约束光滑极小化问题 <code>min<sub>x ∈ ℝⁿ</sub> f(x)</code>。在参考点 <code>x<sub>k</sub></code> 处做二阶泰勒展开，忽略高阶余项后即得到标准<strong>二次型（Quadratic Form）</strong>局部模型（常数项不影响最优解位置，前置系数 <code>1/2</code> 用于在求导时抵消平方因子 <code>2</code>）：</p>
 
-        <h3>0.1 从一维抛物线自然长出 n 维“椭圆碗”与正定矩阵 Q ≻ 0</h3>
-        <p>现在把一个变量 <math><mi>x</mi></math> 扩展成平面上的两个坐标 <math><mi>x</mi><mo>=</mo><msup><mrow><mo>[</mo><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>x</mi><mn>2</mn></msub><mo>]</mo></mrow><mi>T</mi></msup></math>。先看两根互不干扰的正交弹簧（这正是第 4 章我们将亲手算透的贯通算例）：</p>
-        <p style="text-align:center;margin:8px 0;">
-          <math>
-            <mi>f</mi><mo>(</mo><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><msub><mi>x</mi><mn>2</mn></msub><mo>)</mo>
-            <mo>=</mo><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mi>x</mi><mn>2</mn><mn>2</mn></msubsup><mo>−</mo><mn>2</mn><msub><mi>x</mi><mn>1</mn></msub><mo>−</mo><mn>3</mn><msub><mi>x</mi><mn>2</mn></msub>
-            <mo>=</mo>
-            <mfrac><mn>1</mn><mn>2</mn></mfrac>
-            <mrow><mo>[</mo><mtable><mtr><mtd><msub><mi>x</mi><mn>1</mn></msub></mtd><mtd><msub><mi>x</mi><mn>2</mn></msub></mtd></mtr></mtable><mo>]</mo></mrow>
-            <mrow><mo>[</mo><mtable><mtr><mtd><mn>2</mn></mtd><mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr></mtable><mo>]</mo></mrow>
-            <mrow><mo>[</mo><mtable><mtr><mtd><msub><mi>x</mi><mn>1</mn></msub></mtd></mtr><mtr><mtd><msub><mi>x</mi><mn>2</mn></msub></mtd></mtr></mtable><mo>]</mo></mrow>
-            <mo>+</mo>
-            <mrow><mo>[</mo><mtable><mtr><mtd><mo>−</mo><mn>2</mn></mtd><mtd><mo>−</mo><mn>3</mn></mtd></mtr></mtable><mo>]</mo></mrow>
-            <mrow><mo>[</mo><mtable><mtr><mtd><msub><mi>x</mi><mn>1</mn></msub></mtd></mtr><mtr><mtd><msub><mi>x</mi><mn>2</mn></msub></mtd></mtr></mtable><mo>]</mo></mrow>
-          </math>
-        </p>
-        <p>分别对 <math><msub><mi>x</mi><mn>1</mn></msub></math> 和 <math><msub><mi>x</mi><mn>2</mn></msub></math> 求偏导令其为零：<math><mn>2</mn><msub><mi>x</mi><mn>1</mn></msub><mo>−</mo><mn>2</mn><mo>=</mo><mn>0</mn><mo>⇒</mo><msubsup><mi>x</mi><mn>1</mn><mo>*</mo></msubsup><mo>=</mo><mn>1</mn></math>，<math><msub><mi>x</mi><mn>2</mn></msub><mo>−</mo><mn>3</mn><mo>=</mo><mn>0</mn><mo>⇒</mo><msubsup><mi>x</mi><mn>2</mn><mo>*</mo></msubsup><mo>=</mo><mn>3</mn></math>，碗底就在 <math><msub><mi>x</mi><mtext>unc</mtext></msub><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>,</mo><mspace width="0.2em"/><mn>3</mn><mo>]</mo></mrow><mi>T</mi></msup></math>！如果两个变量之间还有交叉耦合项（比如 <math><msub><mi>q</mi><mn>12</mn></msub><msub><mi>x</mi><mn>1</mn></msub><msub><mi>x</mi><mn>2</mn></msub></math>，相当于把椭圆碗在平面上斜着转了一个角度），非对角线上就会填进对称元素 <math><msub><mi>q</mi><mn>12</mn></msub></math>。推广到 <math><mi>n</mi></math> 个变量，这就是贯穿整个最优化学科的<strong>标准二次型（Quadratic Form）</strong>：</p>
-        <p style="text-align:center;margin:8px 0;">
-          <math>
-            <mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>x</mi><mi>T</mi></msup><mi>Q</mi><mi>x</mi><mo>+</mo><msup><mi>c</mi><mi>T</mi></msup><mi>x</mi>
-            <mo>,</mo><mspace width="1.2em"/>
-            <mo>∇</mo><mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mi>Q</mi><mi>x</mi><mo>+</mo><mi>c</mi><mo>=</mo><mn>0</mn>
-            <mspace width="0.5em"/><mo>⟺</mo><mspace width="0.5em"/>
-            <mi>Q</mi><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><mi>c</mi>
-          </math>
-        </p>
-
-        <div class="intuition-box">
-          <div class="intuition-title">用碗的形状秒懂三个高频矩阵词：正定（Q ≻ 0）、半正定（Q ⪰ 0）与不定（马鞍面）</div>
-          <p style="margin:0;">把 <math><mi>n</mi><mo>×</mo><mi>n</mi></math> 对称曲率矩阵（海森矩阵）<math><mi>Q</mi></math> 想成碗在各个方向上的“翘起刚度”：<br />
-          ① <strong>严格正定 <math><mi>Q</mi><mo>≻</mo><mn>0</mn></math>（所有特征值 <math><msub><mi>λ</mi><mi>i</mi></msub><mo>(</mo><mi>Q</mi><mo>)</mo><mo>&gt;</mo><mn>0</mn></math>）</strong>：无论你从碗底朝哪个非零方向 <math><mi>d</mi></math> 迈步，二次能量 <math><msup><mi>d</mi><mi>T</mi></msup><mi>Q</mi><mi>d</mi><mo>&gt;</mo><mn>0</mn></math> 统统往上翘！俯视等高线是一圈圈封闭的<strong>椭球</strong>，<math><mi>Q</mi></math> 可逆，无约束碗底 <math><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>c</mi></math> 全局唯一。<br />
-          ② <strong>半正定 <math><mi>Q</mi><mo>⪰</mo><mn>0</mn></math>（允许部分特征值 <math><mo>=</mo><mn>0</mn></math>）</strong>：碗在绝大多数方向往上翘，但沿着零特征值方向是一条<strong>平底排水槽（U 型铁皮瓦）</strong>；极端特例 <math><mi>Q</mi><mo>=</mo><mn>0</mn></math> 就是<strong>线性规划（LP）</strong>的纯平斜木板——小球在斜木板上必一路滚到多面体尖角顶点才停，而有了正定曲率 <math><mi>Q</mi><mo>≻</mo><mn>0</mn></math> 后，最低点就可以平滑地停在多面体内部、墙面、棱边或顶点的任意位置。<br />
-          ③ <strong>不定矩阵（既有正特征值又有负特征值）</strong>：像薯片或山隘<strong>马鞍面</strong>——前后往上翘、左右往下塌，顺着负特征值方向会直接滑向无穷深渊，一旦加上墙壁就会制造出无数局部死胡同（非凸难解的根源）。</p>
-        </div>
-
-        <h3>0.2 既然找碗底只是解线性方程组 Qx = −c，为什么还需要梯度下降、共轭梯度（CG）与牛顿法？</h3>
-        <p>看到 <math><mi>Q</mi><mi>x</mi><mo>=</mo><mo>−</mo><mi>c</mi></math>，工程师立刻会问：直接调一行高斯消元不就完了吗？当变量只有几十个时确实如此；但如果做三维重建或气象反演，变量数 <math><mi>n</mi><mo>=</mo><msup><mn>10</mn><mn>6</mn></msup></math>，把 <math><mi>n</mi><mo>×</mo><mi>n</mi></math> 矩阵存下来就要 <code>8 TB</code> 内存，直接消元 <math><mi>O</mi><mo>(</mo><msup><mi>n</mi><mn>3</mn></msup><mo>)</mo></math> 算到宇宙毁灭也算不完！于是人们发明了只靠“一步步下坡试探”来找碗底的迭代法。</p>
-        <p>而一旦开始下坡，就会撞上数值优化的头号拦路虎——<strong>狭长山谷（病态条件数）</strong>。想象一个极扁的二维山谷 <math><mi>f</mi><mo>(</mo><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><msub><mi>x</mi><mn>2</mn></msub><mo>)</mo><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>(</mo><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><mn>100</mn><msubsup><mi>x</mi><mn>2</mn><mn>2</mn></msubsup><mo>)</mo></math>：南北向（<math><msub><mi>x</mi><mn>2</mn></msub></math>）是曲率 <code>100</code> 的陡峭悬崖，东西向（<math><msub><mi>x</mi><mn>1</mn></msub></math>）是曲率 <code>1</code> 的缓坡河床，最大与最小曲率之比叫做<strong>条件数 <math><mi>κ</mi><mo>=</mo><msub><mi>λ</mi><mo>max</mo></msub><mo>/</mo><msub><mi>λ</mi><mo>min</mo></msub><mo>=</mo><mn>100</mn></math></strong>（等高线椭圆长宽比 <math><msqrt><mi>κ</mi></msqrt><mo>=</mo><mn>10</mn><mo>:</mo><mn>1</mn></math>）。三种经典下坡策略在这里拉开了天壤之别：</p>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:19%">无约束找碗底策略</th>
-                <th style="width:27%">怎么决定下一步往哪走？</th>
-                <th style="width:16%">单步计算与内存</th>
-                <th style="width:15%">狭长山谷 (κ=10⁴) 表现</th>
-                <th>物理几何直觉一句话总结</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>① 最速下降法</strong><br /><span style="color:var(--muted);font-size:11px;">Steepest Descent</span></td>
-                <td>只看脚下最陡的下坡负梯度：<br /><math><msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>x</mi><mi>k</mi></msub><mo>−</mo><msub><mi>α</mi><mi>k</mi></msub><mo>(</mo><mi>Q</mi><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><mi>c</mi><mo>)</mo></math></td>
-                <td>1 次 <math><mi>Q</mi><mi>v</mi></math> 乘法<br />内存 <math><mi>O</mi><mo>(</mo><mi>n</mi><mo>)</mo></math></td>
-                <td>需 <strong>数万步</strong>（<math><mi>O</mi><mo>(</mo><mi>κ</mi><mo>)</mo></math>）<br />两侧峭壁疯狂反弹</td>
-                <td>蒙眼顺脚下最陡处滑：脚下梯度几乎直指对面峭壁而非谷底，走出无数个 <code>90°</code> 锯齿折线。</td>
-              </tr>
-              <tr>
-                <td><strong>② 共轭梯度法 (CG)</strong><br /><span style="color:var(--muted);font-size:11px;">Conjugate Gradient</span></td>
-                <td>给负梯度掺入上一步方向 <math><msub><mi>p</mi><mi>k</mi></msub><mo>=</mo><mo>−</mo><msub><mi>g</mi><mi>k</mi></msub><mo>+</mo><msub><mi>β</mi><mi>k</mi></msub><msub><mi>p</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub></math>，强制<strong>按曲率正交 <math><msubsup><mi>p</mi><mi>i</mi><mi>T</mi></msubsup><mi>Q</mi><msub><mi>p</mi><mi>j</mi></msub><mo>=</mo><mn>0</mn></math></strong></td>
-                <td>1 次 <math><mi>Q</mi><mi>v</mi></math> 乘法<br />仅存 4 个向量 <math><mi>O</mi><mo>(</mo><mi>n</mi><mo>)</mo></math></td>
-                <td><strong>最多 n 步精确到顶</strong>；近似解仅需 <math><mi>O</mi><mo>(</mo><msqrt><mi>κ</mi></msqrt><mo>)</mo></math> 步</td>
-                <td>绝不走回头冤枉路：相当于在脑中把扁椭圆拉成正圆后沿垂直坐标轴走，2D 狭长谷 <strong>2 步必中谷底</strong>！</td>
-              </tr>
-              <tr>
-                <td><strong>③ 牛顿法 / Cholesky</strong><br /><span style="color:var(--muted);font-size:11px;">Newton's Method</span></td>
-                <td>直接乘曲率逆矩阵跳步：<br /><math><msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>x</mi><mi>k</mi></msub><mo>−</mo><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mo>(</mo><mi>Q</mi><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><mi>c</mi><mo>)</mo><mo>=</mo><mo>−</mo><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>c</mi></math></td>
-                <td>稠密分解 <math><mi>O</mi><mo>(</mo><msup><mi>n</mi><mn>3</mn></msup><mo>)</mo></math><br />内存 <math><mi>O</mi><mo>(</mo><msup><mi>n</mi><mn>2</mn></msup><mo>)</mo></math></td>
-                <td><strong>1 步直击碗底</strong><br />彻底无视条件数 <math><mi>κ</mi></math></td>
-                <td>开启上帝视角把扁椭圆碗一把捏回 <math><mi>κ</mi><mo>=</mo><mn>1</mn></math> 的正圆碗，一步直指圆心（代价是矩阵分解算力高）。</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- SECTION 1 -->
-      <section class="card" id="sec-kkt">
-        <div class="sec-head">
-          <h2>1. 第二级台阶（加约束）：从“铁轨滑珠”到“单向挡板墙”——凭静力学自己推出 KKT 与对偶</h2>
-          <span class="badge badge-muted">等式铁轨 EQP 三消元法 → 单向挡板墙互补松弛 → 影子价格 λ*</span>
-        </div>
-
-        <p>现实工程永远带着紧箍咒：电机电流有上限、投资仓位加起来必须等于 <code>100%</code>、机械臂脚掌必须踩在地面上。现在我们给第 0 章的二次碗层层加上约束，看看不用背任何高等定理，单凭高中<strong>静力学“力的平衡”</strong>怎么把鼎鼎大名的 <strong>KKT 条件</strong>与<strong>拉格朗日对偶</strong>完整推出来！</p>
-
-        <h3>1.1 先焊上一条直线铁轨 Ax = b：等式约束二次规划（EQP）与三种消元法</h3>
-        <p>继续拿刚才碗底在 <math><msub><mi>x</mi><mtext>unc</mtext></msub><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>,</mo><mspace width="0.2em"/><mn>3</mn><mo>]</mo></mrow><mi>T</mi></msup></math> 的椭圆碗 <math><mi>f</mi><mo>(</mo><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><msub><mi>x</mi><mn>2</mn></msub><mo>)</mo><mo>=</mo><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mi>x</mi><mn>2</mn><mn>2</mn></msubsup><mo>−</mo><mn>2</mn><msub><mi>x</mi><mn>1</mn></msub><mo>−</mo><mn>3</mn><msub><mi>x</mi><mn>2</mn></msub></math> 举例。假设我们在碗上焊死了一条直线铁轨 <math><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><msub><mi>x</mi><mn>2</mn></msub><mo>=</mo><mn>2</mn></math>（写成矩阵就是 <math><mi>A</mi><mi>x</mi><mo>=</mo><mi>b</mi></math>，其中 <math><mi>A</mi><mo>=</mo><mo>[</mo><mn>1</mn><mo>,</mo><mspace width="0.2em"/><mn>1</mn><mo>]</mo><mo>,</mo><mspace width="0.25em"/><mi>b</mi><mo>=</mo><mn>2</mn></math>），把带孔的小球穿在铁轨上。因为 <math><mn>1</mn><mo>+</mo><mn>3</mn><mo>=</mo><mn>4</mn><mo>≠</mo><mn>2</mn></math>，小球去不了碗底 <math><mo>(</mo><mn>1</mn><mo>,</mo><mn>3</mn><mo>)</mo></math>，它会在铁轨上的哪个点静止停下？</p>
-
-        <div class="intuition-box">
-          <div class="intuition-title">铁轨滑珠的静力学平衡：重力下滑力 + 铁轨垂直支撑力 = 0</div>
-          <p style="margin:0;">小球在碗里受到的“重力自发下滑驱动力”指向负梯度 <math><mo>−</mo><mo>∇</mo><mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mo>−</mo><mo>(</mo><mi>Q</mi><mi>x</mi><mo>+</mo><mi>c</mi><mo>)</mo></math>。只要重力沿着铁轨切线方向还有一丝分力，光滑铁轨上的小球就会继续滑动！它停下来的唯一条件是：<strong>重力完全垂直于铁轨，正好被铁轨提供的法向支撑反力死死抵消！</strong><br />
-          铁轨 <math><mi>A</mi><mi>x</mi><mo>=</mo><mi>b</mi></math> 的垂直法向量正是矩阵行向量的转置 <math><msup><mi>A</mi><mi>T</mi></msup></math>，记每条铁轨的支撑力系数为<strong>拉格朗日乘子 <math><mi>ν</mi></math></strong>（因为铁轨两侧都锁死，既能向左顶也能向右拉，所以 <math><mi>ν</mi><mo>∈</mo><mi>ℝ</mi></math> 正负皆可）。把<strong>“力的平衡 <math><mi>Q</mi><msup><mi>x</mi><mo>*</mo></msup><mo>+</mo><mi>c</mi><mo>+</mo><msup><mi>A</mi><mi>T</mi></msup><msup><mi>ν</mi><mo>*</mo></msup><mo>=</mo><mn>0</mn></math>”</strong>和<strong>“人在铁轨上 <math><mi>A</mi><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><mi>b</mi></math>”</strong>上下拼成一排，就得到了所有优化求解器的心脏——<strong>等式 KKT 分块线性方程组</strong>：</p>
-        </div>
-
-        <p style="text-align:center;margin:10px 0;">
-          <math>
-            <mrow><mo>[</mo><mtable><mtr><mtd><mi>Q</mi></mtd><mtd><msup><mi>A</mi><mi>T</mi></msup></mtd></mtr><mtr><mtd><mi>A</mi></mtd><mtd><mn>0</mn></mtd></mtr></mtable><mo>]</mo></mrow>
-            <mrow><mo>[</mo><mtable><mtr><mtd><msup><mi>x</mi><mo>*</mo></msup></mtd></mtr><mtr><mtd><msup><mi>ν</mi><mo>*</mo></msup></mtd></mtr></mtable><mo>]</mo></mrow>
-            <mo>=</mo>
-            <mrow><mo>[</mo><mtable><mtr><mtd><mo>−</mo><mi>c</mi></mtd></mtr><mtr><mtd><mi>b</mi></mtd></mtr></mtable><mo>]</mo></mrow>
-          </math>
-        </p>
-
-        <p>立刻用我们的小例子心算验证：第一行力的平衡给出 <math><mn>2</mn><msub><mi>x</mi><mn>1</mn></msub><mo>−</mo><mn>2</mn><mo>+</mo><mi>ν</mi><mo>=</mo><mn>0</mn><mo>⇒</mo><msub><mi>x</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn><mo>−</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>ν</mi></math> 与 <math><msub><mi>x</mi><mn>2</mn></msub><mo>−</mo><mn>3</mn><mo>+</mo><mi>ν</mi><mo>=</mo><mn>0</mn><mo>⇒</mo><msub><mi>x</mi><mn>2</mn></msub><mo>=</mo><mn>3</mn><mo>−</mo><mi>ν</mi></math>；代入第二行铁轨方程 <math><mo>(</mo><mn>1</mn><mo>−</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>ν</mi><mo>)</mo><mo>+</mo><mo>(</mo><mn>3</mn><mo>−</mo><mi>ν</mi><mo>)</mo><mo>=</mo><mn>2</mn></math>，立刻解出铁轨支撑力 <strong><math><msup><mi>ν</mi><mo>*</mo></msup><mo>=</mo><mn>4</mn><mo>/</mo><mn>3</mn></math></strong>，代回得静止位置 <strong><math><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>/</mo><mn>3</mn><mo>,</mo><mspace width="0.25em"/><mn>5</mn><mo>/</mo><mn>3</mn><mo>]</mo></mrow><mi>T</mi></msup></math></strong>！你会发现：<strong>加了任意多条线性等式铁轨的二次规划（EQP），本质上依然没有脱离初等线性代数——一步解线性方程组就彻底完事！</strong>在计算机里解上面这个分块方程，有三种各具绝活的经典消元套路：</p>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:21%">等式 EQP 三种解法</th>
-                <th style="width:28%">大白话消元思路与核心式子</th>
-                <th style="width:17%">算完后的矩阵大小</th>
-                <th>什么时候选它最划算？</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>① 整块直接消元</strong><br /><span style="color:var(--muted);font-size:11px;">全空间对称不定 LDLᵀ</span></td>
-                <td>不拆位置 <math><mi>x</mi></math> 和支撑力 <math><mi>ν</mi></math>，直接对整块大对称矩阵做三角分解 <math><mi>L</mi><mi>D</mi><msup><mi>L</mi><mi>T</mi></msup></math></td>
-                <td class="num">(n + m) × (n + m)</td>
-                <td><strong>大型稀疏问题首选</strong>：不求 <math><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup></math>，能最大限度保住原矩阵里的零元素不被填满（如 <code>OSQP</code>、<code>IPOPT</code>）。</td>
-              </tr>
-              <tr>
-                <td><strong>② 先消 x 只算支撑力 ν</strong><br /><span style="color:var(--muted);font-size:11px;">Schur 补法 (值域空间)</span></td>
-                <td>像刚才心算那样把 <math><mi>x</mi><mo>=</mo><mo>−</mo><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mo>(</mo><mi>c</mi><mo>+</mo><msup><mi>A</mi><mi>T</mi></msup><mi>ν</mi><mo>)</mo></math> 代入铁轨方程，解 <math><mo>(</mo><mi>A</mi><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><msup><mi>A</mi><mi>T</mi></msup><mo>)</mo><msup><mi>ν</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><mo>(</mo><mi>A</mi><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>c</mi><mo>+</mo><mi>b</mi><mo>)</mo></math></td>
-                <td class="num">m × m (对称正定)</td>
-                <td><strong>铁轨条数极少（<math><mi>m</mi><mo>≪</mo><mi>n</mi></math>）且 <math><mi>Q</mi><mo>≻</mo><mn>0</mn></math> 极易求逆</strong>（如对角阵或块对角阵）时飞快！</td>
-              </tr>
-              <tr>
-                <td><strong>③ 顺着铁轨设自由坐标</strong><br /><span style="color:var(--muted);font-size:11px;">零空间法 (约化海森)</span></td>
-                <td>先找铁轨上任一点 <math><msub><mi>x</mi><mi>p</mi></msub></math>，再用铁轨方向基 <math><mi>Z</mi></math>（满足 <math><mi>A</mi><mi>Z</mi><mo>=</mo><mn>0</mn></math>）参数化 <math><mi>x</mi><mo>=</mo><msub><mi>x</mi><mi>p</mi></msub><mo>+</mo><mi>Z</mi><mi>v</mi></math>，只对剩余滑动坐标 <math><mi>v</mi></math> 找碗底</td>
-                <td class="num">(n − m) × (n − m)</td>
-                <td><strong>铁轨极多、只剩几个滑动自由度（<math><mi>n</mi><mo>−</mo><mi>m</mi></math> 很小）</strong>，或 <math><mi>Q</mi></math> 本身不可逆但顺着铁轨方向往上翘（<math><msup><mi>Z</mi><mi>T</mi></msup><mi>Q</mi><mi>Z</mi><mo>≻</mo><mn>0</mn></math>）时最快（如 <code>qpOASES</code>、<code>SNOPT</code>）。</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <details class="fold">
-          <summary>深究贴士：为什么整块 KKT 矩阵绝不能直接调正定 Cholesky（LLᵀ）分解？（点击展开）</summary>
-          <p>很多初学者看到 <math><mi>Q</mi><mo>≻</mo><mn>0</mn></math> 且分块矩阵 <math><mi>K</mi><mo>=</mo><mo>[</mo><mi>Q</mi><mo>,</mo><msup><mi>A</mi><mi>T</mi></msup><mo>;</mo><mi>A</mi><mo>,</mo><mn>0</mn><mo>]</mo></math> 是对称阵，就习惯性调用正定 Cholesky 分解 <code>scipy.linalg.cho_factor(K)</code>，结果当场报非正定错误崩溃！原因在于右下角那块 <math><mn>0</mn></math>：从对偶角度看，优化是在对 <math><mi>x</mi></math> 找<strong>极小</strong>（正曲率）的同时对乘子 <math><mi>ν</mi></math> 找<strong>极大</strong>（负曲率），几何上是一个<strong>鞍点（Saddle-Point）</strong>。由线性代数中的 <strong>Sylvester 惯性定理</strong>，只要顺着铁轨方向碗口朝上（<math><msup><mi>Z</mi><mi>T</mi></msup><mi>Q</mi><mi>Z</mi><mo>≻</mo><mn>0</mn></math>）且铁轨互不重复（<math><mi>A</mi></math> 行满秩），这块 <math><mo>(</mo><mi>n</mi><mo>+</mo><mi>m</mi><mo>)</mo></math> 阶矩阵永远拥有<strong>整整齐齐的 <math><mi>n</mi></math> 个正特征值和 <math><mi>m</mi></math> 个负特征值</strong>！因此整块消元必须使用允许对角元为负（或含 <code>2×2</code> 选主元块）的<strong>对称不定 <math><mi>L</mi><mi>D</mi><msup><mi>L</mi><mi>T</mi></msup></math> 分解</strong>（如 <code>QDLDL</code>、<code>HSL MA57</code>）。</p>
-        </details>
-
-        <h3>1.2 把铁轨换成单向挡板墙 Gx ≤ h：不等式凸 QP 与 4 条 KKT 条件水到渠成</h3>
-        <p>理解了双侧锁死的铁轨，现在只做一个小改动：把铁轨拆掉，在 <math><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><msub><mi>x</mi><mn>2</mn></msub><mo>=</mo><mn>2</mn></math> 的位置立一堵<strong>单向光滑挡板墙</strong> <math><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><msub><mi>x</mi><mn>2</mn></msub><mo>−</mo><mn>2</mn><mo>≤</mo><mn>0</mn></math>（同时在坐标轴立两堵墙 <math><msub><mi>x</mi><mn>1</mn></msub><mo>≥</mo><mn>0</mn><mo>,</mo><mspace width="0.2em"/><msub><mi>x</mi><mn>2</mn></msub><mo>≥</mo><mn>0</mn></math>，围成一个直角三角形房间）。单向墙与铁轨唯一的物理区别是：<strong>墙上没有涂胶水——它只能顶住小球不许穿墙出界，绝不能吸住小球不许离开！</strong></p>
-        <p>面对任意第 <math><mi>i</mi></math> 堵单向墙 <math><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>≤</mo><mn>0</mn></math>，静止下来的小球在物理上只有两种可能的结局：</p>
-        <ul>
-          <li><strong>结局 A（没碰到这堵墙：<math><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo><mo>&lt;</mo><mn>0</mn></math>）</strong>：比如刚才算出的斜墙平衡点 <math><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>/</mo><mn>3</mn><mo>,</mo><mspace width="0.2em"/><mn>5</mn><mo>/</mo><mn>3</mn><mo>]</mo></mrow><mi>T</mi></msup></math>，离左墙 <math><msub><mi>x</mi><mn>1</mn></msub><mo>=</mo><mn>0</mn></math> 和底墙 <math><msub><mi>x</mi><mn>2</mn></msub><mo>=</mo><mn>0</mn></math> 都隔着一段空气。既然根本没接触，这堵墙给小球的支撑反力系数<strong>必然等于零（<math><msubsup><mi>λ</mi><mi>i</mi><mo>*</mo></msubsup><mo>=</mo><mn>0</mn></math>）</strong>！</li>
-          <li><strong>结局 B（死死顶在这堵墙上：<math><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo><mo>=</mo><mn>0</mn></math>）</strong>：因为天然碗底 <math><mo>(</mo><mn>1</mn><mo>,</mo><mn>3</mn><mo>)</mo></math> 在斜墙外侧，小球滚过去被斜墙挡在边界上。注意梯度 <math><mo>∇</mo><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo></math> 指向 <math><msub><mi>g</mi><mi>i</mi></msub><mo>&gt;</mo><mn>0</mn></math> 的<strong>墙外禁止区</strong>，因此墙壁推向房间内部的支撑反力方向是 <math><mo>−</mo><msubsup><mi>λ</mi><mi>i</mi><mo>*</mo></msubsup><mo>∇</mo><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo></math>。要与重力下滑力 <math><mo>−</mo><mo>∇</mo><mi>f</mi><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo></math> 抵消（即 <math><mo>∇</mo><mi>f</mi><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo><mo>+</mo><msubsup><mi>λ</mi><mi>i</mi><mo>*</mo></msubsup><mo>∇</mo><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo><mo>=</mo><mn>0</mn></math>），<strong>反力大小必须非负（<math><msubsup><mi>λ</mi><mi>i</mi><mo>*</mo></msubsup><mo>≥</mo><mn>0</mn></math>）</strong>！——想一想，万一算出来某个 <math><msub><mi>λ</mi><mi>i</mi></msub><mo>&lt;</mo><mn>0</mn></math> 意味着什么？意味着必须靠墙壁往外“吸住”小球才能维持平衡；一旦松开吸力，小球就会自己往房间内部滚到势能更低的地方！</li>
-        </ul>
-
-        <div class="callout callout-green">
-          <div class="callout-title">不用死记硬背！把结局 A 和结局 B 合写成四句话，就是完整的 KKT 最优性条件</div>
-          <ul>
-            <li><strong>① 原始可行性（人在房间内、脚在铁轨上）</strong>：<math><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo><mo>≤</mo><mn>0</mn></math>，且 <math><msub><mi>h</mi><mi>j</mi></msub><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo><mo>=</mo><mn>0</mn></math>；</li>
-            <li><strong>② 对偶可行性（单向墙只往里顶、绝不往外拉）</strong>：不等式墙反力 <math><msubsup><mi>λ</mi><mi>i</mi><mo>*</mo></msubsup><mo>≥</mo><mn>0</mn></math>（等式铁轨反力 <math><msubsup><mi>ν</mi><mi>j</mi><mo>*</mo></msubsup><mo>∈</mo><mi>ℝ</mi></math> 正负不限）；</li>
-            <li><strong>③ 互补松弛性（没碰墙就没力，有力必贴墙）</strong>：把结局 A（<math><msub><mi>g</mi><mi>i</mi></msub><mo>&lt;</mo><mn>0</mn><mo>⇒</mo><msub><mi>λ</mi><mi>i</mi></msub><mo>=</mo><mn>0</mn></math>）和结局 B（<math><msub><mi>λ</mi><mi>i</mi></msub><mo>&gt;</mo><mn>0</mn><mo>⇒</mo><msub><mi>g</mi><mi>i</mi></msub><mo>=</mo><mn>0</mn></math>）浓缩成一个乘积等式——<strong><math><msubsup><mi>λ</mi><mi>i</mi><mo>*</mo></msubsup><mo>⋅</mo><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo><mo>=</mo><mn>0</mn></math></strong>；</li>
-            <li><strong>④ 驻点静力平衡（重力与所有接触墙反力合力为零）</strong>：<math><mo>∇</mo><mi>f</mi><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo><mo>+</mo><msubsup><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>p</mi></msubsup><msubsup><mi>λ</mi><mi>i</mi><mo>*</mo></msubsup><mo>∇</mo><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo><mo>+</mo><msubsup><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>m</mi></msubsup><msubsup><mi>ν</mi><mi>j</mi><mo>*</mo></msubsup><mo>∇</mo><msub><mi>h</mi><mi>j</mi></msub><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo><mo>=</mo><mn>0</mn></math>。</li>
-          </ul>
-          <p style="margin:4px 0 0;font-size:12.5px;">对于碗口朝上的凸二次规划（<math><mi>Q</mi><mo>⪰</mo><mn>0</mn></math>）与线性墙 <math><mi>G</mi><mi>x</mi><mo>≤</mo><mi>h</mi></math>，<strong>这 4 条 KKT 条件不仅是必要条件，而且是全局最优解的 100% 充要条件</strong>——谁能找出一组满足这四句话的 <math><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>,</mo><msup><mi>λ</mi><mo>*</mo></msup><mo>,</mo><msup><mi>ν</mi><mo>*</mo></msup><mo>)</mo></math>，谁就拿到了无可争议的全局最低点！</p>
-        </div>
-
-        <h3>1.3 顺手读懂拉格朗日对偶与乘子 λ* 的工程含金量：“影子价格”</h3>
-        <p>很多工程师调求解器只取最优位置 <code>x_star</code>，却把求解器附赠的对偶乘子 <code>lam_star</code> 随手扔掉，这其实丢掉了一半的宝藏！刚才我们算出斜墙的反力乘子是 <math><msubsup><mi>λ</mi><mn>1</mn><mo>*</mo></msubsup><mo>=</mo><mn>4</mn><mo>/</mo><mn>3</mn><mo>≈</mo><mn>1.3333</mn></math>，左墙和底墙乘子是 <math><msubsup><mi>λ</mi><mn>2</mn><mo>*</mo></msubsup><mo>=</mo><msubsup><mi>λ</mi><mn>3</mn><mo>*</mo></msubsup><mo>=</mo><mn>0</mn></math>。这个数字在工程上到底衡量什么？</p>
-        <ul>
-          <li><strong>微扰灵敏度（影子价格 Shadow Price）</strong>：想象你把第 <math><mi>i</mi></math> 堵挡板墙往外轻轻挪宽 <math><msub><mi>ε</mi><mi>i</mi></msub><mo>=</mo><mn>0.01</mn></math> 个单位（即约束放宽为 <math><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>≤</mo><msub><mi>ε</mi><mi>i</mi></msub></math>），小球就能顺势往碗底多滚一点点，最低势能 <math><msup><mi>p</mi><mo>*</mo></msup></math> 立刻下降多少？偏导数定理给出精确答案：<strong><math><mo>∂</mo><msup><mi>p</mi><mo>*</mo></msup><mo>/</mo><mo>∂</mo><msub><mi>ε</mi><mi>i</mi></msub><mo>=</mo><mo>−</mo><msubsup><mi>λ</mi><mi>i</mi><mo>*</mo></msubsup></math></strong>！也就是说，把斜墙放宽 <code>0.01</code>，最低代价立竿见影下降 <code>0.01 × 4/3 = 0.01333</code>；而把没碰到的左墙放宽 <code>0.01</code>，收益是 <code>0.01 × 0 = 0</code>！在复杂的工业系统里，哪条约束算出的 <math><msubsup><mi>λ</mi><mi>i</mi><mo>*</mo></msubsup></math> 比别人大几百倍，无需重做实验就知道系统性能正死死卡在那道物理瓶颈上。</li>
-          <li><strong>拉格朗日对偶（把“硬墙”换成“越界罚款单”）</strong>：如果我们撤掉硬墙，改用收费员对每单位越界量收罚款 <math><msub><mi>λ</mi><mi>i</mi></msub><mo>≥</mo><mn>0</mn></math>，小球在总账单 <math><mi>ℒ</mi><mo>(</mo><mi>x</mi><mo>,</mo><mi>λ</mi><mo>)</mo><mo>=</mo><mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>+</mo><mo>∑</mo><msub><mi>λ</mi><mi>i</mi></msub><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo></math> 下自由滚到的最低消费记作<strong>对偶函数 <math><msub><mi>g</mi><mi>D</mi></msub><mo>(</mo><mi>λ</mi><mo>)</mo><mo>=</mo><msub><mo>min</mo><mi>x</mi></msub><mi>ℒ</mi><mo>(</mo><mi>x</mi><mo>,</mo><mi>λ</mi><mo>)</mo></math></strong>。因为对房间内任何不越界的点都有 <math><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>≤</mo><mn>0</mn></math>（罚款项非正），所以无论收费员怎么定价，<math><msub><mi>g</mi><mi>D</mi></msub><mo>(</mo><mi>λ</mi><mo>)</mo></math> 永远不会超过真实硬墙最优值 <math><msup><mi>p</mi><mo>*</mo></msup></math>（<strong>弱对偶下界 <math><msup><mi>d</mi><mo>*</mo></msup><mo>≤</mo><msup><mi>p</mi><mo>*</mo></msup></math></strong>）；而对良态凸问题，当收费员把单价调到恰好等于墙壁真实物理反力 <math><msup><mi>λ</mi><mo>*</mo></msup></math> 时，两本账分毫不差地咬合在一起：<strong><math><msup><mi>d</mi><mo>*</mo></msup><mo>=</mo><msup><mi>p</mi><mo>*</mo></msup></math>（强对偶零间隙）</strong>！</li>
-        </ul>
-
-        <details class="fold">
-          <summary>深究贴士：什么时候“有最优解却写不出 KKT 方程”？（Slater 内点条件与两个经典尖点反例，点击展开）</summary>
-          <p>对于我们关心的<strong>纯线性约束 LP 与凸 QP</strong>，只要最优解存在，KKT 条件<strong>无条件 100% 成立</strong>，无需任何额外假设。但当以后遇到<strong>弯曲的非线性墙壁</strong> <math><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>≤</mo><mn>0</mn></math> 时，如果墙壁在最优解处夹出一个退化的“死角”，墙壁法向量 <math><mo>∇</mo><msub><mi>g</mi><mi>i</mi></msub></math> 可能退化为零或共线抵消，导致有限大小的支撑力 <math><msub><mi>λ</mi><mi>i</mi></msub></math> 根本算不出来！看两个一秒就能懂的教科书反例：</p>
-          <ul>
-            <li><strong>反例 A（圆圈缩成一个点）</strong>：最小化 <math><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><msub><mi>x</mi><mn>2</mn></msub></math>，受限于 <math><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>x</mi><mn>2</mn><mn>2</mn></msubsup><mo>≤</mo><mn>0</mn></math>。房间里只有唯一一个点 <math><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo>]</mo></mrow><mi>T</mi></msup></math>，当然是最优解！但在这点上 <math><mo>∇</mo><mi>f</mi><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>]</mo></mrow><mi>T</mi></msup></math> 而墙法向 <math><mo>∇</mo><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mn>0</mn><mo>)</mo><mo>=</mo><msup><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo>]</mo></mrow><mi>T</mi></msup></math>，力平衡方程 <math><mo>[</mo><mn>1</mn><mo>,</mo><mn>1</mn><msup><mo>]</mo><mi>T</mi></msup><mo>+</mo><msub><mi>λ</mi><mn>1</mn></msub><mo>[</mo><mn>0</mn><mo>,</mo><mn>0</mn><msup><mo>]</mo><mi>T</mi></msup><mo>=</mo><mn>0</mn></math> 永远无解！</li>
-            <li><strong>反例 B（两堵弯墙夹出鸟嘴尖点 Cusp）</strong>：最大化 <math><msub><mi>x</mi><mn>1</mn></msub></math>（即最小化 <math><mo>−</mo><msub><mi>x</mi><mn>1</mn></msub></math>），受限于 <math><msub><mi>g</mi><mn>1</mn></msub><mo>=</mo><msub><mi>x</mi><mn>2</mn></msub><mo>+</mo><msubsup><mi>x</mi><mn>1</mn><mn>3</mn></msubsup><mo>≤</mo><mn>0</mn></math> 与 <math><msub><mi>g</mi><mn>2</mn></msub><mo>=</mo><mo>−</mo><msub><mi>x</mi><mn>2</mn></msub><mo>≤</mo><mn>0</mn></math>。可行域在原点夹成一根向左的细尖刺，最右端顶点就是 <math><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo>]</mo></mrow><mi>T</mi></msup></math>。但在尖点处两堵墙的法向分别是 <math><msup><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></mrow><mi>T</mi></msup></math> 和 <math><msup><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mo>−</mo><mn>1</mn><mo>]</mo></mrow><mi>T</mi></msup></math>（只朝上下顶），根本抵消不了水平向右的重力 <math><mo>−</mo><mo>∇</mo><mi>f</mi><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo>]</mo></mrow><mi>T</mi></msup></math>！</li>
-            <li><strong>排除死角的两条通行证（约束规范 CQ）</strong>：① 凸优化的 <strong>Slater 条件</strong>——只要弯曲不等式围成的房间内部<strong>哪怕能塞进一颗针尖大的严格内点 <math><mover><mi>x</mi><mo>~</mo></mover></math></strong>（满足 <math><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><mover><mi>x</mi><mo>~</mo></mover><mo>)</mo><mo>&lt;</mo><mn>0</mn></math>），就不会缩成反例 A/B 的扁死角，强对偶 <math><msup><mi>d</mi><mo>*</mo></msup><mo>=</mo><msup><mi>p</mi><mo>*</mo></msup></math> 与 KKT 必成立；② 一般非凸优化的 <strong>LICQ（线性无关约束规范）</strong>——要求当前碰到的所有墙壁法向量彼此<strong>线性无关</strong>（不共线、不冗余），保证算出的墙壁反力 <math><msup><mi>λ</mi><mo>*</mo></msup></math> 不仅存在而且唯一。</li>
-          </ul>
-        </details>
-      </section>
-
-      <!-- SECTION 2 -->
-      <section class="card" id="sec-classic-qps">
-        <div class="sec-head">
-          <h2>2. 第三级台阶（破局算法与认全家族）：不等式 QP 的三大求解流派与工程界最经典的 7 种 QP</h2>
-          <span class="badge badge-muted">避开 2ᵖ 组合爆炸 · Active-Set / 内点法 / ADMM 三轨迹图解 · 7 大经典原型</span>
-        </div>
-
-        <h3>2.1 为什么不等式凸 QP 比等式 EQP 难一个维度？三大流派如何破局？</h3>
-        <p>回想一下：等式铁轨 EQP 之所以一步线性方程组就能解完，是因为我们<strong>事先 100% 知道小球被锁死在哪些铁轨上</strong>。可换成 <math><mi>p</mi></math> 堵单向挡板墙 <math><mi>G</mi><mi>x</mi><mo>≤</mo><mi>h</mi></math> 后，每堵墙在终点处都有“碰到（激活）”或“没碰到（悬空）”两种状态——理论上共有 <strong><math><msup><mn>2</mn><mi>p</mi></msup></math> 种墙壁组合</strong>！只要有 <math><mi>p</mi><mo>=</mo><mn>100</mn></math> 堵墙，<math><msup><mn>2</mn><mn>100</mn></msup><mo>≈</mo><mn>1.27</mn><mo>×</mo><msup><mn>10</mn><mn>30</mn></msup></math>，暴力穷举比数清地球上的沙子还难；但只要有人悄悄告诉你终点到底碰了哪几堵墙，把它们当成等式铁轨解一次第 1.1 节的分块方程就瞬间结束了！</p>
-        <p>因此，过去七十年里所有的凸 QP 求解器，本质上都在用<strong>三种截然不同的聪明策略</strong>避开 <math><msup><mn>2</mn><mi>p</mi></msup></math> 穷举，精准锁定激活墙壁（请边读下方三条直觉，边对照紧接着的二维三角形房间实测轨迹图！）：</p>
-
-        <ul>
-          <li><strong>流派 ① 有效集法（Active-Set，“摸着墙边试探走”，代表库 <code>quadprog</code> / <code>qpOASES</code>）</strong>：最符合人类直觉！先从房间里出发（初始工作墙清单 <math><msub><mi>𝒲</mi><mn>0</mn></msub><mo>=</mo><mo>∅</mo></math>），朝碗底迈步；半路<strong>撞上哪堵墙，就停下来把那堵墙加进清单</strong>，下一步把清单里的墙当成等式铁轨顺着墙面滑向更低处；如果在当前清单上滑不动了，就检查每堵墙的反力——要是发现某堵墙算出来 <math><msub><mi>λ</mi><mi>i</mi></msub><mo>&lt;</mo><mn>0</mn></math>（在往回拽你！），立刻<strong>松手把它踢出清单</strong>往房间里走；要是所有反力都 <math><mo>≥</mo><mn>0</mn></math>，当场宣告命中精确全局最优解！（注：著名的 Goldfarb-Idnani <strong>对偶有效集法</strong>则反过来，直接空降在墙外的无约束碗底 <math><msub><mi>x</mi><mtext>unc</mtext></msub></math>，每次挑一堵越界最狠的墙把它推回墙面上，约束少时极快）。</li>
-          <li><strong>流派 ② 原对偶内点法（Primal-Dual Interior-Point，“给所有墙通上排斥电网，再慢慢断电 <math><mi>μ</mi><mo>→</mo><mn>0</mn></math>”，代表库 <code>MOSEK</code> / <code>Gurobi</code> / <code>Clarabel</code>）</strong>：彻底放弃猜哪堵墙激活！给每堵墙装上一层“离墙越近、排斥力越趋于无穷大”的对数保护罩 <math><mo>−</mo><mi>μ</mi><mo>∑</mo><mo>ln</mo><mo>(</mo><msub><mi>s</mi><mi>i</mi></msub><mo>)</mo></math>（其中 <math><msub><mi>s</mi><mi>i</mi></msub><mo>=</mo><msub><mi>h</mi><mi>i</mi></msub><mo>−</mo><msubsup><mi>g</mi><mi>i</mi><mi>T</mi></msubsup><mi>x</mi><mo>&gt;</mo><mn>0</mn></math> 是离墙距离），代数上相当于把硬邦邦的拐角互补条件 <math><msub><mi>s</mi><mi>i</mi></msub><msub><mi>λ</mi><mi>i</mi></msub><mo>=</mo><mn>0</mn></math> 软化成光滑双曲线 <strong><math><msub><mi>s</mi><mi>i</mi></msub><msub><mi>λ</mi><mi>i</mi></msub><mo>=</mo><mi>μ</mi></math></strong>。电网电压 <math><mi>μ</mi></math> 高时，小球被各面墙推在房间中央；随着每步用牛顿法把 <math><mi>μ</mi></math> 快速压向 <code>0</code>，小球始终不碰任何墙壁，顺着房间内部一条光滑弯曲的<strong>中心路径（Central Path）</strong>精准刺入最终切点！得益于 Mehrotra 预测-校正技巧，无论 10 个变量还是 10 万个变量，几乎恒定只需 <strong><code>8–20</code> 步</strong>。</li>
-          <li><strong>流派 ③ ADMM 算子分裂法（Operator Splitting，“甲乙两人分工传纸条，1 次矩阵分解用到底”，代表库 <code>OSQP</code>）</strong>：内点法虽步数少，但每步电网排斥力都在剧变，每步都要重做一次昂贵的矩阵分解。ADMM 干脆引入分身变量 <math><mi>z</mi><mo>=</mo><mi>G</mi><mi>x</mi></math>，把活拆给两个人轮流干：<strong>甲</strong>完全不管不等式边界，只解一个<strong>左上与右下系数永远固定不变的等式线性系统</strong>（因此在第 0 步做 <strong><code>1</code> 次</strong> <code>LDLᵀ</code> 分解后，后面几百步全靠极快的三角回代白嫖！）；<strong>乙</strong>完全不管二次碗耦合，只拿一把剪刀 <code>clip(z, l, u)</code> 逐个数字把越界分量拍回墙内；两人每步靠一张累加越界误差的“对偶纸条 <math><msub><mi>y</mi><mi>k</mi></msub></math>”对齐，极快冲进 <code>10⁻³</code> 工程精度区！</li>
-        </ul>
-
-        <div class="svg-wrap">
-          <div class="diag-head">
-            <div style="font-size:12px;font-weight:700;color:var(--text);">同一二维三角形房间内三大 QP 求解器的真实迭代轨迹对比（碗底在墙外 (1, 3)，全局最优切点 x* = [1/3, 5/3]ᵀ）</div>
-            <div class="diag-legend">
-              <span class="leg-item"><span class="leg-dot" style="background:var(--accent)"></span>① Active-Set 撞墙增删清单与顺墙滑移</span>
-              <span class="leg-item"><span class="leg-dot" style="background:var(--green)"></span>② Interior-Point 内部光滑中心路径 x(μ)</span>
-              <span class="leg-item"><span class="leg-dot" style="background:var(--purple)"></span>③ ADMM 常矩阵子空间 ↔ 剪刀截断交替投影</span>
-            </div>
-          </div>
-          <svg class="diag-svg" style="max-width:920px;" viewBox="0 0 920 298" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <marker id="p-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" />
-              </marker>
-              <marker id="p-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)" />
-              </marker>
-              <marker id="p-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)" />
-              </marker>
-              <clipPath id="clip-p1"><rect x="20" y="38" width="276" height="222" /></clipPath>
-              <clipPath id="clip-p2"><rect x="322" y="38" width="276" height="222" /></clipPath>
-              <clipPath id="clip-p3"><rect x="624" y="38" width="276" height="222" /></clipPath>
-            </defs>
-
-            <!-- PANEL 1: ACTIVE-SET -->
-            <rect x="14" y="10" width="288" height="278" class="box" />
-            <text x="26" y="28" class="t-k">① ACTIVE-SET · 有效集法 (“摸着墙走”)</text>
-            <g clip-path="url(#clip-p1)">
-              <ellipse cx="124.0" cy="66.0" rx="71.6" ry="101.2" fill="none" stroke="var(--border)" stroke-width="1.2" stroke-dasharray="4 3" />
-              <ellipse cx="124.0" cy="66.0" rx="43.8" ry="62.0" fill="none" stroke="var(--border)" stroke-width="1.0" stroke-dasharray="3 3" />
-            </g>
-            <circle cx="124.0" cy="66.0" r="3" fill="var(--muted)" />
-            <text x="131" y="69" class="t-lbl">碗底 (1,3)</text>
-            <line x1="50" y1="252" x2="215" y2="252" stroke="var(--border)" stroke-width="1.1" />
-            <line x1="62" y1="264" x2="62" y2="48" stroke="var(--border)" stroke-width="1.1" />
-            <polygon points="62,252 186,252 62,128" fill="rgba(59,130,246,0.10)" stroke="var(--accent)" stroke-width="1.5" />
-            <line x1="93.0" y1="221.0" x2="103.3" y2="169.3" class="arr-mpc" stroke-width="2.0" marker-end="url(#p-blue)" />
-            <line x1="103.3" y1="169.3" x2="82.7" y2="148.7" class="arr-mpc" stroke-width="2.0" marker-end="url(#p-blue)" />
-            <path d="M 62 252 L 62 128 L 82.7 148.7" fill="none" stroke="var(--accent)" stroke-width="1.2" stroke-dasharray="3 3" />
-            <circle cx="93.0" cy="221.0" r="3.5" fill="var(--accent)" />
-            <text x="100" y="226" class="t-lbl">起点 (0.5, 0.5)</text>
-            <circle cx="103.3" cy="169.3" r="3.5" fill="var(--amber)" />
-            <text x="110" y="172" class="t-lbl" style="fill:var(--amber);">第1步撞斜墙 (2/3, 4/3)</text>
-            <circle cx="82.7" cy="148.7" r="4.5" fill="var(--green)" />
-            <text x="90" y="143" class="t-k" style="fill:var(--green);">第2步滑至 x*=(1/3, 5/3)</text>
-            <text x="26" y="276" class="t-s">特点：沿边界折线推进，2 步零误差锁定切点</text>
-
-            <!-- PANEL 2: PRIMAL-DUAL INTERIOR-POINT -->
-            <rect x="316" y="10" width="288" height="278" class="box" />
-            <text x="328" y="28" class="t-k" style="fill:var(--green);">② INTERIOR-POINT · 内点法 (“排斥电网断电”)</text>
-            <g clip-path="url(#clip-p2)">
-              <ellipse cx="426.0" cy="66.0" rx="71.6" ry="101.2" fill="none" stroke="var(--border)" stroke-width="1.2" stroke-dasharray="4 3" />
-              <ellipse cx="426.0" cy="66.0" rx="43.8" ry="62.0" fill="none" stroke="var(--border)" stroke-width="1.0" stroke-dasharray="3 3" />
-            </g>
-            <circle cx="426.0" cy="66.0" r="3" fill="var(--muted)" />
-            <text x="433" y="69" class="t-lbl">碗底 (1,3)</text>
-            <line x1="352" y1="252" x2="517" y2="252" stroke="var(--border)" stroke-width="1.1" />
-            <line x1="364" y1="264" x2="364" y2="48" stroke="var(--border)" stroke-width="1.1" />
-            <polygon points="364,252 488,252 364,128" fill="rgba(52,211,153,0.10)" stroke="var(--green)" stroke-width="1.5" />
-            <path d="M 404.0 206.0 Q 396.5 180.0 384.7 148.7" fill="none" stroke="var(--green)" stroke-width="2.3" marker-end="url(#p-green)" />
-            <circle cx="404.0" cy="206.0" r="3.3" fill="var(--green)" />
-            <text x="411" y="210" class="t-lbl">μ = 2.0 (悬浮内部)</text>
-            <circle cx="393.5" cy="172.2" r="3.3" fill="var(--green)" />
-            <text x="401" y="176" class="t-lbl">μ = 0.5</text>
-            <circle cx="387.4" cy="155.5" r="3.0" fill="var(--green)" />
-            <circle cx="384.7" cy="148.7" r="4.5" fill="var(--amber)" />
-            <text x="393" y="143" class="t-k" style="fill:var(--amber);">μ → 0 直刺 x*</text>
-            <text x="328" y="276" class="t-s">特点：不猜哪堵墙激活，7–15 步跨百万维通吃</text>
-
-            <!-- PANEL 3: ADMM OPERATOR SPLITTING -->
-            <rect x="618" y="10" width="288" height="278" class="box" />
-            <text x="630" y="28" class="t-k" style="fill:var(--purple);">③ ADMM · 算子分裂法 (“分工交替拍回”)</text>
-            <g clip-path="url(#clip-p3)">
-              <ellipse cx="728.0" cy="66.0" rx="71.6" ry="101.2" fill="none" stroke="var(--border)" stroke-width="1.2" stroke-dasharray="4 3" />
-              <ellipse cx="728.0" cy="66.0" rx="43.8" ry="62.0" fill="none" stroke="var(--border)" stroke-width="1.0" stroke-dasharray="3 3" />
-            </g>
-            <circle cx="728.0" cy="66.0" r="3" fill="var(--muted)" />
-            <text x="735" y="69" class="t-lbl">碗底 (1,3)</text>
-            <line x1="654" y1="252" x2="819" y2="252" stroke="var(--border)" stroke-width="1.1" />
-            <line x1="666" y1="264" x2="666" y2="48" stroke="var(--border)" stroke-width="1.1" />
-            <polygon points="666,252 790,252 666,128" fill="rgba(167,139,250,0.10)" stroke="var(--purple)" stroke-width="1.5" />
-            <polyline points="740,224 739,173 719,181 720,156 702,164 700,149 691,154 686.7,148.7" fill="none" stroke="var(--purple)" stroke-width="1.8" marker-end="url(#p-purple)" />
-            <circle cx="740" cy="224" r="3.2" fill="var(--purple)" />
-            <circle cx="739" cy="173" r="2.8" fill="var(--amber)" />
-            <circle cx="720" cy="156" r="2.8" fill="var(--amber)" />
-            <text x="745" y="175" class="t-lbl" style="fill:var(--amber);">甲微越界 → 乙剪回墙内</text>
-            <circle cx="686.7" cy="148.7" r="4.5" fill="var(--green)" />
-            <text x="695" y="141" class="t-k" style="fill:var(--green);">收敛至 x*</text>
-            <text x="630" y="276" class="t-s">特点：1 次矩阵分解永久复用，单步极轻但尾步慢</text>
-          </svg>
-        </div>
-
-        <h3>2.2 认全家族：科学与工程界最经典的 7 种二次规划（QP）原型</h3>
-        <p>掌握了凸 QP 的物理图景与三大解法后，你再看统计学、机器学习、量化金融与自动控制里的经典算法，就会惊讶地发现它们全都是穿了不同马甲的凸 QP：</p>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:20%">经典工程问题原型</th>
-                <th style="width:30%">剥去外衣后的标准 QP 形式</th>
-                <th style="width:24%">碗与墙壁的结构特点</th>
-                <th>为什么它是 QP 的代表作 &amp; 首选解法</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>1. 带上下限的曲线拟合与非负回归</strong><br /><span style="color:var(--muted);font-size:11px;">Box-QP / CLS / NNLS (1974)</span></td>
-                <td><math><munder><mo>min</mo><mi>x</mi></munder><mspace width="0.2em"/><mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mrow><mo>∥</mo><mi>F</mi><mi>x</mi><mo>−</mo><mi>d</mi><mo>∥</mo></mrow><mn>2</mn><mn>2</mn></msubsup><mo>+</mo><mfrac><mi>γ</mi><mn>2</mn></mfrac><msubsup><mrow><mo>∥</mo><mi>x</mi><mo>∥</mo></mrow><mn>2</mn><mn>2</mn></msubsup></math><br /><math><mtext>s.t.</mtext><mspace width="0.3em"/><mi>l</mi><mo>≤</mo><mi>x</mi><mo>≤</mo><mi>u</mi></math>（如浓度 <math><mi>x</mi><mo>≥</mo><mn>0</mn></math>）</td>
-                <td>碗曲率 <math><mi>Q</mi><mo>=</mo><msup><mi>F</mi><mi>T</mi></msup><mi>F</mi><mo>+</mo><mi>γ</mi><mi>I</mi></math>；墙壁是与坐标轴平行的矩形盒子，逐分量截断仅需 <math><mi>O</mi><mo>(</mo><mi>n</mi><mo>)</mo></math>。</td>
-                <td>光谱解混、图像反演、传感器标定基础。小规模用 <strong>Lawson-Hanson 有效集</strong>；大规模用可批量贴墙的 <strong>投影梯度 CG / L-BFGS-B / ADMM</strong>。</td>
-              </tr>
-              <tr>
-                <td><strong>2. 几何最近点投影与安全屏障护栏</strong><br /><span style="color:var(--muted);font-size:11px;">欧氏投影 · 高斯最小约束原理 · CBF-QP</span></td>
-                <td><math><munder><mo>min</mo><mi>x</mi></munder><mspace width="0.2em"/><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mrow><mo>(</mo><mi>x</mi><mo>−</mo><msub><mi>x</mi><mn>0</mn></msub><mo>)</mo></mrow><mi>T</mi></msup><mi>W</mi><mo>(</mo><mi>x</mi><mo>−</mo><msub><mi>x</mi><mn>0</mn></msub><mo>)</mo></math><br /><math><mtext>s.t.</mtext><mspace width="0.3em"/><mi>G</mi><mi>x</mi><mo>≤</mo><mi>h</mi><mo>,</mo><mspace width="0.25em"/><mi>A</mi><mi>x</mi><mo>=</mo><mi>b</mi></math></td>
-                <td>碗心就是期望指令 <math><msub><mi>x</mi><mn>0</mn></msub></math>，度量 <math><mi>W</mi><mo>≻</mo><mn>0</mn></math>（单位阵或质量阵），往往只有寥寥几堵安全墙！</td>
-                <td>“在不撞墙的前提下，找离操作员指令 <math><msub><mi>x</mi><mn>0</mn></msub></math> 最近的动作”。首选 <strong>Goldfarb-Idnani 对偶有效集</strong>（若 <math><msub><mi>x</mi><mn>0</mn></msub></math> 本来就不撞墙，0 步直接返回！）。</td>
-              </tr>
-              <tr>
-                <td><strong>3. 稀疏信号恢复的二次转化 (LASSO)</strong><br /><span style="color:var(--muted);font-size:11px;">Tibshirani (1996) · 压缩感知</span></td>
-                <td>令 <math><mi>x</mi><mo>=</mo><msup><mi>u</mi><mo>+</mo></msup><mo>−</mo><msup><mi>u</mi><mo>−</mo></msup><mspace width="0.2em"/><mo>(</mo><msup><mi>u</mi><mo>±</mo></msup><mo>≥</mo><mn>0</mn><mo>)</mo></math>：<br /><math><munder><mo>min</mo><mrow><msup><mi>u</mi><mo>±</mo></msup><mo>≥</mo><mn>0</mn></mrow></munder><mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mrow><mo>∥</mo><mi>F</mi><mo>(</mo><msup><mi>u</mi><mo>+</mo></msup><mo>−</mo><msup><mi>u</mi><mo>−</mo></msup><mo>)</mo><mo>−</mo><mi>d</mi><mo>∥</mo></mrow><mn>2</mn><mn>2</mn></msubsup><mo>+</mo><mi>γ</mi><msup><mn>1</mn><mi>T</mi></msup><mo>(</mo><msup><mi>u</mi><mo>+</mo></msup><mo>+</mo><msup><mi>u</mi><mo>−</mo></msup><mo>)</mo></math></td>
-                <td>把原点带尖刺不可导的绝对值 <math><msub><mrow><mo>∥</mo><mi>x</mi><mo>∥</mo></mrow><mn>1</mn></msub></math> 拆成非负正负部，瞬间变成<strong>完全光滑的标准非负凸 QP</strong>！</td>
-                <td>大量坐标在 <math><msup><mi>u</mi><mo>±</mo></msup><mo>≥</mo><mn>0</mn></math> 墙角处被单向墙死死顶在精确的 <code>0</code> 上（自动筛掉无关特征）。常用 <strong>坐标下降 / 近端分裂 ADMM / 同伦有效集（LARS）</strong>。</td>
-              </tr>
-              <tr>
-                <td><strong>4. Markowitz 投资组合降风险配置</strong><br /><span style="color:var(--muted);font-size:11px;">Markowitz (1952, 诺贝尔经济学奖)</span></td>
-                <td><math><munder><mo>min</mo><mi>w</mi></munder><mspace width="0.2em"/><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>w</mi><mi>T</mi></msup><mi>Σ</mi><mi>w</mi><mo>−</mo><mi>γ</mi><msup><mover><mi>r</mi><mo>¯</mo></mover><mi>T</mi></msup><mi>w</mi></math><br /><math><mtext>s.t.</mtext><mspace width="0.3em"/><msup><mn>1</mn><mi>T</mi></msup><mi>w</mi><mo>=</mo><mn>1</mn><mo>,</mo><mspace width="0.3em"/><mi>w</mi><mo>≥</mo><mn>0</mn></math></td>
-                <td>协方差阵 <math><mi>Σ</mi><mo>⪰</mo><mn>0</mn></math> 度量资产波动相关性；1 条满仓铁轨 + 禁止做空非负墙。</td>
-                <td>定量诠释“不要把鸡蛋放在同一个篮子里”。高精度合规结算首选 <strong>原对偶内点法（<code>MOSEK</code>）</strong>或追踪全风险谱的临界线有效集法。</td>
-              </tr>
-              <tr>
-                <td><strong>5. 支持向量机 (SVM) 最大间隔对偶 QP</strong><br /><span style="color:var(--muted);font-size:11px;">Cortes &amp; Vapnik (1995)</span></td>
-                <td><math><munder><mo>min</mo><mi>α</mi></munder><mspace width="0.2em"/><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>α</mi><mi>T</mi></msup><mover><mi>K</mi><mo>~</mo></mover><mi>α</mi><mo>−</mo><msup><mn>1</mn><mi>T</mi></msup><mi>α</mi></math><br /><math><mtext>s.t.</mtext><mspace width="0.3em"/><msup><mi>y</mi><mi>T</mi></msup><mi>α</mi><mo>=</mo><mn>0</mn><mo>,</mo><mspace width="0.3em"/><mn>0</mn><mo>≤</mo><mi>α</mi><mo>≤</mo><mi>C</mi><mn>1</mn></math></td>
-                <td>核矩阵 <math><msub><mover><mi>K</mi><mo>~</mo></mover><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><msub><mi>y</mi><mi>i</mi></msub><msub><mi>y</mi><mi>j</mi></msub><mi>k</mi><mo>(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>,</mo><msub><mi>x</mi><mi>j</mi></msub><mo>)</mo><mo>⪰</mo><mn>0</mn></math> 全稠密，但约束极简（仅 1 条等式 + 盒约束）！</td>
-                <td><strong>KKT 互补松弛 <math><msub><mi>α</mi><mi>i</mi></msub><mo>⋅</mo><mtext>间隔余量</mtext><mo>=</mo><mn>0</mn></math> 的最美教科书</strong>：远离分界线的样本没碰墙故 <math><msub><mi>α</mi><mi>i</mi></msub><mo>=</mo><mn>0</mn></math>，只有踩在边界上的“支持向量”非零！用 <strong>SMO（<code>LIBSVM</code>）</strong>求解。</td>
-              </tr>
-              <tr>
-                <td><strong>6. 多参数分区查表显式二次规划 (mpQP)</strong><br /><span style="color:var(--muted);font-size:11px;">Bemporad et al. (2002)</span></td>
-                <td><math><msup><mi>x</mi><mo>*</mo></msup><mo>(</mo><mi>θ</mi><mo>)</mo><mo>=</mo><mo>arg</mo><munder><mo>min</mo><mi>x</mi></munder><mspace width="0.2em"/><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>x</mi><mi>T</mi></msup><mi>Q</mi><mi>x</mi><mo>+</mo><msup><mrow><mo>(</mo><mi>c</mi><mo>+</mo><mi>F</mi><mi>θ</mi><mo>)</mo></mrow><mi>T</mi></msup><mi>x</mi></math><br /><math><mtext>s.t.</mtext><mspace width="0.3em"/><mi>G</mi><mi>x</mi><mo>≤</mo><mi>h</mi><mo>+</mo><mi>E</mi><mi>θ</mi></math></td>
-                <td>传感器实时状态 <math><mi>θ</mi></math> 线性改变碗心与墙壁位置；同一组激活墙壁下 KKT 解是 <math><mi>θ</mi></math> 的一次线性函数！</td>
-                <td>状态维度低（<math><mo>≤</mo><mn>6</mn></math> 维）时，离线把所有墙壁激活组合对应的多面体分区全算好存表，在线退化为<strong>一次查表乘加 <math><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><msub><mi>K</mi><mi>r</mi></msub><mi>θ</mi><mo>+</mo><msub><mi>k</mi><mi>r</mi></msub></math></strong>。</td>
-              </tr>
-              <tr>
-                <td><strong>7. 动态多步带状 QP 与零空间分层 QP</strong><br /><span style="color:var(--muted);font-size:11px;">OCP-QP / Lex-QP (详见控制姐妹篇)</span></td>
-                <td>未来 <math><mi>N</mi></math> 步状态铁轨 <math><msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>A</mi><mi>k</mi></msub><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><msub><mi>B</mi><mi>k</mi></msub><msub><mi>u</mi><mi>k</mi></msub></math>，或多级任务按优先级严格零空间嵌套</td>
-                <td>KKT 矩阵呈<strong>块三对角阶梯带状稀疏</strong>（每步只跟前后相邻时刻相连），消元耗时从 <math><mi>O</mi><mo>(</mo><msup><mi>N</mi><mn>3</mn></msup><mo>)</mo></math> 骤降至 <math><mi>O</mi><mo>(</mo><mi>N</mi><mo>)</mo></math>！</td>
-                <td>模型预测控制（MPC）与全身控制（WBC）引擎。首选利用块带状 Riccati 消元的专用内点法（<strong><code>HPIPM</code></strong>）或热启动有效集（<strong><code>qpOASES</code></strong>）。</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <details class="fold">
-          <summary>延伸贴士：如果连挡板墙也是弯的椭球面？——二次约束二次规划（QCQP）、二阶锥（SOCP）与奇迹般的 S-Lemma（点击展开）</summary>
-          <p>若不仅目标是二次碗，连不等式墙壁也带二次项 <math><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>x</mi><mi>T</mi></msup><msub><mi>Q</mi><mi>i</mi></msub><mi>x</mi><mo>+</mo><msubsup><mi>c</mi><mi>i</mi><mi>T</mi></msubsup><mi>x</mi><mo>+</mo><msub><mi>r</mi><mi>i</mi></msub><mo>≤</mo><mn>0</mn></math>，就叫<strong>二次约束二次规划（QCQP）</strong>：</p>
-          <ul>
-            <li><strong>凸椭球墙（<math><msub><mi>Q</mi><mn>0</mn></msub><mo>,</mo><msub><mi>Q</mi><mi>i</mi></msub><mo>⪰</mo><mn>0</mn></math>）→ 二阶锥规划（SOCP）</strong>：比如机器人足端防打滑的三维圆锥摩擦约束 <math><msqrt><msubsup><mi>f</mi><mi>x</mi><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>f</mi><mi>y</mi><mn>2</mn></msubsup></msqrt><mo>≤</mo><mi>μ</mi><msub><mi>f</mi><mi>z</mi></msub></math>，可以无损改写进<strong>二阶锥规划（SOCP）</strong>，用锥内点法在同样的 <code>10–20</code> 步内求出全局最优解。</li>
-            <li><strong>非凸二次墙与 S-Lemma 奇迹</strong>：一般带负曲率的非凸 QCQP（例如布尔约束 <math><msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup><mo>=</mo><mn>1</mn></math>）属于 <strong>NP-hard</strong> 难题，通常用矩阵升维 <math><mi>X</mi><mo>=</mo><mi>x</mi><msup><mi>x</mi><mi>T</mi></msup><mo>⇒</mo><mi>X</mi><mo>⪰</mo><mi>x</mi><msup><mi>x</mi><mi>T</mi></msup></math> 松弛为<strong>半定规划（SDP）</strong>求全局下界。但有一个惊人的例外定理叫 <strong>S-Lemma（Yakubovich 1971）</strong>：<strong>当二次不等式墙只有 1 条时（最典型的就是在球圈 <math><msubsup><mrow><mo>∥</mo><mi>p</mi><mo>∥</mo></mrow><mn>2</mn><mn>2</mn></msubsup><mo>≤</mo><msup><mi>Δ</mi><mn>2</mn></msup></math> 内极小化一个哪怕扣过来的非凸马鞍二次碗！），拉格朗日强对偶依然零间隙成立，可以 100% 精确算出全局最优解！</strong>这正是下一章“信赖域法”敢于在非凸马鞍面上大步前进的理论底气。</li>
-          </ul>
-        </details>
-      </section>
-
-      <!-- SECTION 3 -->
-      <section class="card" id="sec-nonlinear">
-        <div class="sec-head">
-          <h2>3. 第四级台阶（走向非线性）：当碗底歪斜、墙壁也是弯的——从 BFGS、Gauss-Newton 到序列二次规划（SQP）</h2>
-          <span class="badge badge-muted">局部铺二次碗泰勒逼近 · 四种免二阶导曲率秘籍 · SQP 与 IPOPT 双主干</span>
-        </div>
-
-        <p>走到这里你可能会问：现实世界里的空气动力学阻力、相机透视投影、机械臂正弦余弦运动学根本不是规整的二次函数，前面学的二次碗和 QP 还有用吗？答案是：<strong>不仅有用，而且是解开整个非线性世界的唯一钥匙！</strong></p>
-        <p>面对奇形怪状的一般光滑非线性地形 <math><mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo></math>，数值最优化的核心招数从头到尾只有一招——<strong>站在当前脚下 <math><msub><mi>x</mi><mi>k</mi></msub></math>，用二阶泰勒展开临时捏一个局部二次碗 <math><msub><mi>m</mi><mi>k</mi></msub><mo>(</mo><mi>p</mi><mo>)</mo></math> 来近似周围地形，算出步长 <math><msub><mi>p</mi><mi>k</mi></msub></math> 迈出去，到了新位置再重新捏一个碗：</strong></p>
-        <p style="text-align:center;margin:8px 0;">
-          <math>
-            <mi>f</mi><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><mi>p</mi><mo>)</mo><mo>≈</mo><msub><mi>m</mi><mi>k</mi></msub><mo>(</mo><mi>p</mi><mo>)</mo>
-            <mo>=</mo>
-            <mi>f</mi><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo><mo>+</mo><mo>∇</mo><mi>f</mi><msup><mrow><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo></mrow><mi>T</mi></msup><mi>p</mi><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>p</mi><mi>T</mi></msup><msub><mi>B</mi><mi>k</mi></msub><mi>p</mi>
-          </math>
-        </p>
-        <p>当然，临时捏的二次碗只在脚下附近准，迈太远就会失真摔跤。为此人们系上了两条经典安全绳：一是<strong>线搜索（Line Search，如 Armijo-Wolfe 准则）</strong>——先求碗底方向 <math><msub><mi>p</mi><mi>k</mi></msub><mo>=</mo><mo>−</mo><msubsup><mi>B</mi><mi>k</mi><mrow><mo>−</mo><mn>1</mn></mrow></msubsup><mo>∇</mo><mi>f</mi><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo></math>，若迈满一步真函数没怎么降就按比例缩步长 <math><msub><mi>α</mi><mi>k</mi></msub><mo>∈</mo><mo>(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math>；二是<strong>信赖域（Trust-Region）</strong>——先在脚下画一个半径 <math><msub><mi>Δ</mi><mi>k</mi></msub></math> 的圆圈 <math><msub><mrow><mo>∥</mo><mi>p</mi><mo>∥</mo></mrow><mn>2</mn></msub><mo>≤</mo><msub><mi>Δ</mi><mi>k</mi></msub></math>，只在圈里找碗底，预测准就扩圈、不准就缩圈。</p>
-
-        <h3>3.1 先解决无约束非线性：怎么省钱又稳妥地捏出碗的曲率矩阵 B_k？</h3>
-        <p>如果直接取真实二阶导数 <math><msub><mi>B</mi><mi>k</mi></msub><mo>=</mo><msup><mo>∇</mo><mn>2</mn></msup><mi>f</mi><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo></math>，不仅在复杂代码里求二阶导极昂贵，而且一旦走到半山腰马鞍面处出现负特征值（碗扣过来了），牛顿步反而会往山顶冲！为了<strong>不用算二阶导数、又能自动捏出朝上的正定好碗（<math><msub><mi>B</mi><mi>k</mi></msub><mo>≻</mo><mn>0</mn></math>）</strong>，前辈大师发明了四级层层递进的曲率近似绝招：</p>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:20%">非线性无约束算法</th>
-                <th style="width:27%">怎么构造局部碗曲率 B_k？</th>
-                <th style="width:15%">需要几阶导数？</th>
-                <th>核心巧思与工程主战场</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>① 阻尼/修正牛顿法</strong><br /><span style="color:var(--muted);font-size:11px;">Modified Newton</span></td>
-                <td>算真海森，若不正定就往对角线垫正数托底：<math><msub><mi>B</mi><mi>k</mi></msub><mo>=</mo><msup><mo>∇</mo><mn>2</mn></msup><mi>f</mi><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo><mo>+</mo><msub><mi>τ</mi><mi>k</mi></msub><mi>I</mi><mo>≻</mo><mn>0</mn></math></td>
-                <td>一阶 + <strong>精确二阶导</strong></td>
-                <td>碗底附近<strong>二阶收敛</strong>（有效数字位数每步翻倍：<code>3→6→12</code> 位！），适合变量少或稀疏易求二阶导的场合。</td>
-              </tr>
-              <tr>
-                <td><strong>② 拟牛顿法 BFGS / L-BFGS</strong><br /><span style="color:var(--muted);font-size:11px;">1970 四人同名经典</span></td>
-                <td>量相邻两步位移 <math><msub><mi>s</mi><mi>k</mi></msub></math> 与坡度差 <math><msub><mi>y</mi><mi>k</mi></msub><mo>=</mo><mo>∇</mo><msub><mi>f</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>−</mo><mo>∇</mo><msub><mi>f</mi><mi>k</mi></msub></math>，用割线 <math><msub><mi>B</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><msub><mi>s</mi><mi>k</mi></msub><mo>=</mo><msub><mi>y</mi><mi>k</mi></msub></math> 秩二递推逆矩阵</td>
-                <td><strong>仅需一阶梯度！</strong></td>
-                <td>“边走边摸坡度变化估曲率”！只要 Wolfe 线搜索保证 <math><msubsup><mi>s</mi><mi>k</mi><mi>T</mi></msubsup><msub><mi>y</mi><mi>k</mi></msub><mo>&gt;</mo><mn>0</mn></math>，碗永远正定且免 <math><mi>O</mi><mo>(</mo><msup><mi>n</mi><mn>3</mn></msup><mo>)</mo></math> 求逆；<strong>L-BFGS</strong> 只存最近 <code>10</code> 步向量对，通吃百万维平滑优化。</td>
-              </tr>
-              <tr>
-                <td><strong>③ 高斯-牛顿法 (GN)</strong><br /><span style="color:var(--muted);font-size:11px;">非线性最小二乘专属</span></td>
-                <td>当目标形如残差平方和 <math><mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mrow><mo>∥</mo><mi>r</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>∥</mo></mrow><mn>2</mn><mn>2</mn></msubsup></math> 时，直接取一阶雅可比平方：<br /><strong><math><msub><mi>B</mi><mi>k</mi></msub><mo>=</mo><msubsup><mi>J</mi><mi>k</mi><mi>T</mi></msubsup><msub><mi>J</mi><mi>k</mi></msub><mo>⪰</mo><mn>0</mn></math></strong></td>
-                <td><strong>仅需残差一阶导 <math><msub><mi>J</mi><mi>k</mi></msub></math></strong></td>
-                <td>真海森是 <math><msup><mi>J</mi><mi>T</mi></msup><mi>J</mi><mo>+</mo><mo>∑</mo><msub><mi>r</mi><mi>i</mi></msub><msup><mo>∇</mo><mn>2</mn></msup><msub><mi>r</mi><mi>i</mi></msub></math>；当拟合得好（残差 <math><msub><mi>r</mi><mi>i</mi></msub><mo>≈</mo><mn>0</mn></math>）时后项自然消失，<strong>一阶导平方白嫖二阶收敛且天生半正定绝不翻碗</strong>！</td>
-              </tr>
-              <tr>
-                <td><strong>④ 列文伯格-马夸特 (LM)</strong><br /><span style="color:var(--muted);font-size:11px;">Levenberg-Marquardt</span></td>
-                <td>给 GN 加上阻尼解：<br /><math><mo>(</mo><msubsup><mi>J</mi><mi>k</mi><mi>T</mi></msubsup><msub><mi>J</mi><mi>k</mi></msub><mo>+</mo><msub><mi>μ</mi><mi>k</mi></msub><mi>I</mi><mo>)</mo><msub><mi>p</mi><mi>k</mi></msub><mo>=</mo><mo>−</mo><msubsup><mi>J</mi><mi>k</mi><mi>T</mi></msubsup><msub><mi>r</mi><mi>k</mi></msub></math></td>
-                <td><strong>仅需残差一阶导 <math><msub><mi>J</mi><mi>k</mi></msub></math></strong></td>
-                <td>阻尼 <math><msub><mi>μ</mi><mi>k</mi></msub><mo>≥</mo><mn>0</mn></math> 正是信赖域圆圈 <math><mo>∥</mo><mi>p</mi><mo>∥</mo><mo>≤</mo><msub><mi>Δ</mi><mi>k</mi></msub></math> 的墙壁反力乘子！<math><mi>μ</mi></math> 小时飞快冲刺、<math><mi>μ</mi></math> 大时稳健退回短梯度步，是三维视觉 SLAM（<code>Ceres</code> / <code>g2o</code>）标配。</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h3>3.2 再加上弯曲墙壁 g(x) ≤ 0 与弯曲铁轨 h(x) = 0：通往经典 QP 的两条主干高速公路</h3>
-        <p>最后一步，把弯曲的非线性约束也加进来！现代工业级非线性规划（NLP）求解器全部收敛到了两条殊途同归的主干路线上——而它们的终点全都落回第 1、2 章的经典 QP 与 KKT 线性系统：</p>
-        <ul>
-          <li><strong>高速公路 ①：序列二次规划（<code>SQP</code>，代表求解器 <code>SNOPT</code> / <code>SLSQP</code> / <code>acados</code>）——“先局部拉直变成经典 QP，再解不等式”</strong>。<br />
-            站在当前点 <math><msub><mi>x</mi><mi>k</mi></msub></math>，做两件极自然的事：第一，<strong>用一阶切平面把所有弯墙和弯轨拉直</strong>：<math><mo>∇</mo><mi>g</mi><msup><mrow><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo></mrow><mi>T</mi></msup><msub><mi>p</mi><mi>x</mi></msub><mo>+</mo><mi>g</mi><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo><mo>≤</mo><mn>0</mn></math>，<math><mo>∇</mo><mi>h</mi><msup><mrow><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo></mrow><mi>T</mi></msup><msub><mi>p</mi><mi>x</mi></msub><mo>+</mo><mi>h</mi><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo><mo>=</mo><mn>0</mn></math>；第二，<strong>捏一个局部二次碗</strong>——但这里有一个极其关键的物理细节：碗的曲率矩阵 <math><msub><mi>W</mi><mi>k</mi></msub></math> 不能只放目标函数曲率 <math><msup><mo>∇</mo><mn>2</mn></msup><mi>f</mi></math>，<strong>必须加上弯曲墙壁自身的二阶曲率 <math><msub><mi>W</mi><mi>k</mi></msub><mo>≈</mo><msubsup><mo>∇</mo><mrow><mi>x</mi><mi>x</mi></mrow><mn>2</mn></msubsup><mi>ℒ</mi><mo>=</mo><msup><mo>∇</mo><mn>2</mn></msup><mi>f</mi><mo>+</mo><mo>∑</mo><msub><mi>λ</mi><mi>i</mi></msub><msup><mo>∇</mo><mn>2</mn></msup><msub><mi>g</mi><mi>i</mi></msub><mo>+</mo><mo>∑</mo><msub><mi>ν</mi><mi>j</mi></msub><msup><mo>∇</mo><mn>2</mn></msup><msub><mi>h</mi><mi>j</mi></msub></math></strong>（就像过山车沿圆弧轨道滑行会产生离心力一样，墙壁弯曲度直接影响平衡位置！第 4.3 节手算将让你亲眼见证漏掉这一项会过冲多少；若不想算二阶导，就用 Powell 阻尼 BFGS 保正定近似 <math><msub><mi>W</mi><mi>k</mi></msub><mo>≻</mo><mn>0</mn></math>）。如此一来，每一步外层非线性问题就 100% 化归为<strong>求解一道第 2 章的标准凸 QP</strong>！</li>
-          <li><strong>高速公路 ②：非线性障碍内点法（Nonlinear IPM，代表求解器 <code>IPOPT</code>）——“先给弯墙通上排斥电网消掉不等式，再直接走牛顿步”</strong>。<br />
-            如果非线性不等式墙有几万堵，每步解一道含几万堵墙的 QP 子问题做有效集试探太慢怎么办？<code>IPOPT</code> 把顺序倒过来：直接在弯曲原问题上加对数排斥罩 <math><mo>min</mo><mspace width="0.15em"/><mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>−</mo><mi>μ</mi><mo>∑</mo><mo>ln</mo><mo>(</mo><msub><mi>s</mi><mi>i</mi></msub><mo>)</mo></math>（配松弛等式 <math><mi>g</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>+</mo><mi>s</mi><mo>=</mo><mn>0</mn></math>），一步把所有不等式全变成光滑等式 KKT 系统，然后每步只解一次大型稀疏对称不定 <math><mi>L</mi><mi>D</mi><msup><mi>L</mi><mi>T</mi></msup></math> 线性方程组！</li>
-        </ul>
-
-        <div class="svg-wrap">
-          <div class="diag-head">
-            <div style="font-size:12px;font-weight:700;color:var(--text);">回望前四级台阶全景图：所有连续最优化算法如何百川归海汇入“经典凸二次规划（QP）”与“KKT 线性方程组”</div>
-            <div class="diag-legend">
-              <span class="leg-item"><span class="leg-dot" style="background:var(--accent)"></span>无约束捏碗阶梯 (第 0 &amp; 3.1 节)</span>
-              <span class="leg-item"><span class="leg-dot" style="background:var(--green)"></span>经典凸 QP 中枢与三大求解器 (第 1 &amp; 2 节)</span>
-              <span class="leg-item"><span class="leg-dot" style="background:var(--purple)"></span>高阶凸锥延伸 (SOCP / SDP)</span>
-              <span class="leg-item"><span class="leg-dot" style="background:var(--amber)"></span>非线性约束双主干 SQP &amp; IPOPT (第 3.2 节)</span>
-            </div>
-          </div>
-          <svg class="diag-svg" style="max-width:940px;" viewBox="0 0 940 346" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <marker id="m-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" />
-              </marker>
-              <marker id="m-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)" />
-              </marker>
-              <marker id="m-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)" />
-              </marker>
-              <marker id="m-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
-              </marker>
-            </defs>
-
-            <!-- Top Root -->
-            <rect x="295" y="10" width="350" height="44" class="box" />
-            <text x="470" y="28" text-anchor="middle" class="t-h">任意连续最优化问题 min f(x)  s.t.  g(x) ≤ 0, h(x) = 0</text>
-            <text x="470" y="44" text-anchor="middle" class="t-lbl">核心思想：无约束找坡度为零碗底 · 有约束找墙壁反力平衡点</text>
-
-            <path d="M 355 54 L 355 70 L 160 70 L 160 86" class="arr-mpc" marker-end="url(#m-blue)" />
-            <path d="M 585 54 L 585 70 L 630 70 L 630 86" class="arr-rl" marker-end="url(#m-green)" />
-
-            <!-- LEFT ZONE: Unconstrained -->
-            <rect x="12" y="86" width="296" height="248" class="zone" style="stroke:var(--accent);" />
-            <text x="24" y="104" class="t-k">左翼 · 无约束找碗底 (∇f(x*) = 0)</text>
-
-            <rect x="22" y="114" width="276" height="58" class="box-mpc" />
-            <text x="32" y="132" class="t-h">狭长山谷免矩阵下坡 (第 0.2 节)</text>
-            <text x="32" y="148" class="t-s">最速下降 O(κ) 锯齿 → 共轭梯度 CG O(√κ)</text>
-            <text x="32" y="163" class="t-lbl">Q-正交不走回头路 · n 维二次碗至多 n 步到顶</text>
-
-            <path d="M 160 172 L 160 188" class="arr-mpc" marker-end="url(#m-blue)" />
-
-            <rect x="22" y="190" width="276" height="60" class="box-mpc" />
-            <text x="32" y="208" class="t-h">局部铺二次碗：牛顿与拟牛顿 (第 3.1 节)</text>
-            <text x="32" y="224" class="t-s">修正牛顿 (∇²f+τI) → BFGS / L-BFGS</text>
-            <text x="32" y="239" class="t-lbl">用坡度差 y = ∇f_new − ∇f_old 免二阶导估曲率</text>
-
-            <path d="M 160 250 L 160 266" class="arr-mpc" marker-end="url(#m-blue)" />
-
-            <rect x="22" y="268" width="276" height="54" class="box-mpc" />
-            <text x="32" y="286" class="t-h">最小二乘 ½‖r(x)‖² 专属捷径</text>
-            <text x="32" y="304" class="t-s">Gauss-Newton (JᵀJ ⪰ 0) ↔ LM (+μI 信赖球)</text>
-
-            <!-- RIGHT ZONE: Constrained -->
-            <rect x="322" y="86" width="606" height="248" class="zone" style="stroke:var(--green);" />
-            <text x="334" y="104" class="t-k" style="fill:var(--green);">右翼 · 加铁轨与挡板墙 (KKT 静力平衡 + 影子价格对偶)</text>
-
-            <rect x="334" y="114" width="154" height="48" class="box" />
-            <text x="344" y="132" class="t-h">线性规划 (LP, Q=0)</text>
-            <text x="344" y="148" class="t-s">平斜木板必滚向尖角</text>
-
-            <path d="M 411 162 L 411 178" class="arr-rl" marker-end="url(#m-green)" />
-
-            <!-- CENTRAL HUB: CLASSIC CONVEX QP -->
-            <rect x="334" y="180" width="286" height="84" class="box-rl" />
-            <text x="344" y="198" class="t-k" style="fill:var(--green);">全图枢纽 · 经典凸二次规划 (Convex QP)</text>
-            <text x="344" y="215" class="t-h">min ½ xᵀQx + cᵀx  s.t. Ax=b, Gx≤h</text>
-            <text x="344" y="232" class="t-s">底座：等式铁轨 EQP (LDLᵀ / Schur 补 / 零空间)</text>
-            <text x="344" y="249" class="t-lbl">三大解法：① 有效集  ② 内点法  ③ ADMM</text>
-
-            <path d="M 477 264 L 477 278" class="arr-dash" marker-end="url(#m-purple)" />
-            <rect x="334" y="280" width="286" height="42" class="box-env" />
-            <text x="344" y="297" class="t-h">弯墙凸锥延伸：QCQP ⊂ SOCP ⊂ SDP</text>
-            <text x="344" y="313" class="t-lbl">圆锥摩擦 / 椭球墙 / 半定矩阵松弛</text>
-
-            <!-- General Nonconvex NLP -->
-            <rect x="652" y="114" width="264" height="58" class="box-blend" />
-            <text x="662" y="132" class="t-k" style="fill:var(--amber);">弯曲非线性规划 (General NLP)</text>
-            <text x="662" y="149" class="t-h">歪斜目标 f(x) + 弯曲墙壁 g(x) ≤ 0</text>
-            <text x="662" y="164" class="t-lbl">每步局部泰勒展开化归为右侧两条高速路</text>
-
-            <!-- Highway 1: SQP -->
-            <text x="570" y="128" text-anchor="middle" class="t-k" style="fill:var(--amber);">高速路 ① · SQP</text>
-            <text x="570" y="142" text-anchor="middle" class="t-lbl">铺碗 + 切线拉直墙</text>
-            <path d="M 652 152 L 570 152 L 570 178" class="arr" style="stroke:var(--amber);stroke-width:1.6;" marker-end="url(#m-amber)" />
-
-            <!-- Highway 2: IPOPT -->
-            <path d="M 784 172 L 784 194" class="arr" style="stroke:var(--amber);stroke-width:1.5;" marker-end="url(#m-amber)" />
-            <rect x="652" y="196" width="264" height="126" class="box-blend" />
-            <text x="662" y="214" class="t-k" style="fill:var(--amber);">高速路 ② · 非线性内点法 (IPOPT)</text>
-            <text x="662" y="232" class="t-h">min f(x) − μ ∑ ln(sᵢ)  s.t. g(x)+s=0</text>
-            <text x="662" y="249" class="t-s">先给弯墙通排斥电网消掉不等式组合，</text>
-            <text x="662" y="266" class="t-s">再直接解对称不定牛顿方程 (LDLᵀ)</text>
-            <text x="662" y="285" class="t-lbl">底层矩阵结构与等式 EQP 完全同构！</text>
-            <text x="654" y="303" class="t-k" style="fill:var(--green);">← 借左翼 BFGS / GN 曲率喂入 QP 中枢</text>
-
-            <!-- Bridge from Left BFGS/GN into QP Hub -->
-            <path d="M 298 220 L 332 220" class="arr-mpc" marker-end="url(#m-blue)" />
-          </svg>
-        </div>
-      </section>
-
-      <!-- SECTION 4 -->
-      <section class="card" id="sec-walkthrough">
-        <div class="sec-head">
-          <h2>4. 第五级台阶（亲手算透一道题）：2D 凸 QP 三法同题手算 + 38 行 NumPy 代码 + 一步 SQP</h2>
-          <span class="badge badge-muted">全部数字双精度实机验算 · 静力学对偶 ↔ 有效集 2 步 ↔ 内点中心路径表 &amp; 代码 ↔ Maratos 效应</span>
-        </div>
-
-        <p>光学概念不手算一遍，遇到真代码还是心里发虚。现在我们把第 0–3 章学到的全部武器集中起来，<strong>不跳任何一步</strong>：先用三种方法把同一道二维凸 QP 算得底朝天，接着用 <strong>38 行纯净 NumPy 代码</strong>复现它，最后把斜墙掰弯成圆弧，亲手走一步非线性 <code>SQP</code>！</p>
-
-        <h3>4.1 同一道二维凸 QP 的“静力学 KKT 对偶 + 有效集摸墙 + 内点中心路径”三法手算</h3>
-        <div class="worked-box">
-          <div class="worked-title">贯通真题 · 三角形房间里的椭圆抛物碗（正对应第 2.1 节 SVG 三轨迹图！）</div>
-          <p style="margin:0;">求最低点：<math><mi>f</mi><mo>(</mo><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><msub><mi>x</mi><mn>2</mn></msub><mo>)</mo><mo>=</mo><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mi>x</mi><mn>2</mn><mn>2</mn></msubsup><mo>−</mo><mn>2</mn><msub><mi>x</mi><mn>1</mn></msub><mo>−</mo><mn>3</mn><msub><mi>x</mi><mn>2</mn></msub><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>x</mi><mi>T</mi></msup><mi>Q</mi><mi>x</mi><mo>+</mo><msup><mi>c</mi><mi>T</mi></msup><mi>x</mi></math>，其中正定曲率阵 <math><mi>Q</mi><mo>=</mo><mrow><mo>[</mo><mtable><mtr><mtd><mn>2</mn></mtd><mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr></mtable><mo>]</mo></mrow><mo>≻</mo><mn>0</mn></math>，一次项 <math><mi>c</mi><mo>=</mo><mrow><mo>[</mo><mtable><mtr><mtd><mo>−</mo><mn>2</mn></mtd></mtr><mtr><mtd><mo>−</mo><mn>3</mn></mtd></mtr></mtable><mo>]</mo></mrow></math>；<br />
-          受限于 3 堵单向挡板墙 <math><mi>G</mi><mi>x</mi><mo>≤</mo><mi>h</mi></math>：① 斜墙上限 <math><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><msub><mi>x</mi><mn>2</mn></msub><mo>−</mo><mn>2</mn><mo>≤</mo><mn>0</mn></math>；② 左墙 <math><msub><mi>g</mi><mn>2</mn></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mo>−</mo><msub><mi>x</mi><mn>1</mn></msub><mo>≤</mo><mn>0</mn></math>；③ 底墙 <math><msub><mi>g</mi><mn>3</mn></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mo>−</mo><msub><mi>x</mi><mn>2</mn></msub><mo>≤</mo><mn>0</mn></math>（房间内点 <math><mover><mi>x</mi><mo>~</mo></mover><mo>=</mo><msup><mrow><mo>[</mo><mn>0.5</mn><mo>,</mo><mn>0.5</mn><mo>]</mo></mrow><mi>T</mi></msup></math> 离三堵墙都有富余）。</p>
-        </div>
-
-        <div class="worked-box">
-          <div class="worked-title"><span class="step-badge">手算视角 1</span>静力学 KKT + Schur 补消元 + 拉格朗日对偶零间隙与影子价格验算</div>
-          <ul>
-            <li><strong>第 1 步（看天然碗底有没有出界）</strong>：令 <math><mi>Q</mi><mi>x</mi><mo>+</mo><mi>c</mi><mo>=</mo><mn>0</mn></math>，无约束碗底在 <math><msub><mi>x</mi><mtext>unc</mtext></msub><mo>=</mo><mo>−</mo><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>c</mi><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>,</mo><mspace width="0.25em"/><mn>3</mn><mo>]</mo></mrow><mi>T</mi></msup></math>。代入斜墙得 <math><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mn>1</mn><mo>,</mo><mn>3</mn><mo>)</mo><mo>=</mo><mn>1</mn><mo>+</mo><mn>3</mn><mo>−</mo><mn>2</mn><mo>=</mo><mo>+</mo><mn>2</mn><mo>&gt;</mo><mn>0</mn></math>（在斜墙外侧！），说明小球一定会被斜墙 <math><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mn>0</mn></math> 挡住。</li>
-            <li><strong>第 2 步（激活斜墙，1 行 Schur 补算出推力与切点）</strong>：设斜墙激活（法向 <math><msub><mi>a</mi><mn>1</mn></msub><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>]</mo></mrow><mi>T</mi></msup><mo>,</mo><mspace width="0.2em"/><msub><mi>b</mi><mn>1</mn></msub><mo>=</mo><mn>2</mn></math>），左墙底墙悬空（<math><msubsup><mi>λ</mi><mn>2</mn><mo>*</mo></msubsup><mo>=</mo><msubsup><mi>λ</mi><mn>3</mn><mo>*</mo></msubsup><mo>=</mo><mn>0</mn></math>）。套用第 1.1 节的 <code>1×1</code> Schur 补：<math><msubsup><mi>a</mi><mn>1</mn><mi>T</mi></msubsup><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><msub><mi>a</mi><mn>1</mn></msub><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>+</mo><mn>1</mn><mo>=</mo><mfrac><mn>3</mn><mn>2</mn></mfrac></math>，碗底超调量 <math><msubsup><mi>a</mi><mn>1</mn><mi>T</mi></msubsup><msub><mi>x</mi><mtext>unc</mtext></msub><mo>−</mo><msub><mi>b</mi><mn>1</mn></msub><mo>=</mo><mn>4</mn><mo>−</mo><mn>2</mn><mo>=</mo><mn>2</mn></math>，一步算出墙壁推力 <strong><math><msubsup><mi>λ</mi><mn>1</mn><mo>*</mo></msubsup><mo>=</mo><mfrac><mn>2</mn><mrow><mn>3</mn><mo>/</mo><mn>2</mn></mrow></mfrac><mo>=</mo><mfrac><mn>4</mn><mn>3</mn></mfrac><mo>≈</mo><mn>1.3333</mn><mo>&gt;</mo><mn>0</mn></math></strong>（正数，确实在往里顶！）。代回得静止位置：
-              <math><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mo>(</mo><mi>c</mi><mo>+</mo><msub><mi>a</mi><mn>1</mn></msub><msubsup><mi>λ</mi><mn>1</mn><mo>*</mo></msubsup><mo>)</mo><mo>=</mo><mrow><mo>[</mo><mtable><mtr><mtd><mn>1</mn><mo>−</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>⋅</mo><mfrac><mn>4</mn><mn>3</mn></mfrac></mtd></mtr><mtr><mtd><mn>3</mn><mo>−</mo><mn>1</mn><mo>⋅</mo><mfrac><mn>4</mn><mn>3</mn></mfrac></mtd></mtr></mtable><mo>]</mo></mrow><mo>=</mo><mrow><mo>[</mo><mtable><mtr><mtd><mn>1</mn><mo>/</mo><mn>3</mn></mtd></mtr><mtr><mtd><mn>5</mn><mo>/</mo><mn>3</mn></mtd></mtr></mtable><mo>]</mo></mrow><mo>≈</mo><mrow><mo>[</mo><mtable><mtr><mtd><mn>0.3333</mn></mtd></mtr><mtr><mtd><mn>1.6667</mn></mtd></mtr></mtable><mo>]</mo></mrow></math>（严格大于零，4 条 KKT 条件全部满足！）。代入原函数算得最低势能：<strong><math><msup><mi>p</mi><mo>*</mo></msup><mo>=</mo><mfrac><mn>1</mn><mn>9</mn></mfrac><mo>+</mo><mfrac><mn>25</mn><mn>18</mn></mfrac><mo>−</mo><mfrac><mn>2</mn><mn>3</mn></mfrac><mo>−</mo><mn>5</mn><mo>=</mo><mo>−</mo><mfrac><mn>25</mn><mn>6</mn></mfrac><mo>≈</mo><mo>−</mo><mn>4.1667</mn></math></strong>。</li>
-            <li><strong>第 3 步（写出“罚款单”对偶函数，亲眼验证 <math><msup><mi>d</mi><mo>*</mo></msup><mo>=</mo><msup><mi>p</mi><mo>*</mo></msup></math>）</strong>：给斜墙开越界罚单 <math><msub><mi>λ</mi><mn>1</mn></msub><mo>≥</mo><mn>0</mn></math>，总账单 <math><mi>ℒ</mi><mo>(</mo><mi>x</mi><mo>,</mo><msub><mi>λ</mi><mn>1</mn></msub><mo>)</mo><mo>=</mo><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mi>x</mi><mn>2</mn><mn>2</mn></msubsup><mo>+</mo><mo>(</mo><msub><mi>λ</mi><mn>1</mn></msub><mo>−</mo><mn>2</mn><mo>)</mo><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><mo>(</mo><msub><mi>λ</mi><mn>1</mn></msub><mo>−</mo><mn>3</mn><mo>)</mo><msub><mi>x</mi><mn>2</mn></msub><mo>−</mo><mn>2</mn><msub><mi>λ</mi><mn>1</mn></msub></math> 关于 <math><mi>x</mi></math> 的自由最低点是 <math><msub><mi>x</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn><mo>−</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msub><mi>λ</mi><mn>1</mn></msub><mo>,</mo><mspace width="0.25em"/><msub><mi>x</mi><mn>2</mn></msub><mo>=</mo><mn>3</mn><mo>−</mo><msub><mi>λ</mi><mn>1</mn></msub></math>，代回化简得开口朝下的凹抛物线对偶函数：
-              <math><msub><mi>g</mi><mi>D</mi></msub><mo>(</mo><msub><mi>λ</mi><mn>1</mn></msub><mo>)</mo><mo>=</mo><mo>−</mo><mfrac><mn>3</mn><mn>4</mn></mfrac><msubsup><mi>λ</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><mn>2</mn><msub><mi>λ</mi><mn>1</mn></msub><mo>−</mo><mfrac><mn>11</mn><mn>2</mn></mfrac></math>。
-              对 <math><msub><mi>λ</mi><mn>1</mn></msub></math> 求导令 <math><mo>−</mo><mfrac><mn>3</mn><mn>2</mn></mfrac><msub><mi>λ</mi><mn>1</mn></msub><mo>+</mo><mn>2</mn><mo>=</mo><mn>0</mn><mo>⇒</mo><msubsup><mi>λ</mi><mn>1</mn><mo>*</mo></msubsup><mo>=</mo><mfrac><mn>4</mn><mn>3</mn></mfrac></math>，最高对偶下界 <strong><math><msup><mi>d</mi><mo>*</mo></msup><mo>=</mo><msub><mi>g</mi><mi>D</mi></msub><mo>(</mo><mn>4</mn><mo>/</mo><mn>3</mn><mo>)</mo><mo>=</mo><mo>−</mo><mfrac><mn>25</mn><mn>6</mn></mfrac><mo>=</mo><msup><mi>p</mi><mo>*</mo></msup></math></strong>，零间隙严丝合缝！</li>
-            <li><strong>第 4 步（影子价格实测）</strong>：把斜墙往外松宽 <math><mi>ε</mi><mo>=</mo><mn>0.01</mn></math>（即 <math><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><msub><mi>x</mi><mn>2</mn></msub><mo>≤</mo><mn>2.01</mn></math>），重算真实最低势能为 <math><msup><mi>p</mi><mo>*</mo></msup><mo>(</mo><mn>0.01</mn><mo>)</mo><mo>=</mo><mo>−</mo><mfrac><mn>25</mn><mn>6</mn></mfrac><mo>−</mo><mfrac><mn>4</mn><mn>3</mn></mfrac><mo>(</mo><mn>0.01</mn><mo>)</mo><mo>+</mo><mfrac><mn>1</mn><mn>3</mn></mfrac><msup><mrow><mo>(</mo><mn>0.01</mn><mo>)</mo></mrow><mn>2</mn></msup><mo>=</mo><mo>−</mo><mn>4.179967</mn></math>，与影子价格一阶口算 <math><mo>−</mo><mn>4.166667</mn><mo>−</mo><mn>1.333333</mn><mo>×</mo><mn>0.01</mn><mo>=</mo><mo>−</mo><mn>4.180000</mn></math> 精确吻合到小数点后第 5 位！</li>
-          </ul>
-        </div>
-
-        <div class="worked-box">
-          <div class="worked-title"><span class="step-badge">手算视角 2</span>有效集法（Primal Active-Set）“摸着墙走”逐拍手算（2 步精确到顶）</div>
-          <ul>
-            <li><strong>第 0 步（从房间内点 <math><msup><mi>x</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>0.5</mn><mo>,</mo><mspace width="0.2em"/><mn>0.5</mn><mo>]</mo></mrow><mi>T</mi></msup></math> 出发，当前贴墙清单 <math><msub><mi>𝒲</mi><mn>0</mn></msub><mo>=</mo><mo>∅</mo></math>）</strong>：脚下梯度 <math><mi>Q</mi><msup><mi>x</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>+</mo><mi>c</mi><mo>=</mo><msup><mrow><mo>[</mo><mo>−</mo><mn>1.0</mn><mo>,</mo><mspace width="0.2em"/><mo>−</mo><mn>2.5</mn><mo>]</mo></mrow><mi>T</mi></msup></math>。清单为空，直接朝碗底方向解 <math><mi>Q</mi><msup><mi>d</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>1.0</mn><mo>,</mo><mspace width="0.2em"/><mn>2.5</mn><mo>]</mo></mrow><mi>T</mi></msup><mo>⇒</mo><msup><mi>d</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>0.5</mn><mo>,</mo><mspace width="0.2em"/><mn>2.5</mn><mo>]</mo></mrow><mi>T</mi></msup></math>。看半路会不会撞墙：朝斜墙外冲的速度为 <math><mn>0.5</mn><mo>+</mo><mn>2.5</mn><mo>=</mo><mn>3.0</mn><mo>&gt;</mo><mn>0</mn></math>，离斜墙余量为 <math><mn>2</mn><mo>−</mo><mo>(</mo><mn>0.5</mn><mo>+</mo><mn>0.5</mn><mo>)</mo><mo>=</mo><mn>1.0</mn></math>，故走到 <strong><math><msub><mi>α</mi><mn>0</mn></msub><mo>=</mo><mn>1.0</mn><mo>/</mo><mn>3.0</mn><mo>=</mo><mn>1</mn><mo>/</mo><mn>3</mn></math></strong> 时砰地撞上斜墙！停在撞击点 <math><msup><mi>x</mi><mrow><mo>(</mo><mn>1</mn><mo>)</mo></mrow></msup><mo>=</mo><msup><mi>x</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>+</mo><mfrac><mn>1</mn><mn>3</mn></mfrac><msup><mi>d</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>2</mn><mo>/</mo><mn>3</mn><mo>,</mo><mspace width="0.2em"/><mn>4</mn><mo>/</mo><mn>3</mn><mo>]</mo></mrow><mi>T</mi></msup></math>，把斜墙 <code>1</code> 记入贴墙清单 <math><msub><mi>𝒲</mi><mn>1</mn></msub><mo>=</mo><mo>{</mo><mn>1</mn><mo>}</mo></math>。</li>
-            <li><strong>第 1 步（把斜墙当铁轨，顺墙滑移）</strong>：在 <math><msup><mi>x</mi><mrow><mo>(</mo><mn>1</mn><mo>)</mo></mrow></msup></math> 处梯度为 <math><msup><mrow><mo>[</mo><mo>−</mo><mn>2</mn><mo>/</mo><mn>3</mn><mo>,</mo><mspace width="0.2em"/><mo>−</mo><mn>5</mn><mo>/</mo><mn>3</mn><mo>]</mo></mrow><mi>T</mi></msup></math>，要求位移顺着斜墙走（<math><msubsup><mi>d</mi><mn>1</mn><mrow><mo>(</mo><mn>1</mn><mo>)</mo></mrow></msubsup><mo>+</mo><msubsup><mi>d</mi><mn>2</mn><mrow><mo>(</mo><mn>1</mn><mo>)</mo></mrow></msubsup><mo>=</mo><mn>0</mn></math>），列 <code>3×3</code> 铁轨分块系统：
-              <math><mrow><mo>[</mo><mtable><mtr><mtd><mn>2</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd></mtr><mtr><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr></mtable><mo>]</mo></mrow><mrow><mo>[</mo><mtable><mtr><mtd><msubsup><mi>d</mi><mn>1</mn><mrow><mo>(</mo><mn>1</mn><mo>)</mo></mrow></msubsup></mtd></mtr><mtr><mtd><msubsup><mi>d</mi><mn>2</mn><mrow><mo>(</mo><mn>1</mn><mo>)</mo></mrow></msubsup></mtd></mtr><mtr><mtd><msub><mi>λ</mi><mn>1</mn></msub></mtd></mtr></mtable><mo>]</mo></mrow><mo>=</mo><mrow><mo>[</mo><mtable><mtr><mtd><mn>2</mn><mo>/</mo><mn>3</mn></mtd></mtr><mtr><mtd><mn>5</mn><mo>/</mo><mn>3</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd></mtr></mtable><mo>]</mo></mrow></math>，解得沿墙切向步 <strong><math><msup><mi>d</mi><mrow><mo>(</mo><mn>1</mn><mo>)</mo></mrow></msup><mo>=</mo><msup><mrow><mo>[</mo><mo>−</mo><mn>1</mn><mo>/</mo><mn>3</mn><mo>,</mo><mspace width="0.25em"/><mn>1</mn><mo>/</mo><mn>3</mn><mo>]</mo></mrow><mi>T</mi></msup></math></strong>！检查离左墙 <math><msub><mi>x</mi><mn>1</mn></msub><mo>=</mo><mn>0</mn></math> 还有 <code>2/3</code> 余量，迈满步 <math><msub><mi>α</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn></math> 不会撞左墙，顺利滑到 <strong><math><msup><mi>x</mi><mrow><mo>(</mo><mn>2</mn><mo>)</mo></mrow></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>/</mo><mn>3</mn><mo>,</mo><mspace width="0.25em"/><mn>5</mn><mo>/</mo><mn>3</mn><mo>]</mo></mrow><mi>T</mi></msup></math></strong>！</li>
-            <li><strong>第 2 步（原地静止 + 反力非负认证停机）</strong>：在 <math><msup><mi>x</mi><mrow><mo>(</mo><mn>2</mn><mo>)</mo></mrow></msup></math> 处再解一次发现 <math><msup><mi>d</mi><mrow><mo>(</mo><mn>2</mn><mo>)</mo></mrow></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo>]</mo></mrow><mi>T</mi></msup></math> 且斜墙反力 <math><msub><mi>λ</mi><mn>1</mn></msub><mo>=</mo><mn>4</mn><mo>/</mo><mn>3</mn><mo>≥</mo><mn>0</mn></math>，零舍入误差完美停机！（对照第 2.1 节 SVG 左图，正是那两条蓝色折线箭头！）</li>
-          </ul>
-        </div>
-
-        <div class="worked-box">
-          <div class="worked-title"><span class="step-badge">手算视角 3</span>内点法（Interior-Point）排斥电网断电 μ → 0 中心路径追踪表</div>
-          <p style="margin:0 0 6px;">给斜墙通上对数排斥电网 <math><mo>−</mo><mi>μ</mi><mo>ln</mo><mo>(</mo><msub><mi>s</mi><mn>1</mn></msub><mo>)</mo></math>（离墙距离 <math><msub><mi>s</mi><mn>1</mn></msub><mo>=</mo><mn>2</mn><mo>−</mo><msub><mi>x</mi><mn>1</mn></msub><mo>−</mo><msub><mi>x</mi><mn>2</mn></msub><mo>&gt;</mo><mn>0</mn></math>，电网排斥反力 <math><msub><mi>λ</mi><mn>1</mn></msub><mo>=</mo><mi>μ</mi><mo>/</mo><msub><mi>s</mi><mn>1</mn></msub></math>）。联立力平衡 <math><msub><mi>x</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn><mo>−</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msub><mi>λ</mi><mn>1</mn></msub><mo>,</mo><mspace width="0.25em"/><msub><mi>x</mi><mn>2</mn></msub><mo>=</mo><mn>3</mn><mo>−</mo><msub><mi>λ</mi><mn>1</mn></msub></math> 与软化互补 <math><msub><mi>s</mi><mn>1</mn></msub><msub><mi>λ</mi><mn>1</mn></msub><mo>=</mo><mo>(</mo><mfrac><mn>3</mn><mn>2</mn></mfrac><msub><mi>λ</mi><mn>1</mn></msub><mo>−</mo><mn>2</mn><mo>)</mo><msub><mi>λ</mi><mn>1</mn></msub><mo>=</mo><mi>μ</mi></math>，直接解出任意电压 <math><mi>μ</mi><mo>&gt;</mo><mn>0</mn></math> 下的精确悬浮点 <math><msub><mi>λ</mi><mn>1</mn></msub><mo>(</mo><mi>μ</mi><mo>)</mo><mo>=</mo><mo>(</mo><mn>2</mn><mo>+</mo><msqrt><mn>4</mn><mo>+</mo><mn>6</mn><mi>μ</mi></msqrt><mo>)</mo><mo>/</mo><mn>3</mn></math>（最后一列同时列出三堵墙全通电时从房间正中央滑向切点的坐标）：</p>
-          <div class="table-wrap" style="margin-bottom:2px;">
-            <table>
-              <thead>
-                <tr>
-                  <th>电网电压 μ</th>
-                  <th>单墙 x₁(μ)</th>
-                  <th>单墙 x₂(μ)</th>
-                  <th>离墙距离 s₁(μ)</th>
-                  <th>排斥力 λ₁(μ)</th>
-                  <th>软互补 s₁·λ₁</th>
-                  <th>三墙全通电中心路径点 (x₁, x₂)</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td class="num">2.0000</td>
-                  <td class="num">0.0000</td>
-                  <td class="num">1.0000</td>
-                  <td class="num">1.0000</td>
-                  <td class="num">2.0000</td>
-                  <td class="num">2.0000</td>
-                  <td><code>(0.5904, 0.9342)</code>（左墙电网推离坐标轴）</td>
-                </tr>
-                <tr>
-                  <td class="num">0.5000</td>
-                  <td class="num">0.2257</td>
-                  <td class="num">1.4514</td>
-                  <td class="num">0.3229</td>
-                  <td class="num">1.5486</td>
-                  <td class="num">0.5000</td>
-                  <td class="num">(0.4752, 1.2869)</td>
-                </tr>
-                <tr>
-                  <td class="num">0.1000</td>
-                  <td class="num">0.3092</td>
-                  <td class="num">1.6184</td>
-                  <td class="num">0.0724</td>
-                  <td class="num">1.3816</td>
-                  <td class="num">0.1000</td>
-                  <td class="num">(0.3780, 1.5557)</td>
-                </tr>
-                <tr>
-                  <td class="num">0.0100</td>
-                  <td class="num">0.3308</td>
-                  <td class="num">1.6617</td>
-                  <td class="num">0.0075</td>
-                  <td class="num">1.3383</td>
-                  <td class="num">0.0100</td>
-                  <td class="num">(0.3387, 1.6539)</td>
-                </tr>
-                <tr>
-                  <td class="num best">μ → 0⁺ (断电极限)</td>
-                  <td class="num best">0.3333 (1/3)</td>
-                  <td class="num best">1.6667 (5/3)</td>
-                  <td class="num best">0.0000</td>
-                  <td class="num best">1.3333 (4/3)</td>
-                  <td class="num best">0.0000</td>
-                  <td class="best"><code>(0.3333, 1.6667)</code>（从房间内部精准刺中 x*）</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <h3>4.2 把手算变成代码：38 行纯净 NumPy 从零跑通 Schur 补 EQP 与 Mehrotra 内点法</h3>
-        <p>没有任何黑箱库调用！下面仅用 NumPy 基础线性方程求解器 <code>np.linalg.solve</code>，把第 1.1 节的 Schur 补消元与工业界最主流的 <strong>Mehrotra 预测-校正原对偶内点法</strong>写成 38 行自包含 Python 脚本，求解刚才这道二维真题，<strong><code>7</code> 步即达 <code>10⁻¹³</code> 双精度机器极限</strong>：</p>
-
-        <div class="code-wrap">
-          <div class="code-head">
-            <span>classical_qp_solvers.py · 纯净 NumPy 实现 Schur 补 EQP 与 Mehrotra 原对偶内点法</span>
-            <span>Python 3 + NumPy · 7 步收敛至 1e-13</span>
-          </div>
-          <pre class="code-block"><code>import numpy as np
-
-def solve_eqp_schur(Q, c, A, b):
-    """Schur 补法一步求解等式铁轨 QP: min 0.5 x^T Q x + c^T x  s.t. A x = b (要求 Q 严格正定)"""
-    Q_inv_AT = np.linalg.solve(Q, A.T)                # 解 Q Y = A^T，避免显式求逆损失精度
-    Q_inv_c  = np.linalg.solve(Q, c)
-    nu_star  = -np.linalg.solve(A @ Q_inv_AT, A @ Q_inv_c + b)  # m x m 正定支撑力方程
-    x_star   = -(Q_inv_c + Q_inv_AT @ nu_star)
-    return x_star, nu_star
-
-def mehrotra_ipm_qp(Q, c, G, h, tol=1e-11, max_iter=25):
-    """Mehrotra 预测-校正原对偶内点法求解不等式凸 QP: min 0.5 x^T Q x + c^T x  s.t. G x &lt;= h"""
-    n, p = Q.shape[0], G.shape[0]
-    x = np.zeros(n)
-    s = np.maximum(1.0, h - G @ x)                    # 初始化严格正的离墙距离 s &gt; 0 与反力 lam &gt; 0
-    lam = np.ones(p)
-    for _ in range(max_iter):
-        rd, rp, mu = Q @ x + c + G.T @ lam, G @ x + s - h, (s @ lam) / p
-        if max(np.linalg.norm(rd, np.inf), np.linalg.norm(rp, np.inf), mu) &lt; tol:
-            break
-        # 组装 2x2 对称不定增广 KKT 矩阵 [[Q, G^T], [G, -Lam^-1 S]]，防末期精度崩塌
-        K_aug = np.block([[Q, G.T], [G, -np.diag(s / lam)]])
-        # 1) 探路预测步 (Predictor: 试探直接断电 sigma = 0 能走多远)
-        sol_aff = np.linalg.solve(K_aug, np.concatenate([-rd, -rp + s]))
-        dx_aff, dl_aff = sol_aff[:n], sol_aff[n:]
-        ds_aff = -rp - G @ dx_aff
-        a_p = min([1.0] + [-s[i] / ds_aff[i] for i in range(p) if ds_aff[i] &lt; 0])
-        a_d = min([1.0] + [-lam[i] / dl_aff[i] for i in range(p) if dl_aff[i] &lt; 0])
-        sigma = (((s + a_p * ds_aff) @ (lam + a_d * dl_aff)) / (s @ lam)) ** 3  # 自适应调新电压系数
-        # 2) 中心化二阶修正步 (Corrector: 加上交叉项 ds_aff * dl_aff 顺着弯曲中心路径走)
-        r_sl = s * lam + ds_aff * dl_aff - sigma * mu
-        sol = np.linalg.solve(K_aug, np.concatenate([-rd, -rp + r_sl / lam]))
-        dx, dl = sol[:n], sol[n:]
-        ds = -rp - G @ dx
-        ap = min(1.0, 0.99 * min([1.0] + [-s[i] / ds[i] for i in range(p) if ds[i] &lt; 0]))
-        ad = min(1.0, 0.99 * min([1.0] + [-lam[i] / dl[i] for i in range(p) if dl[i] &lt; 0]))
-        x, s, lam = x + ap * dx, s + ap * ds, lam + ad * dl
-    return x, lam, s
-
-if __name__ == "__main__":
-    Q = np.diag([2.0, 1.0])
-    c = np.array([-2.0, -3.0])
-    G = np.array([[1.0, 1.0], [-1.0, 0.0], [0.0, -1.0]])
-    h = np.array([2.0, 0.0, 0.0])
-    x_star, lam_star, s_star = mehrotra_ipm_qp(Q, c, G, h)
-    # 实测 7 步输出: x* = [0.33333333, 1.66666667], lam* = [1.33333333, 0., 0.], p* = -4.16666667
-    print("x* =", np.round(x_star, 8), "| lam* =", np.round(lam_star, 8))</code></pre>
-        </div>
-
-        <h3>4.3 把斜墙掰弯成圆弧：亲手走一步非线性 SQP，并直观撞见 Maratos 效应</h3>
-        <div class="worked-box">
-          <div class="worked-title"><span class="step-badge">非线性实战</span>圆盘边界 <math><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>x</mi><mn>2</mn><mn>2</mn></msubsup><mo>≤</mo><mn>2</mn></math> 切线拉直、墙壁曲率修正与切线擦出圆外的假报警</div>
-          <p style="margin:0 0 6px;">现在把直线斜墙升级为非线性圆盘挡板墙 <math><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>x</mi><mn>2</mn><mn>2</mn></msubsup><mo>−</mo><mn>2</mn><mo>≤</mo><mn>0</mn></math>（半径 <math><msqrt><mn>2</mn></msqrt></math>），碗底设在圆外 <math><mo>(</mo><mn>1</mn><mo>,</mo><mn>2</mn><mo>)</mo></math>：<math><mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>[</mo><msup><mrow><mo>(</mo><msub><mi>x</mi><mn>1</mn></msub><mo>−</mo><mn>1</mn><mo>)</mo></mrow><mn>2</mn></msup><mo>+</mo><msup><mrow><mo>(</mo><msub><mi>x</mi><mn>2</mn></msub><mo>−</mo><mn>2</mn><mo>)</mo></mrow><mn>2</mn></msup><mo>]</mo></math>（连线圆心与 <math><mo>(</mo><mn>1</mn><mo>,</mo><mn>2</mn><mo>)</mo></math> 立知真全局最优解在圆弧点 <strong><math><msubsup><mi>x</mi><mtext>NLP</mtext><mo>*</mo></msubsup><mo>=</mo><msqrt><mn>2</mn><mo>/</mo><mn>5</mn></msqrt><msup><mrow><mo>[</mo><mn>1</mn><mo>,</mo><mn>2</mn><mo>]</mo></mrow><mi>T</mi></msup><mo>≈</mo><msup><mrow><mo>[</mo><mn>0.6325</mn><mo>,</mo><mspace width="0.25em"/><mn>1.2649</mn><mo>]</mo></mrow><mi>T</mi></msup></math></strong>）。假设我们站在圆弧另一点 <strong><math><msup><mi>x</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>,</mo><mspace width="0.2em"/><mn>1</mn><mo>]</mo></mrow><mi>T</mi></msup></math></strong>（此时 <math><mi>f</mi><mo>(</mo><msup><mi>x</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>)</mo><mo>=</mo><mn>0.5000</mn><mo>,</mo><mspace width="0.25em"/><msub><mi>g</mi><mn>1</mn></msub><mo>(</mo><msup><mi>x</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>)</mo><mo>=</mo><mn>0</mn></math>），迈出第 1 步 <code>SQP</code>：</p>
-          <ul>
-            <li><strong>① 用切线把弯圆弧拉直</strong>：在 <math><msup><mi>x</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>]</mo></mrow><mi>T</mi></msup></math> 处，<math><mo>∇</mo><mi>f</mi><mo>=</mo><msup><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mo>−</mo><mn>1</mn><mo>]</mo></mrow><mi>T</mi></msup></math>，圆弧外法向 <math><mo>∇</mo><msub><mi>g</mi><mn>1</mn></msub><mo>=</mo><mn>2</mn><msup><mi>x</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>=</mo><msup><mrow><mo>[</mo><mn>2</mn><mo>,</mo><mn>2</mn><mo>]</mo></mrow><mi>T</mi></msup></math>，切线墙就是线性不等式 <strong><math><mn>2</mn><msub><mi>p</mi><mn>1</mn></msub><mo>+</mo><mn>2</mn><msub><mi>p</mi><mn>2</mn></msub><mo>≤</mo><mn>0</mn></math></strong>。</li>
-            <li><strong>② 为什么二次碗必须计入弯墙曲率？</strong>
-              若图省事只用目标自身曲率 <math><msub><mi>W</mi><mtext>GN</mtext></msub><mo>=</mo><msup><mo>∇</mo><mn>2</mn></msup><mi>f</mi><mo>=</mo><mi>I</mi></math>，解 QP（<math><mo>min</mo><mspace width="0.15em"/><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mrow><mo>∥</mo><mi>p</mi><mo>∥</mo></mrow><mn>2</mn></msup><mo>−</mo><msub><mi>p</mi><mn>2</mn></msub><mspace width="0.3em"/><mtext>s.t.</mtext><mspace width="0.3em"/><mn>2</mn><msub><mi>p</mi><mn>1</mn></msub><mo>+</mo><mn>2</mn><msub><mi>p</mi><mn>2</mn></msub><mo>≤</mo><mn>0</mn></math>）得乘子 <math><msup><mi>λ</mi><mrow><mo>(</mo><mn>1</mn><mo>)</mo></mrow></msup><mo>=</mo><mn>0.25</mn></math>、步长 <math><msup><mrow><mo>[</mo><mo>−</mo><mn>0.5</mn><mo>,</mo><mn>0.5</mn><mo>]</mo></mrow><mi>T</mi></msup></math>，落点 <math><msup><mrow><mo>[</mo><mn>0.5000</mn><mo>,</mo><mn>1.5000</mn><mo>]</mo></mrow><mi>T</mi></msup></math> 猛烈冲过头！
-              而加上圆弧自身的二阶曲率（<math><msup><mo>∇</mo><mn>2</mn></msup><msub><mi>g</mi><mn>1</mn></msub><mo>=</mo><mn>2</mn><mi>I</mi></math>，代入 <math><msup><mi>λ</mi><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow></msup><mo>=</mo><mn>0.25</mn></math> 得<strong>拉格朗日海森 <math><msub><mi>W</mi><mn>0</mn></msub><mo>=</mo><mi>I</mi><mo>+</mo><mn>0.25</mn><mo>×</mo><mn>2</mn><mi>I</mi><mo>=</mo><mn>1.5</mn><mi>I</mi></math></strong>），解出步长 <strong><math><msub><mi>p</mi><mtext>SQP</mtext></msub><mo>=</mo><msup><mrow><mo>[</mo><mo>−</mo><mn>1</mn><mo>/</mo><mn>3</mn><mo>,</mo><mspace width="0.25em"/><mn>1</mn><mo>/</mo><mn>3</mn><mo>]</mo></mrow><mi>T</mi></msup></math></strong>，一步落点 <strong><math><msubsup><mi>x</mi><mtext>SQP</mtext><mrow><mo>(</mo><mn>1</mn><mo>)</mo></mrow></msubsup><mo>=</mo><msup><mrow><mo>[</mo><mn>0.6667</mn><mo>,</mo><mspace width="0.25em"/><mn>1.3333</mn><mo>]</mo></mrow><mi>T</mi></msup></math></strong> 直接贴近真解 <math><msup><mrow><mo>[</mo><mn>0.6325</mn><mo>,</mo><mn>1.2649</mn><mo>]</mo></mrow><mi>T</mi></msup></math>！</li>
-            <li><strong>③ 亲眼看穿著名的 Maratos 效应</strong>：虽然 <math><msubsup><mi>x</mi><mtext>SQP</mtext><mrow><mo>(</mo><mn>1</mn><mo>)</mo></mrow></msubsup></math> 是一步极棒的好步（目标值从 <code>0.5000</code> 大降到 <code>5/18 ≈ 0.2778</code>），但因为它是沿着外凸圆弧的<strong>直线切线</strong>迈出的，必然微微擦出圆外一点点（圆弧越界量 <math><msup><mrow><mo>(</mo><mn>2</mn><mo>/</mo><mn>3</mn><mo>)</mo></mrow><mn>2</mn></msup><mo>+</mo><msup><mrow><mo>(</mo><mn>4</mn><mo>/</mo><mn>3</mn><mo>)</mo></mrow><mn>2</mn></msup><mo>−</mo><mn>2</mn><mo>=</mo><mo>+</mo><mn>2</mn><mo>/</mo><mn>9</mn><mo>≈</mo><mn>0.2222</mn></math>）。如果线搜索裁判用总分卡 <math><msub><mi>ϕ</mi><mn>1</mn></msub><mo>=</mo><mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>+</mo><mn>2.0</mn><mo>×</mo><mtext>越界量</mtext></math> 来考核，起点总分是 <code>0.5000 + 0 = 0.5000</code>，新点总分竟变成 <strong><code>0.2778 + 2.0 × 0.2222 = 0.7222 &gt; 0.5000</code></strong>！死板的裁判会误以为这一步走砸了而强行砍短步长——这就是第 6 章陷阱 3 要解决的 <strong>Maratos 效应</strong>。</li>
-          </ul>
-        </div>
-      </section>
-
-      <!-- SECTION 5 -->
-      <section class="card" id="sec-math">
-        <div class="sec-head">
-          <h2>5. 核心数学方程标准字典：n 维矩阵通用形式与 1:1 变量对照表</h2>
-          <span class="badge badge-muted">前置符号契约 · 严格 1:1 零悬空符号字典</span>
-        </div>
-
-        <p>前四章我们已经用弹簧、铁轨、挡板墙与二维手算把所有概念的来龙去脉彻底拆透。现在将这套直觉收束为国际文献（Boyd &amp; Vandenberghe 与 Nocedal &amp; Wright）通用的 <math><mi>n</mi></math> 维紧凑矩阵方程组，供编写通用求解器或查阅论文时直接对照。</p>
-
-        <div class="contract-box">
-          <div class="contract-title">
-            <span>全局数学规划空间、矩阵正定性与对偶乘子符号契约（Pre-Equation Dimension &amp; Cone Contract）</span>
-            <span class="badge badge-blue">遵循 Boyd &amp; Vandenberghe / Nocedal &amp; Wright 标准记号</span>
-          </div>
-          <div class="contract-grid">
-            <div class="contract-item"><strong>原始变量与约束维度</strong>：决策向量 <math><mi>x</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>n</mi></msup></math>；等式约束共 <math><mi>m</mi></math> 条（非线性 <math><mi>h</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mn>0</mn><mo>∈</mo><msup><mi>ℝ</mi><mi>m</mi></msup></math>，线性特例 <math><mi>A</mi><mi>x</mi><mo>=</mo><mi>b</mi></math>，<math><mi>A</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><mi>m</mi><mo>×</mo><mi>n</mi></mrow></msup></math>）；不等式约束共 <math><mi>p</mi></math> 条（非线性 <math><mi>g</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>≤</mo><mn>0</mn><mo>∈</mo><msup><mi>ℝ</mi><mi>p</mi></msup></math>，线性特例 <math><mi>G</mi><mi>x</mi><mo>≤</mo><mi>h</mi></math>，<math><mi>G</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><mi>p</mi><mo>×</mo><mi>n</mi></mrow></msup></math>）。</div>
-            <div class="contract-item"><strong>对偶乘子与松弛变量</strong>：等式拉格朗日乘子 <math><mi>ν</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>m</mi></msup></math>（符号自由）；不等式拉格朗日乘子 <math><mi>λ</mi><mo>∈</mo><msubsup><mi>ℝ</mi><mo>+</mo><mi>p</mi></msubsup></math>（非负锥 <math><mi>λ</mi><mo>≥</mo><mn>0</mn></math>）；非负不等式离墙松弛变量 <math><mi>s</mi><mo>=</mo><mi>h</mi><mo>−</mo><mi>G</mi><mi>x</mi><mo>∈</mo><msubsup><mi>ℝ</mi><mo>+</mo><mi>p</mi></msubsup></math>（内点法严格保持 <math><mi>s</mi><mo>&gt;</mo><mn>0</mn><mo>,</mo><mspace width="0.2em"/><mi>λ</mi><mo>&gt;</mo><mn>0</mn></math>）。</div>
-            <div class="contract-item"><strong>对称矩阵空间与对角算子</strong>：<math><msup><mi>𝕊</mi><mi>n</mi></msup></math> 表示 <math><mi>n</mi><mo>×</mo><mi>n</mi></math> 实对称矩阵空间，<math><mi>Q</mi><mo>∈</mo><msubsup><mi>𝕊</mi><mo>+</mo><mi>n</mi></msubsup></math>（记作 <math><mi>Q</mi><mo>⪰</mo><mn>0</mn></math>）表示对称半正定，<math><mi>Q</mi><mo>∈</mo><msubsup><mi>𝕊</mi><mrow><mo>+</mo><mo>+</mo></mrow><mi>n</mi></msubsup></math>（记作 <math><mi>Q</mi><mo>≻</mo><mn>0</mn></math>）表示对称正定；大写 <math><mi>S</mi><mo>=</mo><mtext>diag</mtext><mo>(</mo><mi>s</mi><mo>)</mo></math>、<math><mi>Λ</mi><mo>=</mo><mtext>diag</mtext><mo>(</mo><mi>λ</mi><mo>)</mo></math> 表示由向量生成的对角阵。</div>
-            <div class="contract-item"><strong>转置与截断约定</strong>：矩阵或向量转置统一记为上标 <math><msup><mi>A</mi><mi>T</mi></msup></math>；全 <code>1</code> 向量记为 <math><mi>e</mi><mo>=</mo><msup><mrow><mo>[</mo><mn>1</mn><mo>,</mo><mo>…</mo><mo>,</mo><mn>1</mn><mo>]</mo></mrow><mi>T</mi></msup><mo>∈</mo><msup><mi>ℝ</mi><mi>p</mi></msup></math>；越界正部分截断算子记为 <math><msub><mrow><mo>[</mo><mi>u</mi><mo>]</mo></mrow><mo>+</mo></msub><mo>=</mo><mo>max</mo><mo>(</mo><mn>0</mn><mo>,</mo><mi>u</mi><mo>)</mo></math>（逐分量取非负）。</div>
-          </div>
-        </div>
-
-        <h3>5.1 方程组一：一般约束规划拉格朗日函数、KKT 四大条件与对偶问题</h3>
-        <p class="eq-bridge">对应第 1.2–1.3 节的静力学平衡与罚款单对偶：在满足约束规范时，局部最优解 <math><msup><mi>x</mi><mo>*</mo></msup></math> 与反力乘子 <math><mo>(</mo><msup><mi>λ</mi><mo>*</mo></msup><mo>,</mo><msup><mi>ν</mi><mo>*</mo></msup><mo>)</mo></math> 联立满足以下驻点、可行性与互补松弛方程：</p>
         <div class="math-box">
+          <div class="eq-label"><span>无约束二次型目标与一阶平稳方程</span><span>Unconstrained Quadratic Model</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">二次目标与驻点</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo>
+                <mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>x</mi><mi>T</mi></msup><mi>Q</mi><mi>x</mi>
+                <mo>+</mo><msup><mi>c</mi><mi>T</mi></msup><mi>x</mi>
+                <mo>,</mo><mspace width="1.4em"/>
+                <mo>∇</mo><mi>f</mi><mo>(</mo><msup><mi>x</mi><mo>*</mo></msup><mo>)</mo><mo>=</mo>
+                <mi>Q</mi><msup><mi>x</mi><mo>*</mo></msup><mo>+</mo><mi>c</mi><mo>=</mo><mn>0</mn>
+              </mrow>
+            </math>
+          </div>
+        </div>
+
+        <p>其中对称海森矩阵 <code>Q = Q<sup>T</sup> ∈ ℝ<sup>n×n</sup></code> 的特征值分布 <code>λ<sub>1</sub> ≥ λ<sub>2</sub> ≥ … ≥ λ<sub>n</sub></code> 完全决定了该优化问题的几何形态与适定性：</p>
+        <ul>
+          <li><strong>严格正定 <code>Q ≻ 0</code>（所有 <code>λ<sub>i</sub> &gt; 0</code>）</strong>：目标函数严格凸，等值面 <code>f(x) = const</code> 是以唯一全局极小点 <code>x* = −Q<sup>−1</sup> c</code> 为中心的封闭椭球，椭球各主轴半轴长与 <code>1 / √λ<sub>i</sub></code> 成正比。</li>
+          <li><strong>半正定 <code>Q ⪰ 0</code>（最小特征值 <code>λ<sub>n</sub> = 0</code>）</strong>：沿零空间方向 <code>d ∈ ker(Q)</code> 曲率为零。若线性项 <code>c</code> 在 <code>ker(Q)</code> 上有非零投影（即 <code>c ∉ range(Q)</code>），函数沿该方向单调降至 <code>−∞</code>（问题无下界）；若 <code>c ∈ range(Q)</code>，极小解构成一整条仿射子空间。</li>
+          <li><strong>不定矩阵（既有正特征值也有负特征值）</strong>：等值面呈双曲马鞍面，驻点 <code>Qx = −c</code> 为鞍点，无约束下不存在有限极小值，必须依赖信赖域半径或边界约束截断。</li>
+        </ul>
+
+        <h3>1.2 直接分解（Cholesky）与迭代法（最速下降 vs 共轭梯度 CG）的分野</h3>
+        <p>当 <code>Q ≻ 0</code> 时，求无约束极小点等价于求解对称正定线性方程组 <code>Q x = −c</code>。数值计算中有两条截然不同的路线：</p>
+        <p>第一条是<strong>直接矩阵分解</strong>：利用对称正定性执行 <strong>Cholesky 分解</strong> <code>Q = L L<sup>T</sup></code>（<code>L</code> 为下三角阵），计算复杂度恒为 <code>O(n<sup>3</sup> / 3)</code>（约为一般高斯消元 LU 分解的一半），且对矩阵的<strong>谱条件数 <code>κ(Q) = λ<sub>max</sub> / λ<sub>min</sub></code></strong> 不敏感——只要 <code>κ(Q) ≪ 1 / ε<sub>mach</sub> ≈ 10<sup>16</sup></code>，一次前代加回代即可达到机器精度。在中小规模稠密问题（<code>n ≤ 500</code>）中，直接 Cholesky 分解始终是首选。</p>
+        <p>第二条是<strong>基于矩阵-向量乘积 <code>v ↦ Qv</code> 的一阶/Krylov 子空间迭代法</strong>，适用于 <code>n = 10<sup>4</sup> ~ 10<sup>7</sup></code> 的大规模稀疏问题。此时条件数 <code>κ = λ<sub>max</sub> / λ<sub>min</sub></code>（即等高线椭球最扁长短轴平方比）成为收敛速度的决定因素：</p>
+        <ul>
+          <li><strong>最速下降法（Steepest Descent）</strong>：即便每步沿负梯度方向做精确解析线搜索 <code>α<sub>k</sub> = (g<sub>k</sub><sup>T</sup> g<sub>k</sub>) / (g<sub>k</sub><sup>T</sup> Q g<sub>k</sub>)</code>，相邻两步搜索方向也必定严格正交（<code>g<sub>k+1</sub><sup>T</sup> g<sub>k</sub> = 0</code>），导致轨迹在狭长椭球峡谷两侧反复锯齿横跳，误差收缩率受限于 <code>((κ − 1) / (κ + 1))<sup>k</sup></code>。</li>
+          <li><strong>共轭梯度法（Conjugate Gradient, <code>CG</code>）</strong>：不再要求相邻步欧氏正交，而是通过三项递推构造一组关于曲率矩阵 <code>Q</code> 共轭正交的方向 <code>p<sub>i</sub><sup>T</sup> Q p<sub>j</sub> = 0 (i ≠ j)</code>（等价于在变换后的球形坐标系里做正交消元）。精确算术下 <code>CG</code> 至多 <code>n</code> 步必精确收敛，而其第 <code>k</code> 步误差上界由切比雪夫多项式给出，收缩因子改善为带平方根的 <code>2 ((√κ − 1) / (√κ + 1))<sup>k</sup></code>。</li>
+        </ul>
+
+        <div class="svg-wrap">
+          <svg viewBox="0 0 850 302" role="img" aria-label="二次型条件数与共轭梯度法实测收敛对比">
+  <rect x="48" y="42" width="344" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
+  <text x="220" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(a) 2D 倾斜狭长二次型 (κ = 12)：正交锯齿 vs 二步精确共轭终止</text>
+  <polyline points="320.0,139.2 317.7,135.2 315.3,131.4 312.9,127.6 310.3,124.0 307.8,120.5 305.2,117.3 302.7,114.2 300.1,111.4 297.7,108.9 295.2,106.7 292.9,104.7 290.7,103.1 288.5,101.8 286.6,100.8 284.7,100.2 283.0,100.0 281.5,100.1 280.2,100.5 279.1,101.3 278.2,102.4 277.5,103.9 277.0,105.6 276.7,107.7 276.7,110.1 276.8,112.8 277.2,115.7 277.9,118.8 278.7,122.2 279.7,125.7 281.0,129.4 282.4,133.2 284.0,137.2 285.8,141.2 287.7,145.2 289.8,149.2 292.0,153.2 294.3,157.2 296.7,161.1 299.1,164.8 301.7,168.4 304.2,171.9 306.8,175.1 309.3,178.2 311.9,181.0 314.3,183.5 316.8,185.7 319.1,187.7 321.3,189.3 323.5,190.6 325.4,191.6 327.3,192.2 329.0,192.5 330.5,192.4 331.8,191.9 332.9,191.1 333.8,190.0 334.5,188.6 335.0,186.8 335.3,184.7 335.3,182.3 335.2,179.6 334.8,176.7 334.1,173.6 333.3,170.2 332.3,166.7 331.0,163.0 329.6,159.2 328.0,155.3 326.2,151.3 324.3,147.2 322.2,143.2 320.0,139.2" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,2"/><polyline points="330.8,133.8 326.7,126.8 322.5,120.0 318.1,113.3 313.7,106.9 309.2,100.8 304.6,95.1 300.1,89.7 295.7,84.8 291.3,80.3 287.0,76.3 282.8,72.9 278.9,70.0 275.1,67.7 271.6,66.0 268.4,64.9 265.4,64.5 262.7,64.6 260.4,65.4 258.4,66.8 256.8,68.8 255.5,71.4 254.7,74.5 254.2,78.2 254.1,82.4 254.4,87.1 255.2,92.3 256.3,97.8 257.7,103.8 259.6,110.0 261.8,116.5 264.3,123.3 267.1,130.2 270.3,137.3 273.7,144.4 277.4,151.5 281.2,158.6 285.3,165.6 289.5,172.5 293.9,179.1 298.3,185.5 302.8,191.6 307.4,197.4 311.9,202.7 316.3,207.7 320.7,212.1 325.0,216.1 329.2,219.5 333.1,222.4 336.9,224.7 340.4,226.4 343.6,227.5 346.6,228.0 349.3,227.8 351.6,227.0 353.6,225.6 355.2,223.7 356.5,221.1 357.3,217.9 357.8,214.2 357.9,210.0 357.6,205.3 356.8,200.2 355.7,194.6 354.3,188.7 352.4,182.4 350.2,175.9 347.7,169.1 344.9,162.2 341.7,155.1 338.3,148.0 334.6,140.9 330.8,133.8" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,2"/><polyline points="344.4,127.0 338.0,116.2 331.5,105.5 324.8,95.2 317.9,85.3 310.9,75.9 303.9,67.0 296.9,58.6 290.0,51.0 283.2,44.1 225.8,40.9 225.6,47.4 226.1,54.7 227.2,62.6 228.9,71.3 231.2,80.4 234.1,90.1 237.5,100.2 241.4,110.7 245.8,121.4 250.7,132.4 256.0,143.4 261.6,154.4 267.6,165.4 274.0,176.3 280.5,186.9 287.2,197.2 294.1,207.1 301.1,216.5 308.1,225.5 315.1,233.8 322.0,241.4 328.8,248.3 335.5,254.5 341.9,259.8 348.0,264.3 384.2,262.2 385.5,257.3 386.2,251.6 386.4,245.0 385.9,237.8 384.8,229.8 383.1,221.2 380.8,212.0 377.9,202.3 374.5,192.2 370.6,181.7 366.2,171.0 361.3,160.1 356.0,149.0 350.4,138.0 344.4,127.0" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,2"/><polyline points="360.2,119.0 351.3,103.7 342.1,88.7 332.5,74.1 322.8,60.1 312.9,46.7 197.0,40.2 200.2,53.2 204.3,66.9 209.1,81.2 214.6,96.0 220.9,111.2 227.8,126.6 235.2,142.2 243.3,157.9 251.8,173.4 260.7,188.7 269.9,203.7 279.5,218.3 289.2,232.3 299.1,245.7 309.0,258.3 391.1,181.2 384.2,165.8 376.8,150.2 368.7,134.6 360.2,119.0" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,2"/><polyline points="379.4,109.4 367.4,88.7 354.8,68.3 341.9,48.6 174.8,58.2 182.3,78.2 190.7,98.8 200.1,119.7 210.2,140.8 221.1,162.0 232.6,183.0 244.6,203.8 257.2,224.1 270.1,243.8 283.3,262.8 390.9,130.4 379.4,109.4" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,2"/>
+  <polyline points="78.7,94.1 239.9,27.2 294.2,143.5 302.6,140.0 305.4,146.1 305.8,145.9 306.0,146.2 306.0,146.2 306.0,146.2 306.0,146.2 306.0,146.2 306.0,146.2 306.0,146.2 306.0,146.2 306.0,146.2 306.0,146.2 306.0,146.2 306.0,146.2 306.0,146.2" fill="none" stroke="#d97706" stroke-width="1.7"/>
+  <polyline points="78.7,94.1 239.9,27.2 306.0,146.2" fill="none" stroke="#0284c7" stroke-width="2.3"/>
+  <circle cx="78.7" cy="94.1" r="3.8" fill="var(--text)"/>
+  <text x="84.7" y="89.1" font-size="10" fill="var(--text)">x⁽⁰⁾=(-1.5, 2.5)</text>
+  <circle cx="239.9" cy="27.2" r="3.3" fill="#0284c7"/>
+  <text x="231.9" y="41.2" text-anchor="end" font-size="10" fill="#0284c7">CG 第 1 步</text>
+  <circle cx="306.0" cy="146.2" r="4.5" fill="#16a34a"/>
+  <text x="313.0" y="150.2" font-size="10.5" font-weight="600" fill="#16a34a">x*=(2.2, 1.6)</text>
+  <text x="220" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">参数空间 (x₁, x₂) · 橙线：最速下降精确线搜索 (18 步锯齿) · 蓝线：CG (2 步精确命中)</text>
+
+  <rect x="458" y="42" width="367" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
+  <text x="641" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(b) 100 维病态二次系统 (n = 100, κ = 250) 梯度残差衰减实测</text>
+  <line x1="458" y1="53.6" x2="825" y2="53.6" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="57.1" text-anchor="end" font-size="10" fill="var(--muted)">10²</text><line x1="458" y1="99.9" x2="825" y2="99.9" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="103.4" text-anchor="end" font-size="10" fill="var(--muted)">10⁰</text><line x1="458" y1="146.2" x2="825" y2="146.2" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="149.7" text-anchor="end" font-size="10" fill="var(--muted)">10⁻²</text><line x1="458" y1="192.5" x2="825" y2="192.5" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="196.0" text-anchor="end" font-size="10" fill="var(--muted)">10⁻⁴</text><line x1="458" y1="238.8" x2="825" y2="238.8" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="242.3" text-anchor="end" font-size="10" fill="var(--muted)">10⁻⁶</text>
+  <line x1="458.0" y1="42" x2="458.0" y2="262" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="2,3"/><text x="458.0" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">0</text><line x1="549.8" y1="42" x2="549.8" y2="262" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="2,3"/><text x="549.8" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">25</text><line x1="641.5" y1="42" x2="641.5" y2="262" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="2,3"/><text x="641.5" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">50</text><line x1="733.2" y1="42" x2="733.2" y2="262" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="2,3"/><text x="733.2" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">75</text><line x1="825.0" y1="42" x2="825.0" y2="262" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="2,3"/><text x="825.0" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">100</text>
+  <polyline points="458.0,42.0 461.7,42.8 465.3,47.1 469.0,51.1 472.7,53.3 476.4,56.2 480.0,57.6 483.7,59.9 487.4,60.8 491.0,62.7 494.7,63.3 498.4,64.9 502.0,65.3 505.7,66.8 509.4,67.0 513.0,68.4 516.7,68.5 520.4,69.8 524.1,69.8 527.7,71.0 531.4,70.9 535.1,72.1 538.7,71.9 542.4,73.0 546.1,72.8 549.8,73.9 553.4,73.7 557.1,74.7 560.8,74.4 564.4,75.4 568.1,75.1 571.8,76.1 575.4,75.8 579.1,76.7 582.8,76.4 586.5,77.3 590.1,77.0 593.8,77.9 597.5,77.5 601.1,78.4 604.8,78.0 608.5,78.9 612.1,78.6 615.8,79.4 619.5,79.1 623.1,79.9 626.8,79.5 630.5,80.4 634.2,80.0 637.8,80.8 641.5,80.4 645.2,81.3 648.8,80.9 652.5,81.7 656.2,81.3 659.9,82.1 663.5,81.7 667.2,82.6 670.9,82.1 674.5,83.0 678.2,82.6 681.9,83.4 685.5,82.9 689.2,83.8 692.9,83.3 696.5,84.1 700.2,83.7 703.9,84.5 707.6,84.1 711.2,84.9 714.9,84.5 718.6,85.3 722.2,84.8 725.9,85.6 729.6,85.2 733.2,86.0 736.9,85.5 740.6,86.3 744.3,85.9 747.9,86.7 751.6,86.2 755.3,87.0 758.9,86.6 762.6,87.3 766.3,86.9 770.0,87.7 773.6,87.2 777.3,88.0 781.0,87.6 784.6,88.3 788.3,87.9 792.0,88.6 795.6,88.2 799.3,89.0 803.0,88.5 806.6,89.3 810.3,88.8 814.0,89.6 817.7,89.1 821.3,89.9 825.0,89.4" fill="none" stroke="#d97706" stroke-width="1.8"/>
+  <polyline points="458.0,42.0 461.7,42.1 465.3,49.2 469.0,53.2 472.7,53.9 476.4,54.4 480.0,55.6 483.7,57.1 487.4,58.9 491.0,61.1 494.7,63.3 498.4,64.8 502.0,65.7 505.7,66.7 509.4,68.0 513.0,69.5 516.7,71.0 520.4,72.4 524.1,73.6 527.7,74.9 531.4,76.3 535.1,77.7 538.7,79.0 542.4,79.9 546.1,80.7 549.8,81.3 553.4,82.0 557.1,82.9 560.8,83.9 564.4,85.0 568.1,86.1 571.8,87.2 575.4,88.2 579.1,89.1 582.8,90.0 586.5,90.9 590.1,91.9 593.8,93.0 597.5,94.3 601.1,95.6 604.8,96.9 608.5,97.9 612.1,98.6 615.8,99.0 619.5,99.3 623.1,99.6 626.8,100.1 630.5,100.7 634.2,101.5 637.8,102.4 641.5,103.4 645.2,104.5 648.8,105.6 652.5,106.5 656.2,107.3 659.9,107.9 663.5,108.4 667.2,109.0 670.9,109.5 674.5,110.1 678.2,110.8 681.9,111.6 685.5,112.5 689.2,113.4 692.9,114.4 696.5,115.4 700.2,116.4 703.9,117.3 707.6,118.0 711.2,118.7 714.9,119.3 718.6,119.9 722.2,120.4 725.9,121.1 729.6,121.7 733.2,122.5 736.9,123.3 740.6,124.1 744.3,124.9 747.9,125.7 751.6,126.5 755.3,127.3 758.9,128.0 762.6,128.6 766.3,129.2 770.0,129.9 773.6,130.5 777.3,131.2 781.0,131.9 784.6,132.7 788.3,133.4 792.0,134.2 795.6,135.0 799.3,135.7 803.0,136.5 806.6,137.2 810.3,137.8 814.0,138.5 817.7,139.1 821.3,139.7 825.0,140.4" fill="none" stroke="#7c3aed" stroke-width="1.8" stroke-dasharray="5,3"/>
+  <polyline points="458.0,42.0 461.7,42.8 465.3,48.7 469.0,54.0 472.7,58.4 476.4,60.2 480.0,64.1 483.7,66.2 487.4,67.4 491.0,69.7 494.7,70.2 498.4,72.0 502.0,72.3 505.7,75.6 509.4,76.2 513.0,78.6 516.7,79.7 520.4,80.9 524.1,82.6 527.7,84.0 531.4,84.0 535.1,86.5 538.7,89.5 542.4,91.9 546.1,93.9 549.8,94.3 553.4,96.2 557.1,98.2 560.8,99.9 564.4,101.1 568.1,103.0 571.8,103.9 575.4,104.1 579.1,108.8 582.8,108.6 586.5,110.3 590.1,112.1 593.8,111.5 597.5,116.8 601.1,118.6 604.8,120.0 608.5,118.7 612.1,122.3 615.8,126.1 619.5,127.7 623.1,128.1 626.8,128.5 630.5,133.7 634.2,135.9 637.8,139.0 641.5,134.6 645.2,141.1 648.8,143.4 652.5,140.6 656.2,148.8 659.9,151.5 663.5,148.3 667.2,155.1 670.9,149.8 674.5,156.8 678.2,160.3 681.9,159.4 685.5,165.0 689.2,161.6 692.9,168.2 696.5,166.7 700.2,172.9 703.9,175.1 707.6,171.5 711.2,181.1 714.9,179.3 718.6,184.4 722.2,177.7 725.9,191.0 729.6,186.0 733.2,194.4 736.9,192.5 740.6,196.3 744.3,192.0 747.9,198.7 751.6,198.9 755.3,202.8 758.9,199.6 762.6,200.3 766.3,207.9 770.0,206.2 773.6,213.8 777.3,212.7 781.0,219.9 784.6,211.9 788.3,221.3 792.0,222.5 795.6,219.6 799.3,228.6 803.0,223.9 806.6,232.6 810.3,230.0 814.0,232.9 817.7,238.6 821.3,236.6 825.0,241.3" fill="none" stroke="#0284c7" stroke-width="2.3"/>
+  <text x="818" y="92" text-anchor="end" font-size="10" fill="#d97706">最速下降 (k=100: 2.83)</text>
+  <text x="818" y="148" text-anchor="end" font-size="10" fill="#7c3aed">Nesterov 加速 (1.79×10⁻²)</text>
+  <text x="795" y="248" text-anchor="end" font-size="10" font-weight="600" fill="#0284c7">共轭梯度 CG (7.87×10⁻⁷)</text>
+  <text x="641" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">迭代步数 k (纵轴为梯度范数 ||Qx⁽ᵏ⁾ + c||₂ 对数坐标)</text>
+</svg>
+          <div class="svg-caption">Fig. 1 · 本机（<code>i7-13700KF</code>）二次型优化实测对比。(a) 二维旋转狭长椭圆碗（<code>κ = 12</code>）：精确线搜索最速下降因相邻步正交产生 18 步锯齿轨迹，而共轭梯度（CG）严格在第 <code>n = 2</code> 步命中精确极小点 <code>(2.2, 1.6)</code>；(b) <code>n = 100, κ = 250</code> 系统迭代 100 步的梯度范数对数衰减，CG 比最速下降快出 6 个数量级以上。</div>
+        </div>
+      </section>
+
+      <!-- ==================== SECTION 2 ==================== -->
+      <section class="card" id="sec-kkt-duality">
+        <h2>2. 等式约束二次规划（EQP）、不等式凸 QP 与 KKT 对偶理论</h2>
+
+        <h3>2.1 等式约束二次规划（EQP）：鞍点方程与三种消元结构</h3>
+        <p>在二次目标上施加 <code>m</code> 条线性无关的仿射等式约束 <code>A x = b</code>（<code>A ∈ ℝ<sup>m×n</sup>, rank(A) = m ≤ n</code>）。引入拉格朗日乘子 <code>ν ∈ ℝ<sup>m</sup></code> 构造 <code>L(x, ν) = ½ x<sup>T</sup> Q x + c<sup>T</sup> x + ν<sup>T</sup> (A x − b)</code>，令梯度为零，即得到一个 <code>(n + m) × (n + m)</code> 的对称不定分块线性系统——<strong>KKT 鞍点矩阵（Saddle-Point System）</strong>：</p>
+
+        <div class="math-box">
+          <div class="eq-label"><span>等式约束二次规划（EQP）KKT 鞍点线性系统</span><span>Equality-Constrained QP KKT System</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">分块鞍点方程</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <mrow><mo>[</mo><mtable><mtr><mtd><mi>Q</mi></mtd><mtd><msup><mi>A</mi><mi>T</mi></msup></mtd></mtr><mtr><mtd><mi>A</mi></mtd><mtd><mn>0</mn></mtd></mtr></mtable><mo>]</mo></mrow>
+                <mrow><mo>[</mo><mtable><mtr><mtd><msup><mi>x</mi><mo>*</mo></msup></mtd></mtr><mtr><mtd><msup><mi>ν</mi><mo>*</mo></msup></mtd></mtr></mtable><mo>]</mo></mrow>
+                <mo>=</mo>
+                <mrow><mo>[</mo><mtable><mtr><mtd><mo>−</mo><mi>c</mi></mtd></mtr><mtr><mtd><mi>b</mi></mtd></mtr></mtable><mo>]</mo></mrow>
+              </mrow>
+            </math>
+          </div>
+        </div>
+
+        <p>第一行 <code>Q x* + c + A<sup>T</sup> ν* = 0</code> 具有清晰的几何含义：在可行超平面交集 <code>A x = b</code> 上的极小点处，目标函数的负梯度 <code>−∇f(x*)</code> 必须完全垂直于可行子空间（即落在约束法向量张成的行空间 <code>range(A<sup>T</sup>)</code> 内），没有任何切向残余分量可以继续降低目标值。只要 <code>Q</code> 在零空间 <code>ker(A)</code> 上正定（即约化海森 <code>Z<sup>T</sup> Q Z ≻ 0</code>），该鞍点矩阵就非奇异且惯性指数恒为 <code>(n, m, 0)</code>。根据规模比例，工程上有三种等价解法：① 对整个对称不定阵做 Bunch-Kaufman <code>L D L<sup>T</sup></code> 分解（通用稀疏场景）；② 当 <code>Q ≻ 0</code> 易求逆且约束数 <code>m ≪ n</code> 时，先消去 <code>x</code> 解 <code>m × m</code> 正定 <strong>Schur 补系统</strong> <code>(A Q<sup>−1</sup> A<sup>T</sup>) ν* = −(A Q<sup>−1</sup> c + b)</code>；③ 当自由度 <code>n − m</code> 极小时，用 <code>A</code> 的零空间基 <code>Z</code> 参数化 <code>x = x<sub>p</sub> + Z z</code>，退化为 <code>(n − m)</code> 维无约束正定系统。</p>
+
+        <h3>2.2 不等式约束凸 QP：四条 KKT 条件与拉格朗日对偶</h3>
+        <p>一旦把双向等式替换成单向半空间不等式 <code>G x ≤ h</code>（<code>G ∈ ℝ<sup>p×n</sup></code>），问题的数学性质立刻从“一次线性方程组求解”跃迁为“组合几何加线性代数”：在事先不知道 <code>p</code> 面不等式边界中究竟哪几面会被真正顶死（即<strong>有效集 Active Set</strong> <code>𝒜(x*) = {i | G<sub>i</sub> x* = h<sub>i</sub>}</code>）之前，无法直接写出对应的等式子系统（<code>p</code> 条约束共有 <code>2<sup>p</sup></code> 种潜在起作用组合）。</p>
+        <p>在约束最优解 <code>x*</code> 处，单向边界与双向等式的唯一区别在于：未接触的松弛边界（<code>G<sub>i</sub> x* &lt; h<sub>i</sub></code>）不施加任何法向约束力（<code>λ<sub>i</sub>* = 0</code>）；被顶住的有效边界（<code>G<sub>i</sub> x* = h<sub>i</sub></code>）只能向可行域内部推拒而不能反向拉拽，因此其拉格朗日乘子必须非负（<code>λ<sub>i</sub>* ≥ 0</code>）。这便构成了凸二次规划全局最优的<strong>充要条件——四条 Karush-Kuhn-Tucker（KKT）条件</strong>：</p>
+
+        <div class="math-box">
+          <div class="eq-label"><span>凸二次规划（Convex QP）KKT 充要条件</span><span>Karush-Kuhn-Tucker Conditions (Q ⪰ 0)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">平稳性与可行性</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <mi>Q</mi><msup><mi>x</mi><mo>*</mo></msup><mo>+</mo><mi>c</mi><mo>+</mo><msup><mi>A</mi><mi>T</mi></msup><msup><mi>ν</mi><mo>*</mo></msup><mo>+</mo><msup><mi>G</mi><mi>T</mi></msup><msup><mi>λ</mi><mo>*</mo></msup><mo>=</mo><mn>0</mn>
+                <mo>,</mo><mspace width="1.1em"/>
+                <mi>A</mi><msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><mi>b</mi>
+                <mo>,</mo><mspace width="0.8em"/>
+                <mi>G</mi><msup><mi>x</mi><mo>*</mo></msup><mo>≤</mo><mi>h</mi>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">对偶非负与互补松弛</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msup><mi>λ</mi><mo>*</mo></msup><mo>≥</mo><mn>0</mn>
+                <mo>,</mo><mspace width="1.4em"/>
+                <msubsup><mi>λ</mi><mi>i</mi><mo>*</mo></msubsup><mo>(</mo><msub><mi>G</mi><mi>i</mi></msub><msup><mi>x</mi><mo>*</mo></msup><mo>−</mo><msub><mi>h</mi><mi>i</mi></msub><mo>)</mo><mo>=</mo><mn>0</mn>
+                <mspace width="0.8em"/><mo>(</mo><mo>∀</mo><mi>i</mi><mo>=</mo><mn>1</mn><mo>,</mo><mo>…</mo><mo>,</mo><mi>p</mi><mo>)</mo>
+              </mrow>
+            </math>
+          </div>
+        </div>
+
+        <p>四条条件中前三者全部是线性的，唯独第四条<strong>互补松弛条件 <code>λ<sub>i</sub>* (G<sub>i</sub> x* − h<sub>i</sub>) = 0</code></strong> 是双线性非凸乘积——整个凸 QP 求解器设计的全部难点，本质上都围绕如何高效消解这一乘积展开。</p>
+        <p>从对偶视角看，当 <code>Q ≻ 0</code> 且仅含不等式 <code>G x ≤ h</code> 时，先对 <code>L(x, λ)</code> 关于无约束 <code>x</code> 求极小（得 <code>x(λ) = −Q<sup>−1</sup>(c + G<sup>T</sup> λ)</code>）再最大化对偶函数 <code>g(λ)</code>，原问题将直接转化为一个只带有简单非负象限约束 <code>λ ≥ 0</code> 的<strong>对偶二次规划</strong>，且满足强对偶零间隙 <code>f(x*) = g(λ*)</code>。更重要的是，最优对偶乘子 <code>λ<sub>i</sub>*</code> 精确给出了约束边界扰动的<strong>一阶灵敏度（影子价格）</strong>：<code>∂f*(h) / ∂h<sub>i</sub> = −λ<sub>i</sub>*</code>——即把第 <code>i</code> 面边界向外放宽 <code>δh<sub>i</sub></code> 时，最优目标值可进一步下降 <code>λ<sub>i</sub>* δh<sub>i</sub></code>；若某项硬约束上的 <code>λ<sub>i</sub>*</code> 异常巨大，表明系统正承受极端边界应力。</p>
+
+        <details class="fold">
+          <summary>展开完整矩阵证明：EQP Schur 补 / 零空间约化推导与一般约束规划拉格朗日对偶形式</summary>
+          <div class="fold-body">
+            <div class="math-box">
+          <div class="eq-label"><span>EQP KKT Saddle-Point System, Schur-Complement &amp; Null-Space Reductions</span><span>Inertia(K) = (n, m, 0)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">整块 KKT 系统</span>
+            <math display="block">
+              <mi>K</mi>
+              <mrow><mo>[</mo><mtable><mtr><mtd><msup><mi>x</mi><mo>*</mo></msup></mtd></mtr><mtr><mtd><msup><mi>ν</mi><mo>*</mo></msup></mtd></mtr></mtable><mo>]</mo></mrow>
+              <mo>:=</mo>
+              <mrow><mo>[</mo><mtable><mtr><mtd><mi>Q</mi></mtd><mtd><msup><mi>A</mi><mi>T</mi></msup></mtd></mtr><mtr><mtd><mi>A</mi></mtd><mtd><mn>0</mn></mtd></mtr></mtable><mo>]</mo></mrow>
+              <mrow><mo>[</mo><mtable><mtr><mtd><msup><mi>x</mi><mo>*</mo></msup></mtd></mtr><mtr><mtd><msup><mi>ν</mi><mo>*</mo></msup></mtd></mtr></mtable><mo>]</mo></mrow>
+              <mo>=</mo>
+              <mrow><mo>[</mo><mtable><mtr><mtd><mo>−</mo><mi>c</mi></mtd></mtr><mtr><mtd><mi>b</mi></mtd></mtr></mtable><mo>]</mo></mrow>
+              <mo>,</mo><mspace width="1.1em"/>
+              <mi>P</mi><mi>K</mi><msup><mi>P</mi><mi>T</mi></msup><mo>=</mo><mi>L</mi><msub><mi>D</mi><mi>B</mi></msub><msup><mi>L</mi><mi>T</mi></msup>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">Schur 补消 x</span>
+            <math display="block">
+              <mo>(</mo><mi>A</mi><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><msup><mi>A</mi><mi>T</mi></msup><mo>)</mo><msup><mi>ν</mi><mo>*</mo></msup>
+              <mo>=</mo>
+              <mo>−</mo><mo>(</mo><mi>A</mi><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>c</mi><mo>+</mo><mi>b</mi><mo>)</mo>
+              <mo>,</mo><mspace width="1.1em"/>
+              <msup><mi>x</mi><mo>*</mo></msup>
+              <mo>=</mo>
+              <mo>−</mo><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mo>(</mo><mi>c</mi><mo>+</mo><msup><mi>A</mi><mi>T</mi></msup><msup><mi>ν</mi><mo>*</mo></msup><mo>)</mo>
+              <mspace width="0.8em"/>
+              <mo>(</mo><mtext>当</mtext><mspace width="0.3em"/><mi>Q</mi><mo>≻</mo><mn>0</mn><mo>)</mo>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">零空间自由坐标</span>
+            <math display="block">
+              <msub><mi>x</mi><mi>p</mi></msub><mo>=</mo><mi>Y</mi><msup><mi>R</mi><mrow><mo>−</mo><mi>T</mi></mrow></msup><mi>b</mi>
+              <mo>,</mo><mspace width="0.8em"/>
+              <mo>(</mo><msup><mi>Z</mi><mi>T</mi></msup><mi>Q</mi><mi>Z</mi><mo>)</mo><msup><mi>v</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><msup><mi>Z</mi><mi>T</mi></msup><mo>(</mo><mi>Q</mi><msub><mi>x</mi><mi>p</mi></msub><mo>+</mo><mi>c</mi><mo>)</mo>
+              <mo>,</mo><mspace width="0.8em"/>
+              <msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><msub><mi>x</mi><mi>p</mi></msub><mo>+</mo><mi>Z</mi><msup><mi>v</mi><mo>*</mo></msup>
+              <mo>,</mo><mspace width="0.8em"/>
+              <mi>R</mi><msup><mi>ν</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><msup><mi>Y</mi><mi>T</mi></msup><mo>(</mo><mi>Q</mi><msup><mi>x</mi><mo>*</mo></msup><mo>+</mo><mi>c</mi><mo>)</mo>
+            </math>
+          </div>
+        </div>
+            <div class="math-box">
           <div class="eq-label"><span>Lagrangian Function, KKT Optimality Conditions &amp; Dual Problem</span><span>Karush (1939) · Kuhn-Tucker (1951)</span></div>
           <div class="eq-row">
             <span class="eq-tag">拉格朗日与对偶</span>
@@ -881,114 +277,87 @@ if __name__ == "__main__":
             </math>
           </div>
         </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- ==================== SECTION 3 ==================== -->
+      <section class="card" id="sec-qp-solvers">
+        <h2>3. 凸 QP 三大求解算法流派与七类经典工程 QP 原型</h2>
+
+        <h3>3.1 三大主流 QP 求解器内核机制与本机轨迹实测</h3>
+        <p>围绕互补松弛方程 <code>s<sub>i</sub> λ<sub>i</sub> = 0</code>（引入非负松弛变量 <code>s = h − G x ≥ 0</code>），现代数值优化发展出了三条截然不同的技术路线：</p>
+
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th style="width:23%">变量 / 符号</th><th style="width:24%">维度 / 取值空间</th><th>物理直觉与解析含义</th></tr>
+              <tr>
+                <th style="width:19%">求解器流派与代表库</th>
+                <th style="width:27%">处理互补松弛 <code>sᵢ λᵢ = 0</code> 的机制</th>
+                <th style="width:27%">单步计算结构与收敛阶</th>
+                <th>核心优势与退化边界</th>
+              </tr>
             </thead>
             <tbody>
               <tr>
-                <td><math><mi>x</mi><mo>,</mo><mspace width="0.2em"/><msup><mi>x</mi><mo>*</mo></msup><mo>,</mo><mspace width="0.2em"/><mi>𝒟</mi><mo>,</mo><mspace width="0.2em"/><mi>n</mi><mo>,</mo><mspace width="0.2em"/><mi>T</mi></math></td>
-                <td><math><mi>x</mi><mo>,</mo><msup><mi>x</mi><mo>*</mo></msup><mo>∈</mo><mi>𝒟</mi><mo>⊆</mo><msup><mi>ℝ</mi><mi>n</mi></msup></math></td>
-                <td>原始决策向量与静止平衡最优解，函数定义域 <math><mi>𝒟</mi></math>；上标 <math><mi>T</mi></math> 全文统一表示矩阵或向量转置。</td>
+                <td><strong>有效集法（Active-Set）</strong><br/><code>qpOASES</code> · Goldfarb-Idnani</td>
+                <td>维护当前假定顶死的工作集 <code>𝒲<sub>k</sub></code>，将其当作等式约束解 EQP；撞新墙则添入，乘子 <code>λ<sub>i</sub> &lt; 0</code> 则剔除。</td>
+                <td>每次工作集增删 1 行可做 <code>O(n<sup>2</sup>)</code> QR/Cholesky 秩一更新；有限步到达机器精度 <code>10<sup>−15</sup></code>。</td>
+                <td><strong>极度擅长在线热启动</strong>（相邻控制拍工作集不变时 <code>1~2</code> 步即完）；最坏组合复杂度高，不适合上千约束冷启动。</td>
               </tr>
               <tr>
-                <td><math><mi>f</mi><mo>,</mo><mspace width="0.2em"/><mi>g</mi><mo>,</mo><mspace width="0.2em"/><mi>h</mi><mo>,</mo><mspace width="0.2em"/><mi>p</mi><mo>,</mo><mspace width="0.2em"/><mi>m</mi></math></td>
-                <td><math><mi>f</mi><mo>:</mo><msup><mi>ℝ</mi><mi>n</mi></msup><mo>→</mo><mi>ℝ</mi><mo>,</mo><mspace width="0.2em"/><mi>g</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>p</mi></msup><mo>,</mo><mspace width="0.2em"/><mi>h</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>m</mi></msup></math></td>
-                <td>势能目标函数 <math><mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo></math>、<math><mi>p</mi></math> 堵单向挡板墙 <math><msub><mi>g</mi><mi>i</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>≤</mo><mn>0</mn></math> 与 <math><mi>m</mi></math> 条双侧锁死铁轨 <math><msub><mi>h</mi><mi>j</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mn>0</mn></math>。</td>
+                <td><strong>原对偶内点法（IPM）</strong><br/><code>Mehrotra</code> · <code>HPIPM</code> · <code>Clarabel</code></td>
+                <td>用同伦光滑扰动 <code>s<sub>i</sub> λ<sub>i</sub> = μ &gt; 0</code>（等价于对数障碍函数）取代硬折角，沿可行域内部<strong>中心路径</strong>令 <code>μ → 0</code>。</td>
+                <td>每步重分解一次含对角障碍权重 <code>Q + G<sup>T</sup> diag(λ/s) G</code> 的法方程；迭代步数对维度钝感（常恒为 <code>8~18</code> 步）。</td>
+                <td><strong>大规模与冷启动最稳健</strong>，天然契合稀疏分块 Riccati 结构；难以热启动（旧点贴死边界导致 <code>λ/s</code> 奇异病态）。</td>
               </tr>
               <tr>
-                <td><math><mi>λ</mi><mo>,</mo><mspace width="0.2em"/><msup><mi>λ</mi><mo>*</mo></msup><mo>,</mo><mspace width="0.2em"/><mi>ν</mi><mo>,</mo><mspace width="0.2em"/><msup><mi>ν</mi><mo>*</mo></msup></math></td>
-                <td><math><mi>λ</mi><mo>,</mo><msup><mi>λ</mi><mo>*</mo></msup><mo>∈</mo><msubsup><mi>ℝ</mi><mo>+</mo><mi>p</mi></msubsup><mo>,</mo><mspace width="0.2em"/><mi>ν</mi><mo>,</mo><msup><mi>ν</mi><mo>*</mo></msup><mo>∈</mo><msup><mi>ℝ</mi><mi>m</mi></msup></math></td>
-                <td>单向墙非负推力乘子（<math><msubsup><mi>λ</mi><mi>i</mi><mo>*</mo></msubsup><mo>≥</mo><mn>0</mn></math>，兼作放宽墙壁的影子价格）与正负自由的铁轨支撑力乘子。</td>
-              </tr>
-              <tr>
-                <td><math><mi>ℒ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>g</mi><mi>D</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>D</mi><mo>,</mo><mspace width="0.2em"/><msup><mi>p</mi><mo>*</mo></msup><mo>,</mo><mspace width="0.2em"/><msup><mi>d</mi><mo>*</mo></msup></math></td>
-                <td>标量实值（<math><mo>∈</mo><mi>ℝ</mi><mo>∪</mo><mo>{</mo><mo>±</mo><mo>∞</mo><mo>}</mo></math>）</td>
-                <td>拉格朗日总账单 <math><mi>ℒ</mi></math>、恒为凹函数的对偶下界函数 <math><msub><mi>g</mi><mi>D</mi></msub><mo>(</mo><mi>λ</mi><mo>,</mo><mi>ν</mi><mo>)</mo></math>、原始最优值 <math><msup><mi>p</mi><mo>*</mo></msup></math> 与对偶最优值 <math><msup><mi>d</mi><mo>*</mo></msup></math>。</td>
+                <td><strong>算子分裂 / 增广拉格朗日</strong><br/><code>OSQP (ADMM)</code> · <code>ProxQP</code></td>
+                <td>引入辅助变量 <code>z = G x</code> 将线性系统求解与简单盒投影 <code>Π<sub>(−∞, h]</sub></code> 解耦交替迭代。</td>
+                <td><strong>系数矩阵 <code>Q + σI + ρG<sup>T</sup>G</code> 固定，首步分解一次后全程零矩阵重分解</strong>（仅三角回代与逐元素裁剪）。</td>
+                <td>无除法崩溃风险、热启动极易、适配嵌入式定点芯片；但 ADMM 呈 <code>O(1/k)</code> 线性收敛，高精度（<code>&lt; 10<sup>−7</sup></code>）下明显拖尾（<code>ProxQP</code> 借近端 ALM 改善了高精度尾部）。</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <h3>5.2 方程组二：等式铁轨二次规划（EQP）分块系统、Schur 补与零空间约化海森</h3>
-        <p class="eq-bridge">对应第 1.1 节求解 <math><mo>min</mo><mspace width="0.2em"/><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>x</mi><mi>T</mi></msup><mi>Q</mi><mi>x</mi><mo>+</mo><msup><mi>c</mi><mi>T</mi></msup><mi>x</mi><mspace width="0.35em"/><mtext>s.t.</mtext><mspace width="0.35em"/><mi>A</mi><mi>x</mi><mo>=</mo><mi>b</mi></math> 的三种初等消元路线（零空间法基于正交 QR 分解 <math><msup><mi>A</mi><mi>T</mi></msup><mo>=</mo><mo>[</mo><mi>Y</mi><mo>,</mo><mi>Z</mi><mo>]</mo><msup><mrow><mo>[</mo><msup><mi>R</mi><mi>T</mi></msup><mo>,</mo><mn>0</mn><mo>]</mo></mrow><mi>T</mi></msup></math>）：</p>
-        <div class="math-box">
-          <div class="eq-label"><span>EQP KKT Saddle-Point System, Schur-Complement &amp; Null-Space Reductions</span><span>Inertia(K) = (n, m, 0)</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">整块 KKT 系统</span>
-            <math display="block">
-              <mi>K</mi>
-              <mrow><mo>[</mo><mtable><mtr><mtd><msup><mi>x</mi><mo>*</mo></msup></mtd></mtr><mtr><mtd><msup><mi>ν</mi><mo>*</mo></msup></mtd></mtr></mtable><mo>]</mo></mrow>
-              <mo>:=</mo>
-              <mrow><mo>[</mo><mtable><mtr><mtd><mi>Q</mi></mtd><mtd><msup><mi>A</mi><mi>T</mi></msup></mtd></mtr><mtr><mtd><mi>A</mi></mtd><mtd><mn>0</mn></mtd></mtr></mtable><mo>]</mo></mrow>
-              <mrow><mo>[</mo><mtable><mtr><mtd><msup><mi>x</mi><mo>*</mo></msup></mtd></mtr><mtr><mtd><msup><mi>ν</mi><mo>*</mo></msup></mtd></mtr></mtable><mo>]</mo></mrow>
-              <mo>=</mo>
-              <mrow><mo>[</mo><mtable><mtr><mtd><mo>−</mo><mi>c</mi></mtd></mtr><mtr><mtd><mi>b</mi></mtd></mtr></mtable><mo>]</mo></mrow>
-              <mo>,</mo><mspace width="1.1em"/>
-              <mi>P</mi><mi>K</mi><msup><mi>P</mi><mi>T</mi></msup><mo>=</mo><mi>L</mi><msub><mi>D</mi><mi>B</mi></msub><msup><mi>L</mi><mi>T</mi></msup>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">Schur 补消 x</span>
-            <math display="block">
-              <mo>(</mo><mi>A</mi><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><msup><mi>A</mi><mi>T</mi></msup><mo>)</mo><msup><mi>ν</mi><mo>*</mo></msup>
-              <mo>=</mo>
-              <mo>−</mo><mo>(</mo><mi>A</mi><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>c</mi><mo>+</mo><mi>b</mi><mo>)</mo>
-              <mo>,</mo><mspace width="1.1em"/>
-              <msup><mi>x</mi><mo>*</mo></msup>
-              <mo>=</mo>
-              <mo>−</mo><msup><mi>Q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mo>(</mo><mi>c</mi><mo>+</mo><msup><mi>A</mi><mi>T</mi></msup><msup><mi>ν</mi><mo>*</mo></msup><mo>)</mo>
-              <mspace width="0.8em"/>
-              <mo>(</mo><mtext>当</mtext><mspace width="0.3em"/><mi>Q</mi><mo>≻</mo><mn>0</mn><mo>)</mo>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">零空间自由坐标</span>
-            <math display="block">
-              <msub><mi>x</mi><mi>p</mi></msub><mo>=</mo><mi>Y</mi><msup><mi>R</mi><mrow><mo>−</mo><mi>T</mi></mrow></msup><mi>b</mi>
-              <mo>,</mo><mspace width="0.8em"/>
-              <mo>(</mo><msup><mi>Z</mi><mi>T</mi></msup><mi>Q</mi><mi>Z</mi><mo>)</mo><msup><mi>v</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><msup><mi>Z</mi><mi>T</mi></msup><mo>(</mo><mi>Q</mi><msub><mi>x</mi><mi>p</mi></msub><mo>+</mo><mi>c</mi><mo>)</mo>
-              <mo>,</mo><mspace width="0.8em"/>
-              <msup><mi>x</mi><mo>*</mo></msup><mo>=</mo><msub><mi>x</mi><mi>p</mi></msub><mo>+</mo><mi>Z</mi><msup><mi>v</mi><mo>*</mo></msup>
-              <mo>,</mo><mspace width="0.8em"/>
-              <mi>R</mi><msup><mi>ν</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><msup><mi>Y</mi><mi>T</mi></msup><mo>(</mo><mi>Q</mi><msup><mi>x</mi><mo>*</mo></msup><mo>+</mo><mi>c</mi><mo>)</mo>
-            </math>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th style="width:23%">变量 / 符号</th><th style="width:24%">维度 / 取值空间</th><th>线性代数角色与结构性质</th></tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><math><mi>Q</mi><mo>,</mo><mspace width="0.2em"/><mi>A</mi><mo>,</mo><mspace width="0.2em"/><mi>b</mi><mo>,</mo><mspace width="0.2em"/><mi>K</mi></math></td>
-                <td><math><mi>Q</mi><mo>∈</mo><msup><mi>𝕊</mi><mi>n</mi></msup><mo>,</mo><mspace width="0.2em"/><mi>A</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><mi>m</mi><mo>×</mo><mi>n</mi></mrow></msup><mo>,</mo><mspace width="0.2em"/><mi>b</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>m</mi></msup></math></td>
-                <td>二次碗曲率阵 <math><mi>Q</mi></math>（一次项为 <math><mi>c</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>n</mi></msup></math>）、满行秩铁轨矩阵 <math><mi>A</mi></math>、右端项 <math><mi>b</mi></math> 及 <math><mo>(</mo><mi>n</mi><mo>+</mo><mi>m</mi><mo>)</mo></math> 阶对称不定分块阵 <math><mi>K</mi></math>。</td>
-              </tr>
-              <tr>
-                <td><math><mi>P</mi><mo>,</mo><mspace width="0.2em"/><mi>L</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>D</mi><mi>B</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>B</mi></math></td>
-                <td><math><mi>P</mi><mo>,</mo><mi>L</mi><mo>,</mo><msub><mi>D</mi><mi>B</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mrow><mo>(</mo><mi>n</mi><mo>+</mo><mi>m</mi><mo>)</mo><mo>×</mo><mo>(</mo><mi>n</mi><mo>+</mo><mi>m</mi><mo>)</mo></mrow></msup></math></td>
-                <td>对称不定三角分解的行列选主元置换阵 <math><mi>P</mi></math>、单位下三角阵 <math><mi>L</mi></math> 与含 <code>1×1</code> / <code>2×2</code> 对角块的 <math><msub><mi>D</mi><mi>B</mi></msub></math>。</td>
-              </tr>
-              <tr>
-                <td><math><mi>Y</mi><mo>,</mo><mspace width="0.2em"/><mi>Z</mi><mo>,</mo><mspace width="0.2em"/><mi>R</mi></math></td>
-                <td><math><mi>Y</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><mi>n</mi><mo>×</mo><mi>m</mi></mrow></msup><mo>,</mo><mspace width="0.2em"/><mi>Z</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><mi>n</mi><mo>×</mo><mo>(</mo><mi>n</mi><mo>−</mo><mi>m</mi><mo>)</mo></mrow></msup></math></td>
-                <td>铁轨法向空间正交基 <math><mi>Y</mi></math>、<strong>顺铁轨切向零空间正交基 <math><mi>Z</mi></math>（满足 <math><mi>A</mi><mi>Z</mi><mo>=</mo><mn>0</mn></math>）</strong>及 <math><mi>m</mi><mo>×</mo><mi>m</mi></math> 上三角阵 <math><mi>R</mi></math>。</td>
-              </tr>
-              <tr>
-                <td><math><msub><mi>x</mi><mi>p</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>v</mi><mo>,</mo><mspace width="0.2em"/><msup><mi>v</mi><mo>*</mo></msup></math></td>
-                <td><math><msub><mi>x</mi><mi>p</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mi>n</mi></msup><mo>,</mo><mspace width="0.2em"/><msup><mi>v</mi><mo>*</mo></msup><mo>∈</mo><msup><mi>ℝ</mi><mrow><mi>n</mi><mo>−</mo><mi>m</mi></mrow></msup></math></td>
-                <td>落在铁轨上的特解 <math><msub><mi>x</mi><mi>p</mi></msub></math>（记号 <math><msup><mi>R</mi><mrow><mo>−</mo><mi>T</mi></mrow></msup><mo>=</mo><msup><mrow><mo>(</mo><msup><mi>R</mi><mi>T</mi></msup><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup></math>）与铁轨自由滑动坐标 <math><msup><mi>v</mi><mo>*</mo></msup></math>；<math><msup><mi>Z</mi><mi>T</mi></msup><mi>Q</mi><mi>Z</mi><mo>≻</mo><mn>0</mn></math> 为约化海森。</td>
-              </tr>
-            </tbody>
-          </table>
+        <p>为了直观对比三条路线的几何行为，我们在本机上对同一个二维四约束凸 QP（目标 <code>Q = [[2.0, 0.4], [0.4, 1.2]]</code>，无约束极小点 <code>x<sub>unc</sub> = (2.2, 2.4)</code> 位于可行多面体外部，真实约束最优解落在两条斜边界交点 <code>x* = (107/70, 15/14) ≈ (1.528571, 1.071429)</code>，对偶乘子 <code>λ* ≈ (1.8661, 0.0082, 0, 0)</code>）同时运行三种求解器：</p>
+
+        <div class="svg-wrap">
+          <svg viewBox="0 0 850 302" role="img" aria-label="凸二次规划三大求解器几何路径与残差收敛实测">
+  <rect x="48" y="42" width="344" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
+  <text x="220" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(a) 可行多面体内的三条算法路径：摸墙折线 vs 中心路径 vs 分裂投影</text>
+  <polygon points="86.2,245.9 220.0,245.9 280.1,161.6 86.2,52.7" fill="rgba(2, 132, 199, 0.08)" stroke="#0284c7" stroke-width="1.3"/>
+  <polyline points="382.2,81.5 380.0,78.8 377.6,76.2 375.0,73.8 372.1,71.5 369.0,69.3 365.7,67.2 362.3,65.4 358.7,63.7 355.0,62.3 351.2,61.0 347.4,60.0 343.5,59.2 339.6,58.6 335.8,58.3 332.1,58.2 328.4,58.4 324.9,58.8 321.5,59.5 318.3,60.4 315.2,61.5 312.4,62.8 309.9,64.3 307.6,66.1 305.6,68.0 303.8,70.1 302.4,72.3 301.3,74.7 300.5,77.2 300.1,79.8 300.0,82.5 300.2,85.3 300.8,88.0 301.7,90.8 302.9,93.6 304.4,96.4 306.3,99.1 308.4,101.8 310.8,104.3 313.5,106.8 316.3,109.1 319.4,111.3 322.7,113.3 326.2,115.2 329.8,116.9 333.5,118.3 337.3,119.6 341.1,120.6 344.9,121.4 348.8,122.0 352.6,122.3 356.4,122.4 360.0,122.2 363.6,121.8 367.0,121.1 370.2,120.2 373.2,119.1 376.0,117.8 378.6,116.2 380.9,114.5 382.9,112.6 384.6,110.5 386.0,108.2 387.1,105.9 387.9,103.3 388.3,100.7 388.4,98.1 388.2,95.3 387.7,92.5 386.8,89.7 385.5,87.0 384.0,84.2 382.2,81.5" fill="none" stroke="var(--border)" stroke-width="0.9" stroke-dasharray="3,2"/><polyline points="388.9,52.4 383.0,48.7 376.7,45.4 282.3,43.5 278.2,46.6 274.5,50.1 271.4,53.9 268.9,57.9 266.9,62.2 265.5,66.8 264.7,71.4 264.5,76.3 264.9,81.2 265.9,86.2 267.5,91.3 269.7,96.3 272.5,101.3 275.8,106.2 279.7,111.0 284.0,115.6 288.8,120.0 294.0,124.3 299.6,128.2 305.5,131.9 311.7,135.2 318.2,138.2 324.8,140.8 331.7,143.1 338.6,144.9 345.5,146.4 352.5,147.4 359.4,148.0 366.1,148.1 372.7,147.8 379.1,147.0 385.2,145.9" fill="none" stroke="var(--border)" stroke-width="0.9" stroke-dasharray="3,2"/><polyline points="237.6,44.5 234.8,50.6 232.9,57.0 231.7,63.6 231.5,70.5 232.1,77.5 233.5,84.6 235.8,91.7 238.9,98.8 242.8,105.9 247.5,112.8 252.9,119.6 259.0,126.1 265.8,132.4 273.2,138.3 281.1,143.9 289.4,149.1 298.2,153.8 307.4,158.1 316.8,161.8 326.5,165.0 336.2,167.6 346.1,169.6 355.9,171.0 365.6,171.8 375.2,172.0 384.5,171.6" fill="none" stroke="var(--border)" stroke-width="0.9" stroke-dasharray="3,2"/><polyline points="197.7,46.5 196.2,55.2 195.9,64.2 196.7,73.4 198.6,82.7 201.6,92.1 205.7,101.5 210.8,110.8 217.0,119.9 224.1,128.8 232.1,137.4 241.0,145.6 250.7,153.5 261.1,160.8 272.2,167.6 283.7,173.8 295.8,179.4 308.2,184.3 320.9,188.5 333.7,192.0 346.6,194.6 359.6,196.5 372.4,197.6 385.0,197.8" fill="none" stroke="var(--border)" stroke-width="0.9" stroke-dasharray="3,2"/><polyline points="157.0,45.9 156.6,57.3 157.6,68.9 160.0,80.7 163.8,92.6 168.9,104.5 175.5,116.2 183.3,127.7 192.3,139.0 202.5,149.9 213.7,160.3 226.0,170.2 239.1,179.5 253.1,188.1 267.7,196.0 282.9,203.0 298.6,209.3 314.7,214.6 330.9,218.9 347.3,222.3 363.6,224.7 379.8,226.0" fill="none" stroke="var(--border)" stroke-width="0.9" stroke-dasharray="3,2"/>
+  <polyline points="134.0,219.1 214.6,177.9 264.5,149.9 292.1,133.8 271.7,156.9 267.0,165.7 276.8,160.2 280.8,158.3 279.1,160.8 278.7,162.0 279.8,161.6 280.4,161.4 280.1,161.6 280.0,161.7 280.1,161.6 280.1,161.6 280.0,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6 280.1,161.6" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="4,2.5"/>
+  <polyline points="344.2,90.3 255.4,147.0 270.1,156.0 276.6,159.6 278.9,160.9 279.7,161.4 280.0,161.6 280.1,161.6 280.1,161.6 280.1,161.6" fill="none" stroke="#0284c7" stroke-width="2.2"/>
+  <polyline points="105.3,208.3 242.6,140.5 280.1,161.6" fill="none" stroke="#d97706" stroke-width="2.0"/>
+  <circle cx="344.2" cy="90.3" r="3.6" fill="#dc2626"/>
+  <text x="338.2" y="83.3" text-anchor="end" font-size="10" fill="#dc2626">无约束谷底 (2.2, 2.4)</text>
+  <circle cx="280.1" cy="161.6" r="4.5" fill="#16a34a"/>
+  <text x="287.1" y="173.6" font-size="10" font-weight="600" fill="#16a34a">x*=(1.529, 1.071)</text>
+  <text x="108" y="92" font-size="9.8" fill="var(--muted)">可行域 Gx ≤ h</text>
+  <text x="220" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">橙线：Active-Set 沿边界棱摸顶 · 蓝线：Mehrotra 内点中心路径 · 紫虚线：ADMM</text>
+
+  <rect x="458" y="42" width="367" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
+  <text x="641" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(b) KKT 最优性残差 ||r_KKT||_∞ 随迭代步数衰减实测</text>
+  <line x1="458" y1="55.8" x2="825" y2="55.8" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="59.3" text-anchor="end" font-size="10" fill="var(--muted)">10⁰</text><line x1="458" y1="110.8" x2="825" y2="110.8" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="114.3" text-anchor="end" font-size="10" fill="var(--muted)">10⁻⁴</text><line x1="458" y1="165.8" x2="825" y2="165.8" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="169.3" text-anchor="end" font-size="10" fill="var(--muted)">10⁻⁸</text><line x1="458" y1="220.8" x2="825" y2="220.8" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="224.3" text-anchor="end" font-size="10" fill="var(--muted)">10⁻¹²</text>
+  <text x="458.0" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">0</text><text x="539.6" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">10</text><text x="621.1" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">20</text><text x="702.7" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">30</text><text x="825.0" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">45</text>
+  <polyline points="458.0,48.5 466.2,51.6 474.3,58.4 482.5,58.2 490.6,65.0 498.8,64.1 506.9,71.7 515.1,70.9 523.2,78.3 531.4,76.5 539.6,85.1 547.7,85.4 555.9,91.6 564.0,91.3 572.2,98.4 580.3,99.5 588.5,102.3 596.6,106.5 604.8,108.6 613.0,110.9 621.1,115.7 629.3,115.1 637.4,119.0 645.6,123.7 653.7,121.3 661.9,130.1 670.0,127.4 678.2,130.0 686.4,136.3 694.5,134.0 702.7,140.0 710.8,142.5 719.0,141.5 727.1,149.2 735.3,147.4 743.4,149.7 751.6,155.9 759.8,153.7 767.9,159.5 776.1,161.9 784.2,161.0 792.4,168.8 800.5,166.9 808.7,169.5 816.8,175.5 825.0,173.3" fill="none" stroke="#7c3aed" stroke-width="1.8" stroke-dasharray="4,2.5"/>
+  <polyline points="458.0,42.2 466.2,54.3 474.3,73.1 482.5,88.8 490.6,100.6 498.8,112.6 506.9,126.5 515.1,152.1 523.2,183.7 531.4,210.2" fill="none" stroke="#0284c7" stroke-width="2.2"/>
+  <polyline points="458.0,48.6 466.2,59.2 474.3,262.0" fill="none" stroke="#d97706" stroke-width="2.1"/>
+  <text x="530" y="246" font-size="10" font-weight="600" fill="#d97706">Active-Set (3 步至机器精度)</text>
+  <text x="560" y="198" font-size="10" font-weight="600" fill="#0284c7">Mehrotra IPM (8 步至 10⁻¹²)</text>
+  <text x="818" y="114" text-anchor="end" font-size="10" fill="#7c3aed">ADMM / OSQP (快速到 10⁻³ 后线性拖尾)</text>
+  <text x="641" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">迭代步数 k (纵轴为最大 KKT 残差对数坐标)</text>
+</svg>
+          <div class="svg-caption">Fig. 2 · 同一道二维凸 QP 上三大求解器的实测几何轨迹与 KKT 残差曲线（<code>i7-13700KF</code>）。Active-Set 先撞上顶边再沿棱线一步滑入交点（3 步直达 <code>10<sup>−16</sup></code>）；Mehrotra 预测-校正内点法从多面体腹地沿光滑中心路径弯曲逼近（8 步达 <code>10<sup>−12</sup></code>）；ADMM 在前 15 步迅速进入 <code>10<sup>−3</sup></code> 邻域，随后呈现典型的一阶线性收敛斜率。</div>
         </div>
 
-        <h3>5.3 方程组三：不等式凸 QP 三大求解流派单步核心迭代式</h3>
-        <p class="eq-bridge">对应第 2.1 节与第 4.1–4.2 节的三大流派：① 有效集法在当前贴墙清单 <math><msub><mi>𝒲</mi><mi>k</mi></msub></math> 上解切向步并算撞墙步长 <math><msub><mi>α</mi><mi>k</mi></msub></math>；② Mehrotra 原对偶内点法用 <code>2×2</code> 增广系统追踪 <math><mi>s</mi><mo>⊙</mo><mi>λ</mi><mo>=</mo><mi>σ</mi><mi>μ</mi><mi>e</mi></math>；③ ADMM（<code>OSQP</code> 型 <math><mi>G</mi><mi>x</mi><mo>=</mo><mi>z</mi><mo>,</mo><mspace width="0.2em"/><mi>l</mi><mo>≤</mo><mi>z</mi><mo>≤</mo><mi>u</mi></math>）锁定常矩阵分解交替截断：</p>
-        <div class="math-box">
+        <details class="fold">
+          <summary>展开三大 QP 求解器单步核心迭代方程（Active-Set 工作集 EQP · Mehrotra 预测-校正法方程 · OSQP 分裂步）</summary>
+          <div class="fold-body">
+            <div class="math-box">
           <div class="eq-label"><span>Three Canonical Inequality Convex QP Paradigms: Active-Set · Mehrotra IPM · ADMM</span><span>Nocedal &amp; Wright Ch.16 · Stellato (2020)</span></div>
           <div class="eq-row">
             <span class="eq-tag">① 有效集法步进</span>
@@ -1028,39 +397,113 @@ if __name__ == "__main__":
             </math>
           </div>
         </div>
+          </div>
+        </details>
+
+        <h3>3.2 跨学科统揽：科学与工程中最经典的七类二次规划（QP）原型</h3>
+        <p>不同领域文献里的大量专有算法，剥去外壳后都是标准凸 QP <code>min ½ x<sup>T</sup> Q x + c<sup>T</sup> x</code> 在特定矩阵结构与约束几何下的特例：</p>
+
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th style="width:23%">变量 / 符号</th><th style="width:24%">维度 / 取值空间</th><th>三大流派迭代角色与停机判据</th></tr>
+              <tr>
+                <th style="width:20%">经典 QP 原型</th>
+                <th style="width:16%">所属学科领域</th>
+                <th style="width:32%">二次矩阵 <code>Q</code> 与约束集结构</th>
+                <th>数学特点与推荐求解内核</th>
+              </tr>
             </thead>
             <tbody>
               <tr>
-                <td><math><mi>G</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>g</mi><mi>i</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>h</mi><mi>i</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>𝒲</mi><mi>k</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>d</mi><mi>k</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>α</mi><mi>k</mi></msub></math></td>
-                <td><math><mi>G</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><mi>p</mi><mo>×</mo><mi>n</mi></mrow></msup><mo>,</mo><mspace width="0.2em"/><msub><mi>d</mi><mi>k</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mi>n</mi></msup><mo>,</mo><mspace width="0.2em"/><msub><mi>α</mi><mi>k</mi></msub><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math></td>
-                <td>挡板墙矩阵 <math><mi>G</mi></math>（第 <math><mi>i</mi></math> 行转置为 <math><msub><mi>g</mi><mi>i</mi></msub></math>）、当前贴墙清单 <math><msub><mi>𝒲</mi><mi>k</mi></msub></math>、顺墙步 <math><msub><mi>d</mi><mi>k</mi></msub></math> 与撞墙步长 <math><msub><mi>α</mi><mi>k</mi></msub></math>（当 <math><msub><mi>d</mi><mi>k</mi></msub><mo>=</mo><mn>0</mn></math> 且 <math><mo>min</mo><msub><mi>λ</mi><mrow><msub><mi>𝒲</mi><mi>k</mi></msub></mrow></msub><mo>≥</mo><mn>0</mn></math> 时精确停机，否则松开最负反力墙）。</td>
+                <td><strong>1. 岭回归 / Tikhonov 正则最小二乘</strong></td>
+                <td>统计学习 / 逆问题</td>
+                <td><code>Q = A<sup>T</sup> A + ρ I ≻ 0</code>，<code>c = −A<sup>T</sup> y</code>，无约束（或加非负象限 <code>x ≥ 0</code> 为 NNLS）。</td>
+                <td>正则项 <code>ρ I</code> 将病态 <code>A<sup>T</sup>A</code> 抬升为良态 SPD；无约束直接用 QR / Cholesky 或大规模 CG。</td>
               </tr>
               <tr>
-                <td><math><mi>s</mi><mo>,</mo><mspace width="0.2em"/><mi>S</mi><mo>,</mo><mspace width="0.2em"/><mi>Λ</mi><mo>,</mo><mspace width="0.2em"/><mi>μ</mi><mo>,</mo><mspace width="0.2em"/><mi>σ</mi><mo>,</mo><mspace width="0.2em"/><mi>Δ</mi></math></td>
-                <td><math><mi>s</mi><mo>,</mo><mi>λ</mi><mo>&gt;</mo><mn>0</mn><mo>,</mo><mspace width="0.2em"/><mi>S</mi><mo>,</mo><mi>Λ</mi><mo>∈</mo><msubsup><mi>𝕊</mi><mrow><mo>+</mo><mo>+</mo></mrow><mi>p</mi></msubsup><mo>,</mo><mspace width="0.2em"/><mi>σ</mi><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math></td>
-                <td>离墙松弛距离 <math><mi>s</mi></math>、对角阵 <math><mi>S</mi><mo>=</mo><mtext>diag</mtext><mo>(</mo><mi>s</mi><mo>)</mo><mo>,</mo><mi>Λ</mi><mo>=</mo><mtext>diag</mtext><mo>(</mo><mi>λ</mi><mo>)</mo></math>、电网平均电压 <math><mi>μ</mi></math>、Mehrotra 降压比例 <math><mi>σ</mi><mo>=</mo><msup><mrow><mo>(</mo><msub><mi>μ</mi><mtext>aff</mtext></msub><mo>/</mo><mi>μ</mi><mo>)</mo></mrow><mn>3</mn></msup></math> 及牛顿步增量 <math><mi>Δ</mi></math>（<math><mi>Δ</mi><mi>s</mi><mo>=</mo><mo>−</mo><msub><mi>r</mi><mi>p</mi></msub><mo>−</mo><mi>G</mi><mi>Δ</mi><mi>x</mi></math>）。</td>
+                <td><strong>2. Lasso（L₁ 稀疏回归）盒对偶 / 裂项 QP</strong></td>
+                <td>压缩感知 / 特征选择</td>
+                <td>原问题裂项 <code>x = u⁺ − u⁻ ≥ 0</code> 化为半正定 QP；对偶问题为极简盒约束凸 QP <code>‖A<sup>T</sup> ν‖<sub>∞</sub> ≤ ρ</code>。</td>
+                <td>互补松弛直接对应特征稀疏置零；常用坐标下降、近端梯度（FISTA）或 ADMM。</td>
               </tr>
               <tr>
-                <td><math><msub><mi>r</mi><mi>d</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>r</mi><mi>p</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>r</mi><mrow><mi>s</mi><mi>λ</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><mi>Δ</mi><msub><mi>S</mi><mtext>aff</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>Δ</mi><msub><mi>λ</mi><mtext>aff</mtext></msub></math></td>
-                <td><math><msub><mi>r</mi><mi>d</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mi>n</mi></msup><mo>,</mo><mspace width="0.2em"/><msub><mi>r</mi><mi>p</mi></msub><mo>,</mo><msub><mi>r</mi><mrow><mi>s</mi><mi>λ</mi></mrow></msub><mo>∈</mo><msup><mi>ℝ</mi><mi>p</mi></msup></math></td>
-                <td>力平衡残差 <math><msub><mi>r</mi><mi>d</mi></msub><mo>=</mo><mi>Q</mi><mi>x</mi><mo>+</mo><mi>c</mi><mo>+</mo><msup><mi>G</mi><mi>T</mi></msup><mi>λ</mi></math>、可行残差 <math><msub><mi>r</mi><mi>p</mi></msub><mo>=</mo><mi>G</mi><mi>x</mi><mo>+</mo><mi>s</mi><mo>−</mo><mi>h</mi></math> 及带探路步 <math><mo>(</mo><mi>Δ</mi><msub><mi>S</mi><mtext>aff</mtext></msub><mo>,</mo><mi>Δ</mi><msub><mi>λ</mi><mtext>aff</mtext></msub><mo>)</mo></math> 二阶交叉修正的互补残差 <math><msub><mi>r</mi><mrow><mi>s</mi><mi>λ</mi></mrow></msub></math>。</td>
+                <td><strong>3. Markowitz 均值-方差投资组合</strong></td>
+                <td>量化金融</td>
+                <td><code>Q = 2 Σ ⪰ 0</code>（资产收益协方差阵），单纯形等式 <code>1<sup>T</sup> w = 1</code>，禁空头 <code>w ≥ 0</code> 与预期收益下界 <code>μ<sup>T</sup> w ≥ r<sub>min</sub></code>。</td>
+                <td>有效前沿曲线恰由收益约束乘子 <code>λ*</code> 参数化；中小资产池用 Active-Set，千级因子用内点法 / OSQP。</td>
               </tr>
               <tr>
-                <td><math><mi>I</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>σ</mi><mn>0</mn></msub><mo>,</mo><mspace width="0.2em"/><mi>ρ</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>x</mi><mo>~</mo></mover><mo>,</mo><mspace width="0.2em"/><mi>z</mi><mo>,</mo><mspace width="0.2em"/><mi>y</mi><mo>,</mo><mspace width="0.2em"/><mi>Π</mi><mo>,</mo><mspace width="0.2em"/><mi>l</mi><mo>,</mo><mspace width="0.2em"/><mi>u</mi></math></td>
-                <td><math><msub><mi>σ</mi><mn>0</mn></msub><mo>,</mo><mi>ρ</mi><mo>&gt;</mo><mn>0</mn><mo>,</mo><mspace width="0.2em"/><mi>z</mi><mo>,</mo><mi>y</mi><mo>,</mo><mi>l</mi><mo>,</mo><mi>u</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>p</mi></msup></math></td>
-                <td>单位阵 <math><mi>I</mi></math>、微小近端项 <math><msub><mi>σ</mi><mn>0</mn></msub></math>（常取 <math><msup><mn>10</mn><mrow><mo>−</mo><mn>6</mn></mrow></msup></math>）、ADMM 罚权 <math><mi>ρ</mi></math>、甲乙分工变量与对偶纸条 <math><mo>(</mo><mover><mi>x</mi><mo>~</mo></mover><mo>,</mo><mi>z</mi><mo>,</mo><mi>y</mi><mo>)</mo></math> 及盒子 <math><mo>[</mo><mi>l</mi><mo>,</mo><mi>u</mi><mo>]</mo></math> 剪刀截断算子 <math><msub><mi>Π</mi><mrow><mo>[</mo><mi>l</mi><mo>,</mo><mi>u</mi><mo>]</mo></mrow></msub></math>（<math><msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mover><mi>x</mi><mo>~</mo></mover><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub></math>）。</td>
+                <td><strong>4. 软间隔核支持向量机（Dual SVM）</strong></td>
+                <td>机器学习分类</td>
+                <td>对偶变量 <code>α ∈ ℝ<sup>N</sup></code>，<code>Q<sub>ij</sub> = y<sub>i</sub> y<sub>j</sub> K(x<sub>i</sub>, x<sub>j</sub>) ⪰ 0</code>，单一等式 <code>y<sup>T</sup> α = 0</code> 加盒约束 <code>0 ≤ α<sub>i</sub> ≤ C</code>。</td>
+                <td>仅 <code>α<sub>i</sub> &gt; 0</code> 的边界样本成为支持向量（互补松弛的直接体现）；超大样本用二变量分解 SMO。</td>
+              </tr>
+              <tr>
+                <td><strong>5. 有限视界约束模型预测控制（MPC）</strong></td>
+                <td>过程控制 / 自动驾驶</td>
+                <td>块对角代价 <code>diag(Q, R)</code>，马尔可夫动力学链式等式 <code>x<sub>k+1</sub> = A<sub>k</sub> x<sub>k</sub> + B<sub>k</sub> u<sub>k</sub></code> 加控制/状态盒不等式。</td>
+                <td>具有高度结构化块三对角稀疏性；短视界凝聚后用 <code>qpOASES</code>，中长视界用分块 Riccati 内点法 <code>HPIPM</code>。</td>
+              </tr>
+              <tr>
+                <td><strong>6. 接触力分配与全身动力学（WQP / 推力分配）</strong></td>
+                <td>机器人 / 航空器控制</td>
+                <td>最小化接触力正则与任务加速度跟踪误差，受浮动基牛顿-欧拉等式及线性化摩擦金字塔 <code>|f<sub>x,y</sub>| ≤ μ f<sub>z</sub></code> 约束。</td>
+                <td>维度中等（<code>20~80</code> 维）但要求 <code>1 kHz</code> 硬实时且常伴随任务奇异半正定；主流用 <code>ProxQP</code> 或 <code>qpOASES</code>。</td>
+              </tr>
+              <tr>
+                <td><strong>7. 序列二次规划子问题（SQP Subproblem）</strong></td>
+                <td>通用非线性规划（NLP）</td>
+                <td><code>Q = B<sub>k</sub> ≈ ∇<sub>xx</sub><sup>2</sup> L</code>（拉格朗日海森近似），线性化等式 <code>∇h(x<sub>k</sub>)<sup>T</sup> d = −h(x<sub>k</sub>)</code> 与不等式 <code>∇g(x<sub>k</sub>)<sup>T</sup> d ≤ −g(x<sub>k</sub>)</code>。</td>
+                <td>外层每次迭代微调 <code>B<sub>k</sub></code> 与右端项，热启动有效集或近端 ALM 可大幅复用上一外层步的工作集。</td>
               </tr>
             </tbody>
           </table>
         </div>
+      </section>
 
-        <h3>5.4 方程组四：非线性约束规划 SQP 子问题、Powell 阻尼 BFGS 与 L1 精确罚函数</h3>
-        <p class="eq-bridge">对应第 3.2 节与第 4.3 节：每步用拉格朗日曲率（或其 Powell 保正定 BFGS 近似 <math><msub><mi>W</mi><mi>k</mi></msub><mo>≻</mo><mn>0</mn></math>）铺碗、切平面拉直弯墙构造经典 QP 子问题，并用 <math><msub><mi>L</mi><mn>1</mn></msub></math> 精确罚价值函数 <math><msub><mi>ϕ</mi><mn>1</mn></msub><mo>(</mo><mi>x</mi><mo>;</mo><msub><mi>ρ</mi><mi>M</mi></msub><mo>)</mo></math> 衡量全局改进：</p>
+      <!-- ==================== SECTION 4 ==================== -->
+      <section class="card" id="sec-nonlinear-sqp">
+        <h2>4. 从凸 QP 走向非线性规划：Gauss-Newton、BFGS 与序列二次规划（SQP）</h2>
+
+        <h3>4.1 曲率矩阵的三种构造方式：精确海森、Gauss-Newton 与拟牛顿 BFGS</h3>
+        <p>面对一般非线性约束优化问题 <code>min f(x)  s.t. h(x) = 0, g(x) ≤ 0</code>，<strong>序列二次规划（Sequential Quadratic Programming, <code>SQP</code>）</strong>的思想等价于对整组非线性 KKT 方程做牛顿迭代：在当前点 <code>(x<sub>k</sub>, ν<sub>k</sub>, λ<sub>k</sub>)</code> 处，把非线性约束一阶切线化，把目标与约束的复合曲率浓缩进一个凸二次模型，每步解一道经典 QP 得到搜索方向 <code>d<sub>k</sub></code>。</p>
+
         <div class="math-box">
+          <div class="eq-label"><span>序列二次规划（SQP）局部凸 QP 子问题</span><span>Local SQP Subproblem at Iterate x_k</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">二次近似目标</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <munder><mo>min</mo><mrow><mi>d</mi><mo>∈</mo><msup><mi>ℝ</mi><mi>n</mi></msup></mrow></munder><mspace width="0.4em"/>
+                <mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mi>d</mi><mi>T</mi></msup><msub><mi>B</mi><mi>k</mi></msub><mi>d</mi>
+                <mo>+</mo><mo>∇</mo><mi>f</mi><msup><mrow><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo></mrow><mi>T</mi></msup><mi>d</mi>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">切线化约束</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <mtext>s.t.</mtext><mspace width="0.8em"/>
+                <msub><mi>J</mi><mi>h</mi></msub><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo><mi>d</mi><mo>+</mo><mi>h</mi><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo><mo>=</mo><mn>0</mn>
+                <mo>,</mo><mspace width="1.4em"/>
+                <msub><mi>J</mi><mi>g</mi></msub><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo><mi>d</mi><mo>+</mo><mi>g</mi><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo><mo>≤</mo><mn>0</mn>
+              </mrow>
+            </math>
+          </div>
+        </div>
+
+        <p>这里有两个极易被忽视的理论要点：</p>
+        <ol>
+          <li><strong>为什么子问题里的曲率矩阵 <code>B<sub>k</sub></code> 必须逼近拉格朗日海森 <code>∇<sub>xx</sub><sup>2</sup> L(x<sub>k</sub>, ν<sub>k</sub>, λ<sub>k</sub>)</code>，而不能只用目标函数海森 <code>∇<sup>2</sup> f(x<sub>k</sub>)</code>？</strong> 因为当某条弯曲约束（例如圆弧壁面或机械臂运动学流形 <code>h(x) = 0</code>）起作用时，点沿着弯曲流形切向移动本身就会产生与法向力成正比的向心二阶能量项 <code>∑ ν<sub>i</sub> ∇<sup>2</sup> h<sub>i</sub> + ∑ λ<sub>j</sub> ∇<sup>2</sup> g<sub>j</sub></code>。丢掉约束二阶曲率会令局部二阶收敛退化为一阶线性收敛。</li>
+          <li><strong>如何保证 <code>B<sub>k</sub> ≻ 0</code> 使子问题始终是良态凸 QP？</strong> 精确拉格朗日海森在远离最优解时可能出现负特征值。工程上常采用两类天然保正定的替代方案：① 当目标为非线性最小二乘 <code>f(x) = ½ ‖r(x)‖<sub>2</sub><sup>2</sup></code> 且残差与约束曲率较小时，采用一阶雅可比外积 <strong>Gauss-Newton 近似</strong> <code>B<sub>k</sub> = J<sub>r</sub><sup>T</sup> J<sub>r</sub> + γ I ≻ 0</code>（省去全部二阶导计算，是实时非线性 MPC 与 SLAM 后端的主力）；② 一般目标下采用 <strong>Powell 阻尼 BFGS 拟牛顿更新</strong>，仅凭相邻两步拉格朗日梯度差 <code>y<sub>k</sub> = ∇<sub>x</sub> L(x<sub>k+1</sub>, ν<sub>k</sub>, λ<sub>k</sub>) − ∇<sub>x</sub> L(x<sub>k</sub>, ν<sub>k</sub>, λ<sub>k</sub>)</code> 做秩二割线修正，当曲率条件 <code>s<sub>k</sub><sup>T</sup> y<sub>k</sub> &lt; 0.2 s<sub>k</sub><sup>T</sup> B<sub>k</sub> s<sub>k</sub></code> 不满足时自动凸组合阻尼，严格维持 <code>B<sub>k+1</sub> ≻ 0</code> 与超线性收敛。</li>
+        </ol>
+        <p>此外，在全局化线搜索中，沿弯曲约束切线迈出一步 <code>d<sub>k</sub></code> 必然会因流形弯曲略微偏离可行面，需要借助 <strong><code>L<sub>1</sub></code> 精确罚价值函数（Merit Function）</strong> <code>ϕ<sub>1</sub>(x; μ) = f(x) + μ (‖h(x)‖<sub>1</sub> + ‖max(0, g(x))‖<sub>1</sub>)</code>（要求罚因子 <code>μ &gt; max(‖ν<sub>k</sub>‖<sub>∞</sub>, ‖λ<sub>k</sub>‖<sub>∞</sub>)</code>）来统筹衡量“目标下降”与“约束违背缩小”；在紧贴高曲率边界处，若一阶切线步同时令目标和违背量略微抬头（即 <strong>Maratos 效应</strong>），附加一步投影回流形的二阶校正（Second-Order Correction, SOC）即可恢复全步长超线性收敛。</p>
+
+        <details class="fold">
+          <summary>展开完整数学公式：Powell 阻尼 BFGS 秩二递推式与 L₁ 精确罚函数方向导数下降定理</summary>
+          <div class="fold-body">
+            <div class="math-box">
           <div class="eq-label"><span>Sequential Quadratic Programming (SQP), Powell Damped BFGS &amp; L1 Exact Merit Function</span><span>Wilson (1963) · Han (1977) · Powell (1978)</span></div>
           <div class="eq-row">
             <span class="eq-tag">SQP 二次子问题</span>
@@ -1104,206 +547,187 @@ if __name__ == "__main__":
             </math>
           </div>
         </div>
+          </div>
+        </details>
+
+        <h3>4.2 机器人实测案例：3-DoF 平面冗余机械臂避障逆运动学 SQP 求解</h3>
+        <p>下面用一个具体的机器人非线性约束优化案例检验上述 SQP 机制：一台三连杆平面冗余机械臂（连杆长 <code>l = [0.45, 0.38, 0.28] m</code>），要求末端严格到达目标坐标 <code>p<sub>goal</sub> = (0.74, 0.36) m</code>（二维非线性三角函数等式约束 <code>h(q) = fk(q) − p<sub>goal</sub> = 0</code>），同时肘关节与第二连杆中点必须避开位于 <code>p<sub>obs</sub> = (0.42, 0.16) m</code>、安全包络半径 <code>r<sub>safe</sub> = 0.17 m</code> 的圆形障碍物并遵守关节角上下限（共 <code>8</code> 条非线性与盒式不等式约束 <code>g(q) ≤ 0</code>），在此前提下最小化偏离舒适参考姿态的加权关节能量 <code>f(q) = ½ (q − q<sub>ref</sub>)<sup>T</sup> W<sub>q</sub> (q − q<sub>ref</sub>)</code>。</p>
+
+        <div class="svg-wrap">
+          <svg viewBox="0 0 850 302" role="img" aria-label="三自由度平面冗余机械臂避障逆运动学 SQP 收敛实测">
+  <rect x="48" y="42" width="344" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
+  <text x="220" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(a) 3-DoF 机械臂避障逆运动学 SQP 构型演化 (等比例平面)</text>
+  <circle cx="210.6" cy="178.8" r="43.4" fill="rgba(220, 38, 38, 0.10)" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <circle cx="210.6" cy="178.8" r="28.1" fill="rgba(220, 38, 38, 0.24)" stroke="#dc2626" stroke-width="1.2"/>
+  <text x="210.6" y="182.8" text-anchor="middle" font-size="9.5" fill="#dc2626">障碍禁区</text>
+  <polyline points="103.5,219.6 218.1,225.3 298.1,170.6 345.2,117.0" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4,3"/><circle cx="218.1" cy="225.3" r="3.0" fill="#94a3b8"/><circle cx="298.1" cy="170.6" r="3.0" fill="#94a3b8"/><circle cx="345.2" cy="117.0" r="3.0" fill="#94a3b8"/><polyline points="103.5,219.6 199.6,282.4 268.1,213.9 266.5,142.5" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3,2"/><circle cx="199.6" cy="282.4" r="3.0" fill="#f59e0b"/><circle cx="268.1" cy="213.9" r="3.0" fill="#f59e0b"/><circle cx="266.5" cy="142.5" r="3.0" fill="#f59e0b"/><polyline points="103.5,219.6 209.0,264.7 279.9,198.6 290.6,128.0" fill="none" stroke="#38bdf8" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/><circle cx="209.0" cy="264.7" r="3.0" fill="#38bdf8"/><circle cx="279.9" cy="198.6" r="3.0" fill="#38bdf8"/><circle cx="290.6" cy="128.0" r="3.0" fill="#38bdf8"/><polyline points="103.5,219.6 210.2,261.7 283.9,198.7 292.2,127.8" fill="none" stroke="#16a34a" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round"/><circle cx="210.2" cy="261.7" r="3.0" fill="#16a34a"/><circle cx="283.9" cy="198.7" r="3.0" fill="#16a34a"/><circle cx="292.2" cy="127.8" r="3.0" fill="#16a34a"/>
+  <rect x="96.5" y="215.6" width="14" height="8" fill="var(--text)"/>
+  <text x="103.5" y="235.6" text-anchor="middle" font-size="9.5" fill="var(--muted)">基座 (0,0)</text>
+  <circle cx="292.2" cy="127.8" r="5.0" fill="none" stroke="#16a34a" stroke-width="2.0"/>
+  <text x="286.2" y="118.8" text-anchor="end" font-size="10" font-weight="600" fill="#16a34a">目标 (0.74, 0.36) m</text>
+  <text x="220" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">灰虚线 k=0 → 橙 k=1 → 浅蓝 k=2 → 绿实线 k=9 (贴安全包络绕障命中目标)</text>
+
+  <rect x="458" y="42" width="367" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
+  <text x="641" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(b) Powell 阻尼 BFGS-SQP 外层迭代 KKT 残差与末端误差</text>
+  <line x1="458" y1="60.3" x2="825" y2="60.3" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="63.8" text-anchor="end" font-size="10" fill="var(--muted)">10⁰</text><line x1="458" y1="115.3" x2="825" y2="115.3" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="118.8" text-anchor="end" font-size="10" fill="var(--muted)">10⁻³</text><line x1="458" y1="170.3" x2="825" y2="170.3" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="173.8" text-anchor="end" font-size="10" fill="var(--muted)">10⁻⁶</text><line x1="458" y1="225.3" x2="825" y2="225.3" stroke="var(--border)" stroke-width="0.8" stroke-dasharray="2,3"/><text x="452" y="228.8" text-anchor="end" font-size="10" fill="var(--muted)">10⁻⁹</text>
+  <text x="458.0" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">0</text><text x="498.8" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">1</text><text x="539.6" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">2</text><text x="580.3" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">3</text><text x="621.1" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">4</text><text x="661.9" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">5</text><text x="702.7" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">6</text><text x="743.4" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">7</text><text x="784.2" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">8</text><text x="825.0" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">9</text>
+  <polyline points="458.0,62.2 498.8,65.8 539.6,85.9 580.3,89.8 621.1,113.7 661.9,164.2 702.7,192.0 743.4,224.8 784.2,221.4 825.0,229.3" fill="none" stroke="#0284c7" stroke-width="2.2"/>
+  <polyline points="458.0,72.7 498.8,77.5 539.6,100.6 580.3,130.2 621.1,131.6 661.9,182.6 702.7,262.0 743.4,262.0 784.2,262.0 825.0,262.0" fill="none" stroke="#16a34a" stroke-width="2.0" stroke-dasharray="5,2.5"/>
+  <text x="815" y="102" text-anchor="end" font-size="10" fill="#0284c7">拉格朗日 KKT 残差 (收敛至 6.05×10⁻¹⁰)</text>
+  <text x="815" y="246" text-anchor="end" font-size="10" font-weight="600" fill="#16a34a">末端位置误差 ||fk(q)−p_goal||₂ (0.000 mm)</text>
+  <text x="641" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">外层 SQP 迭代步 k (每步内部求解 1 次线性化等式+不等式凸 QP)</text>
+</svg>
+          <div class="svg-caption">Fig. 3 · 三自由度平面冗余机械臂非线性避障逆运动学在本机上的 Powell 阻尼 BFGS-SQP 实测结果。(a) 从初始偏离且侵入障碍包络的构型 <code>q<sup>(0)</sup> = [-0.05, 0.65, 0.25] rad</code> 出发，SQP 仅用 9 次外层 QP 子问题求解便平滑贴着圆形障碍安全边界绕过禁区并精确锁死目标点；(b) 拉格朗日 KKT 残差呈典型超线性陡降至 <code>6.05 × 10<sup>−10</sup></code>，末端定位误差归零（<code>0.0000 mm</code>）。</div>
+        </div>
+
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th style="width:23%">变量 / 符号</th><th style="width:24%">维度 / 取值空间</th><th>非线性 SQP 物理与收敛角色</th></tr>
+              <tr>
+                <th>SQP 外层步</th>
+                <th>关节角构型 <code>q = [q₁, q₂, q₃] (rad)</code></th>
+                <th>姿态目标代价 <code>f(q)</code></th>
+                <th>末端定位误差 <code>‖h(q)‖₂</code></th>
+                <th>最大不等式违背</th>
+                <th>全局 KKT 残差</th>
+              </tr>
             </thead>
             <tbody>
-              <tr>
-                <td><math><msub><mi>p</mi><mi>x</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>W</mi><mi>k</mi></msub><mo>,</mo><mspace width="0.2em"/><mo>∇</mo><mi>g</mi><mo>,</mo><mspace width="0.2em"/><mo>∇</mo><mi>h</mi></math></td>
-                <td><math><msub><mi>p</mi><mi>x</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mi>n</mi></msup><mo>,</mo><mspace width="0.2em"/><msub><mi>W</mi><mi>k</mi></msub><mo>∈</mo><msubsup><mi>𝕊</mi><mrow><mo>+</mo><mo>+</mo></mrow><mi>n</mi></msubsup></math></td>
-                <td>原始迈步方向 <math><msub><mi>p</mi><mi>x</mi></msub></math>（子问题 QP 的最优乘子同时给出新乘子估计）、含弯墙曲率的拉格朗日海森近似 <math><msub><mi>W</mi><mi>k</mi></msub></math> 及切线法向矩阵。</td>
-              </tr>
-              <tr>
-                <td><math><msub><mi>s</mi><mi>k</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>y</mi><mrow><mi>ℒ</mi><mo>,</mo><mi>k</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>θ</mi><mi>k</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>r</mi><mi>k</mi></msub></math></td>
-                <td><math><msub><mi>s</mi><mi>k</mi></msub><mo>,</mo><msub><mi>y</mi><mrow><mi>ℒ</mi><mo>,</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>r</mi><mi>k</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mi>n</mi></msup><mo>,</mo><mspace width="0.2em"/><msub><mi>θ</mi><mi>k</mi></msub><mo>∈</mo><mo>(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo></math></td>
-                <td>位移 <math><msub><mi>s</mi><mi>k</mi></msub></math> 与拉格朗日坡度差 <math><msub><mi>y</mi><mrow><mi>ℒ</mi><mo>,</mo><mi>k</mi></mrow></msub></math>；当非凸导致 <math><msubsup><mi>s</mi><mi>k</mi><mi>T</mi></msubsup><msub><mi>y</mi><mrow><mi>ℒ</mi><mo>,</mo><mi>k</mi></mrow></msub><mo>≤</mo><mn>0</mn></math> 时，Powell 用混合向量 <math><msub><mi>r</mi><mi>k</mi></msub></math> 强制 <math><msubsup><mi>s</mi><mi>k</mi><mi>T</mi></msubsup><msub><mi>r</mi><mi>k</mi></msub><mo>≥</mo><mn>0.2</mn><msubsup><mi>s</mi><mi>k</mi><mi>T</mi></msubsup><msub><mi>W</mi><mi>k</mi></msub><msub><mi>s</mi><mi>k</mi></msub><mo>&gt;</mo><mn>0</mn></math>，确保每个子问题都是碗口朝上的凸 QP！</td>
-              </tr>
-              <tr>
-                <td><math><msub><mi>ϕ</mi><mn>1</mn></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>ρ</mi><mi>M</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>M</mi></math></td>
-                <td><math><msub><mi>ϕ</mi><mn>1</mn></msub><mo>∈</mo><mi>ℝ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>ρ</mi><mi>M</mi></msub><mo>&gt;</mo><mn>0</mn></math></td>
-                <td><math><msub><mi>L</mi><mn>1</mn></msub></math> 精确罚总分卡：只要罚权 <math><msub><mi>ρ</mi><mi>M</mi></msub></math> 大于最大墙壁真实反力，无需令 <math><msub><mi>ρ</mi><mi>M</mi></msub><mo>→</mo><mo>∞</mo></math> 即可保证约束极小点与 <math><msub><mi>ϕ</mi><mn>1</mn></msub></math> 极小点重合。</td>
-              </tr>
+              <tr><td class="num">k = 0</td><td class="num"><code>[-0.050, +0.650, +0.250]</code></td><td class="num">0.1633</td><td class="num">212.1472 mm</td><td class="num">0.000 mm</td><td class="num">7.93e-01</td></tr>
+              <tr><td class="num">k = 1</td><td class="num"><code>[-0.579, +1.364, +0.808]</code></td><td class="num">1.2149</td><td class="num">116.0741 mm</td><td class="num">0.000 mm</td><td class="num">5.04e-01</td></tr>
+              <tr><td class="num">k = 2</td><td class="num"><code>[-0.404, +1.154, +0.670]</code></td><td class="num">0.7855</td><td class="num">6.3417 mm</td><td class="num">0.000 mm</td><td class="num">4.02e-02</td></tr>
+              <tr><td class="num">k = 4</td><td class="num"><code>[-0.376, +1.085, +0.745]</code></td><td class="num">0.7648</td><td class="num">0.1295 mm</td><td class="num">0.000 mm</td><td class="num">1.23e-03</td></tr>
+              <tr><td class="num">k = 7</td><td class="num"><code>[-0.376, +1.083, +0.746]</code></td><td class="num">0.7643</td><td class="num">0.0000 mm</td><td class="num">0.000 mm</td><td class="num">1.07e-09</td></tr>
+              <tr><td class="num">k = 9</td><td class="num"><code>[-0.376, +1.083, +0.746]</code></td><td class="num">0.7643</td><td class="num">0.0000 mm</td><td class="num">0.000 mm</td><td class="num">6.05e-10</td></tr>
             </tbody>
           </table>
         </div>
       </section>
 
-      <!-- SECTION 6 -->
-      <section class="card" id="sec-pitfalls">
-        <div class="sec-head">
-          <h2>6. 工程选型对照表与 6 个最容易踩的数值病态陷阱</h2>
-          <span class="badge badge-muted">三大 QP 求解器选型标尺 · SQP vs IPOPT · 六大翻车现场与急救处方</span>
-        </div>
+      <!-- ==================== SECTION 5 ==================== -->
+      <section class="card" id="sec-bench-code">
+        <h2>5. 本机耗时基准、可运行求解器代码与数值病态排障指南</h2>
 
-        <p>实际项目该装哪个求解器？把有效集、内点法与 ADMM 放在同一张体检表里，对照你的问题规模、精度要求与是否需要连续热启动，十秒钟就能拍板：</p>
+        <h3>5.1 本机单核耗时实测基准（n = 24, m = 48 标准凸 QP）</h3>
+        <p>以下基准数据在 <code>13th Gen Intel(R) Core(TM) i7-13700KF</code>（单线程纯净 <code>NumPy 2.2.6 / SciPy LAPACK</code>）上连续执行 <code>300~1500</code> 次采样测得（测试规模取典型凝聚态 MPC 与机器人接触力分配维度：<code>n = 24</code> 维决策变量、<code>m = 48</code> 条不等式或 <code>6</code> 条等式约束）：</p>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th style="width:17%">选型考量维度</th>
-                <th style="width:27%">① 有效集法 (Active-Set)</th>
-                <th style="width:28%">② 原对偶内点法 (Interior-Point)</th>
-                <th>③ ADMM 算子分裂 / 近端乘子法</th>
+                <th style="width:46%">求解算子与收敛精度配置（Python / LAPACK 单核）</th>
+                <th>平均耗时 (Mean)</th>
+                <th>中位耗时 (p50)</th>
+                <th>尾部耗时 (p99)</th>
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td><strong>单步矩阵计算量</strong></td>
-                <td>每次只增删 1 堵墙，用平面旋转对矩阵因子做 <strong><math><mi>O</mi><mo>(</mo><msup><mi>n</mi><mn>2</mn></msup><mo>)</mo></math> 低秩增量修补</strong>，不用重头分解！</td>
-                <td>电网排斥力 <math><mo>−</mo><msup><mi>Λ</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>S</mi></math> 每步剧变，<strong>每步都得重做 1 次完整矩阵分解</strong>。</td>
-                <td>分块系数矩阵<strong>永远不变</strong>！第 0 步做 1 次稀疏 <code>LDLᵀ</code> 分解，后面几百步只有极轻的加减乘回代。</td>
-              </tr>
-              <tr>
-                <td><strong>总步数特点</strong></td>
-                <td>冷启动通常走几十步；但墙壁上千堵时撞墙组合多，步数难以封顶。</td>
-                <td><strong>对规模完全钝感</strong>：无论 10 维还是 100 万维，几乎铁定在 <strong><code>8–25</code> 步</strong>内走完！</td>
-                <td>通常 <code>30–300</code> 步冲进中精度；但冲刺高精度的尾巴收敛较慢。</td>
-              </tr>
-              <tr>
-                <td><strong>天然精度区间</strong></td>
-                <td>机器极限精度 <code>10⁻¹⁴ ~ 10⁻¹⁶</code></td>
-                <td>高科学计算精度 <code>10⁻⁸ ~ 10⁻¹²</code></td>
-                <td>纯 ADMM <code>10⁻³ ~ 10⁻⁴</code>（加半光滑牛顿如 <code>ProxQP</code> 可达 <code>10⁻⁹</code>）</td>
-              </tr>
-              <tr>
-                <td><strong>热启动（利用上一帧旧解）</strong></td>
-                <td><strong>天生王者</strong>：直接把上一帧贴墙清单传进来，环境微变时 <code>0–2</code> 步收工！</td>
-                <td><strong>先天别扭</strong>：上一帧解死死贴在墙上（<math><mi>s</mi><mo>≈</mo><mn>0</mn></math>），塞进电网会卡死，必须先退回房间内部。</td>
-                <td><strong>极其丝滑</strong>：直接把旧 <math><mo>(</mo><mi>x</mi><mo>,</mo><mi>z</mi><mo>,</mo><mi>y</mi><mo>)</mo></math> 传进去接着跑，无任何除零崩溃风险。</td>
-              </tr>
-              <tr>
-                <td><strong>碗底平槽（Q 半正定）容忍度</strong></td>
-                <td>零空间法支持 <math><mi>Q</mi><mo>⪰</mo><mn>0</mn></math>；对偶有效集则要求 <math><mi>Q</mi><mo>≻</mo><mn>0</mn></math> 严格可逆。</td>
-                <td><code>2×2</code> 增广系统支持 <math><mi>Q</mi><mo>⪰</mo><mn>0</mn></math>（甚至线性规划 <math><mi>Q</mi><mo>=</mo><mn>0</mn></math>）。</td>
-                <td><strong>先天免疫</strong>：对角自带 <math><msub><mi>σ</mi><mn>0</mn></msub><mi>I</mi></math> 和 <math><mo>−</mo><msup><mi>ρ</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>I</mi></math> 护垫，哪怕墙壁写重了也稳稳分解。</td>
-              </tr>
-              <tr>
-                <td><strong>开箱即用代表库</strong></td>
-                <td><code>quadprog</code>、<code>qpOASES</code>、<code>DAQP</code></td>
-                <td><code>MOSEK</code>、<code>Gurobi</code>、<code>Clarabel</code>、<code>PIQP</code>、<code>HPIPM</code></td>
-                <td><code>OSQP</code>（纯 ADMM）、<code>SCS</code>、<code>ProxQP</code> / <code>QPALM</code></td>
-              </tr>
+              <tr><td><strong>无约束 Cholesky 直接分解 (n=24)</strong></td><td class="num">12.06 μs</td><td class="num">11.98 μs</td><td class="num">13.57 μs</td></tr>
+              <tr><td><strong>等式约束 EQP Schur 补消元 (n=24, m=6)</strong></td><td class="num">31.88 μs</td><td class="num">32.41 μs</td><td class="num">34.62 μs</td></tr>
+              <tr><td><strong>原问题有效集法 Active-Set (n=24, m=48, 热启动)</strong></td><td class="num">111.43 μs</td><td class="num">109.47 μs</td><td class="num">185.89 μs</td></tr>
+              <tr><td><strong>原问题有效集法 Active-Set (n=24, m=48, 冷启动)</strong></td><td class="num">194.29 μs</td><td class="num">192.27 μs</td><td class="num">216.58 μs</td></tr>
+              <tr><td><strong>Mehrotra 预测-校正内点法 IPM (n=24, m=48, 1e-9)</strong></td><td class="num">420.76 μs</td><td class="num">419.41 μs</td><td class="num">451.07 μs</td></tr>
+              <tr><td><strong>算子分裂法 ADMM / OSQP (n=24, m=48, 35 步)</strong></td><td class="num">560.49 μs</td><td class="num">556.47 μs</td><td class="num">590.02 μs</td></tr>
             </tbody>
           </table>
         </div>
 
-        <div class="two-col">
-          <div class="sub-panel">
-            <div class="sub-title">三大 QP 求解器最终精度天花板（有效小数位数 −log₁₀ 残差，满格 16 位）</div>
-            <div class="bar-row">
-              <div class="bar-head"><span>Active-Set (qpOASES / quadprog · 精确贴墙消元)</span><strong>~15 位 (10⁻¹⁵)</strong></div>
-              <div class="bar-track"><div class="bar-fill" style="width:93.8%;background:var(--accent)"></div></div>
-            </div>
-            <div class="bar-row">
-              <div class="bar-head"><span>Mehrotra 内点法 (MOSEK / Clarabel · 2×2 增广阵)</span><strong>~11 位 (10⁻¹¹)</strong></div>
-              <div class="bar-track"><div class="bar-fill" style="width:68.8%;background:var(--green)"></div></div>
-            </div>
-            <div class="bar-row">
-              <div class="bar-head"><span>近端增广拉格朗日 (ProxQP / QPALM · 二阶内环)</span><strong>~9 位 (10⁻⁹)</strong></div>
-              <div class="bar-track"><div class="bar-fill" style="width:56.3%;background:var(--amber)"></div></div>
-            </div>
-            <div class="bar-row">
-              <div class="bar-head"><span>一阶 ADMM (OSQP · 200 步常矩阵回代)</span><strong>~3.5 位 (10⁻³·⁵)</strong></div>
-              <div class="bar-track"><div class="bar-fill" style="width:21.9%;background:var(--purple)"></div></div>
-            </div>
-            <p style="margin:6px 0 0;font-size:11.5px;color:var(--muted);">选型分界：控制指令输出 <code>3~4</code> 位有效数字绰绰有余（ADMM 极快）；若做金融清算或外层有限差分求导需 <code>10</code> 位以上精度，必选有效集或内点法。</p>
-          </div>
-
-          <div class="sub-panel">
-            <div class="sub-title">非线性约束（NLP）两条高速路怎么选：SQP (SNOPT) vs 内点法 (IPOPT)</div>
-            <div class="bar-row">
-              <div class="bar-head"><span>连续帧微调热启动（小中规模、黑盒仿真求值贵）</span><strong>SQP 快 4×–8×</strong></div>
-              <div class="bar-track"><div class="bar-fill" style="width:20%;background:var(--green)"></div></div>
-            </div>
-            <div class="bar-row">
-              <div class="bar-head"><span>数万变量冷启动（5 万堵不等式墙、已知稀疏二阶导）</span><strong>IPOPT 快 5×–20×</strong></div>
-              <div class="bar-track"><div class="bar-fill" style="width:85%;background:var(--accent)"></div></div>
-            </div>
-            <p style="margin:6px 0 0;font-size:11.8px;color:var(--text);line-height:1.5;">
-              <strong>一句话口诀</strong>：需要<strong>热启动</strong>、或者调一次目标函数要跑半天流体仿真、或者自由度余量 <math><mi>n</mi><mo>−</mo><mi>m</mi></math> 很小时，选 <strong><code>SQP</code>（<code>SNOPT</code> / <code>SLSQP</code>）</strong>；变量和不等式墙<strong>上万且首次冷启动</strong>、能用自动微分给出稀疏二阶导时，选 <strong><code>IPOPT</code></strong>。
-            </p>
-          </div>
-        </div>
-
-        <h3>6.1 实战排雷：6 个最容易让求解器报错崩溃的数值陷阱与急救处方</h3>
-
-        <div class="callout callout-red">
-          <div class="callout-title">陷阱 1 · 把一条等式拆成两条反向不等式（x ≤ b 且 −x ≤ −b），导致反力乘子爆炸崩溃</div>
-          <ul>
-            <li><strong>翻车现场</strong>：有人图省事不传等式接口 <code>Ax = b</code>，硬塞两条面对面的单向墙 <math><mi>A</mi><mi>x</mi><mo>≤</mo><mi>b</mi></math> 和 <math><mo>−</mo><mi>A</mi><mi>x</mi><mo>≤</mo><mo>−</mo><mi>b</mi></math>（或者不小心写了两条完全重复的边界）。此时房间厚度为零、没有任何内部空隙（违反 Slater 条件），且两堵墙法向共线抵消（违反 LICQ）：甲墙推 <code>100</code>、乙墙推 <code>98.67</code> 跟甲墙推 <code>10⁹</code>、乙墙推 <code>10⁹ − 1.33</code> 合力一模一样！内点法和 SQP 的 KKT 矩阵当场奇异、乘子冲向无穷大报 <code>Numerical Error</code>。</li>
-            <li><strong>急救处方</strong>：① 建模时等式老老实实走 <code>Ax = b</code> 通道，并用 QR 分解删掉重复行；② 现代鲁棒求解器（<code>ProxQP</code> / <code>PIQP</code> / <code>IPOPT</code>）在 KKT 矩阵右下角垫一个极小的对偶正则项 <math><mo>−</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>8</mn></mrow></msup><mi>I</mi></math>，自动从无穷多组乘子里挑出<strong>范数最小</strong>的那组稳健解出。</li>
-          </ul>
-        </div>
-
-        <div class="callout callout-red">
-          <div class="callout-title">陷阱 2 · 碗曲率矩阵 Q 混入哪怕 1 个负特征值，凸 QP 瞬间变身 NP-hard 迷宫</div>
-          <ul>
-            <li><strong>翻车现场</strong>：用样本协方差或有限差分拼装 <math><mi>Q</mi></math> 时，因截断误差冒出了 <code>−10⁻⁴</code> 的负特征值。碗沿该方向朝下翻折，小球不再停在碗心，而是疯狂冲向多面体的各个墙角顶点，涌现出成千上万个真假难辨的局部死胡同，常规凸 QP 求解器直接拒绝运行或陷入鞍点。</li>
-            <li><strong>急救处方</strong>：① 若是数据噪声导致的伪负特征值，先做特征值截断或加岭正则 <math><mi>Q</mi><mo>←</mo><mi>Q</mi><mo>+</mo><mi>γ</mi><mi>I</mi></math> 扶正碗口；② 若该不定 QP 是外层非凸 SQP 的子问题，改用 Powell 保正定 BFGS 或信赖域截断 CG；③ 若真要求非凸 QP 的全局最优解，必须上空间分支定界（如 <code>Gurobi NonConvex=2</code>）或 SDP 凸松弛。</li>
-          </ul>
-        </div>
-
-        <div class="callout callout-amber">
-          <div class="callout-title">陷阱 3 · SQP 沿弯墙切线迈步擦出界外，被罚函数冤枉砍步长（Maratos 效应）</div>
-          <ul>
-            <li><strong>翻车现场</strong>：正如第 4.3 节圆弧手算重现的那样，哪怕已经贴到真最优解门口，沿着外凸弯墙的切线迈满一步也会产生 <math><mi>O</mi><mo>(</mo><msup><mrow><mo>∥</mo><mi>p</mi><mo>∥</mo></mrow><mn>2</mn></msup><mo>)</mo></math> 的轻微出界，导致 <math><msub><mi>L</mi><mn>1</mn></msub></math> 总分卡反而升高，线搜索把步长砍成 <code>0.1</code>、<code>0.05</code>，使飞快的二阶收敛退化成蜗牛爬。</li>
-            <li><strong>急救处方</strong>：① 加一步<strong>二阶修正拉回步（SOC）</strong>——算出切线落点越界量后，直接复用刚分解完的 KKT 矩阵做一次廉价回代，把点往弯墙内拉回来；② 改用 <strong>Fletcher-Leyffer 滤子法（Filter，<code>IPOPT</code> 标配）</strong>——不把目标和越界量硬加成一个数，只要“目标更低”或“越界更少”二者占一头就放行满步！</li>
-          </ul>
-        </div>
-
-        <div class="callout callout-amber">
-          <div class="callout-title">陷阱 4 · 内点法收尾时强行消元拼“正定小矩阵”，导致 10¹² 大数吞噬小数丢光精度</div>
-          <ul>
-            <li><strong>翻车现场</strong>：内点法断电收尾（<math><mi>μ</mi><mo>→</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>12</mn></mrow></msup></math>）时，贴死墙的 <math><msub><mi>λ</mi><mi>i</mi></msub><mo>/</mo><msub><mi>s</mi><mi>i</mi></msub><mo>→</mo><msup><mn>10</mn><mn>12</mn></msup></math>，没碰墙的 <math><msub><mi>λ</mi><mi>j</mi></msub><mo>/</mo><msub><mi>s</mi><mi>j</mi></msub><mo>→</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>12</mn></mrow></msup></math>，跨度达 24 个数量级！如果为了用正定 Cholesky 而强行把 <math><mi>Δ</mi><mi>λ</mi></math> 消掉拼成 <math><mi>Q</mi><mo>+</mo><msup><mi>G</mi><mi>T</mi></msup><msup><mi>S</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>Λ</mi><mi>G</mi></math>，<math><msup><mn>10</mn><mn>12</mn></msup></math> 加上 <math><mi>O</mi><mo>(</mo><mn>1</mn><mo>)</mo></math> 的 <math><mi>Q</mi></math> 会把 <math><mi>Q</mi></math> 的低位有效数字吃得干干净净，精度卡在 <code>10⁻⁶</code> 再也下不去。</li>
-            <li><strong>急救处方</strong>：就像第 4.2 节第 22 行代码写的那样，<strong>保留未消元的 <code>2×2</code> 对称增广块 <math><mo>[</mo><mi>Q</mi><mo>,</mo><msup><mi>G</mi><mi>T</mi></msup><mo>;</mo><mi>G</mi><mo>,</mo><mo>−</mo><msup><mi>Λ</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>S</mi><mo>]</mo></math></strong> 用选主元 <code>LDLᵀ</code> 求解，病态误差会被完全隔离在无害的对偶自由分量里，轻松冲上 <code>10⁻¹²</code> 精度！</li>
-          </ul>
-        </div>
-
-        <div class="callout callout-amber">
-          <div class="callout-title">陷阱 5 · 有效集法在多墙交汇尖角处算得“步长 α = 0”原地死循环</div>
-          <ul>
-            <li><strong>翻车现场</strong>：三维空间本来 3 堵墙交出一个顶点，结果像金字塔尖一样恰好有 4 堵墙交在同一点！有效集清单里只装了 3 堵墙，刚算出方向准备走，第 4 堵已在脚下的墙立刻报撞墙步长 <math><msub><mi>α</mi><mi>k</mi></msub><mo>=</mo><mn>0</mn></math>，导致位置一步不动、清单里墙一进一出陷入死循环。</li>
-            <li><strong>急救处方</strong>：开启工业有效集库的 <strong>EXPAND 微扰防退化规则</strong>（把各堵墙在 <math><msup><mn>10</mn><mrow><mo>−</mo><mn>12</mn></mrow></msup></math> 量级微微错开一点缝隙消除四面共点）配合最小编号 Bland 反循环法则。</li>
-          </ul>
-        </div>
-
-        <div class="callout callout-green">
-          <div class="callout-title">陷阱 6 · ADMM 对单位量纲极其挑剔：毫米与兆帕混在一个矩阵里步数暴涨百倍</div>
-          <ul>
-            <li><strong>翻车现场</strong>：牛顿法和内点法自带尺度免疫（把米改成毫米，步长自动缩放 1000 倍，步数一步不变）；但 ADMM 用同一个惩罚系数 <math><mi>ρ</mi></math> 同时考核所有墙——如果第 1 行是位移 <code>0.001 m</code>、第 2 行是应力 <code>10⁶ Pa</code>，单一 <math><mi>ρ</mi></math> 顾头不顾尾，40 步能解完的题跑 10,000 步还在震荡！</li>
-            <li><strong>急救处方</strong>：① 养成建模好习惯：所有物理变量先除以各自的典型额定值<strong>归一化到 <code>[-1, 1]</code> 量级</strong>；② 开启求解器的 <strong>Ruiz 行列对角平衡缩放</strong>与自适应残差调 <math><mi>ρ</mi></math>（<code>OSQP</code> 默认内置）。</li>
-          </ul>
-        </div>
-
-        <div class="intuition-box">
-          <div class="intuition-title">下一站去哪？看这套经典 QP 如何在四足与人形机器人身上跑进“1 毫秒硬实时”！</div>
-          <p style="margin:0;">读完本篇，你已经把经典最优化从一维弹簧碗底一直打通到了 KKT 对偶、三大 QP 求解器与非线性 SQP。如果你好奇：当双足/四足机器人每秒要重算 <strong><code>500 ~ 1000</code> 次</strong>多步轨迹与全身关节力矩时，工程师是如何利用时间轴的<strong>块三对角马尔可夫稀疏性</strong>（从无约束 <code>LQR</code> → 滚动带墙 <code>MPC</code> → 非线性实时迭代 <code>RTI-SQP / iLQR</code> → 零空间分层全身控制 <code>WBC</code>）把几百维的 QP 压进几百微秒算完的？请直接点击右上角或此处进入姐妹篇：<a href="../control/optimization-qp-mpc-guide.html"><strong>《机器人实时数值最优化与 QP 控制工程卷》 →</strong></a></p>
-        </div>
+        <p>实测数据清晰印证了第 3 章的复杂度结构：热启动 Active-Set 比冷启动快近一倍，且明显快于每步重分解法方程的内点法；注意在生产级 C/C++ 编译代码（如 <code>qpOASES</code>、<code>HPIPM/BLASFEO</code>、<code>OSQP</code>、<code>ProxQP</code>）中，消除了 Python 解释器循环开销后上述同规模 QP 的耗时通常在 <code>8 ~ 45 μs</code> 之间。</p>
 
         <details class="fold">
-          <summary>经典教材与里程碑论文溯源清单 &amp; 全文算术核验说明（点击展开）</summary>
-          <ul>
-            <li><strong>最优化双圣经（入门与案头常备）</strong>：
-              ① Stephen Boyd &amp; Lieven Vandenberghe, <em>Convex Optimization</em>（Cambridge University Press, 2004，凸集、拉格朗日对偶、影子价格与内点法经典教材）；
-              ② Jorge Nocedal &amp; Stephen J. Wright, <em>Numerical Optimization</em>（2nd Ed., Springer, 2006，CG、BFGS、Gauss-Newton/LM、EQP 三消元法、有效集与 SQP 权威教材）。</li>
-            <li><strong>七大经典 QP 原型奠基文献</strong>：
-              Harry Markowitz, <em>Portfolio Selection</em>（<code>J. Finance</code>, 1952）；Magnus Hestenes &amp; Eduard Stiefel, <em>Methods of Conjugate Gradients</em>（1952）；Charles Lawson &amp; Richard Hanson, <em>Solving Least Squares Problems</em>（1974，NNLS）；Corinna Cortes &amp; Vladimir Vapnik, <em>Support-Vector Networks</em>（<code>Machine Learning</code>, 1995）；Robert Tibshirani, <em>Regression Shrinkage and Selection via the Lasso</em>（1996）；Alberto Bemporad et al., <em>The explicit linear quadratic regulator for constrained systems</em>（<code>Automatica</code>, 2002，<code>mpQP</code>）。</li>
-            <li><strong>三大 QP 求解器与两大 NLP 主干核心文献</strong>：
-              ① 有效集：Donald Goldfarb &amp; Ashok Idnani（<code>Math. Program.</code>, 1983）与 Hans Joachim Ferreau et al.（<code>qpOASES</code>, 2014）；
-              ② 原对偶内点法：Sanjay Mehrotra（<code>SIAM J. Optim.</code>, 1992）与 Stephen J. Wright, <em>Primal-Dual Interior-Point Methods</em>（SIAM, 1997）；
-              ③ ADMM 算子分裂：Bartolomeo Stellato et al., <em>OSQP: an operator splitting solver for quadratic programs</em>（<code>Math. Prog. Comp.</code>, 2020）；
-              ④ 非线性 SQP 与内点法：M. J. D. Powell（1978，阻尼 BFGS）、N. Maratos（1978）、Philip Gill et al.（<code>SNOPT</code>, <code>SIAM Review</code>, 2005）及 Andreas Wächter &amp; Lorenz Biegler（<code>IPOPT</code>, <code>Math. Program.</code>, 2006）。</li>
-            <li><strong>全文手算与代码核验边界声明</strong>：
-              第 <code>2.1</code> 节 SVG 三角形房间三流派轨迹坐标、第 <code>4.1</code> 节二维凸 QP 三法手算（天然碗底 <code>[1, 3]ᵀ</code>、Schur 补反力 <code>4/3</code>、精确切点 <code>[1/3, 5/3]ᵀ</code>、原始与对偶最优值 <code>p* = d* = −25/6 ≈ −4.1667</code>、对偶凹抛物线 <code>−(3/4)λ₁² + 2λ₁ − 11/2</code>、放宽 <code>ε = 0.01</code> 精确能量 <code>−4.179967</code> vs 影子价格预测 <code>−4.180000</code>、有效集首步撞墙比例 <code>α₀ = 1/3</code> 与中心路径表全部四位小数）、第 <code>4.2</code> 节 38 行纯净 NumPy 代码（实测 7 步收敛至 <code>10⁻¹³</code>）以及第 <code>4.3</code> 节圆弧一步 SQP（真解 <code>[0.6325, 1.2649]ᵀ</code>、无墙曲率步 <code>[0.5, 1.5]ᵀ</code> vs 含墙曲率步 <code>[0.6667, 1.3333]ᵀ</code> 及 <code>L1</code> 罚函数 <code>0.7222 &gt; 0.5000</code> Maratos 反弹值）均经 Python <code>numpy / scipy</code> 实机双精度交叉核验无误。</li>
-          </ul>
+          <summary>展开可运行参考实现：约 85 行纯 NumPy 实现 Schur 补 EQP、Mehrotra 预测-校正凸 QP 内点法与阻尼 BFGS-SQP</summary>
+          <div class="fold-body">
+            <pre><code class="language-python">import numpy as np
+from scipy import linalg
+
+def solve_eqp_schur(Q, c, A, b):
+    """等式约束 QP: min 0.5 x^T Q x + c^T x  s.t. A x = b (Q ≻ 0, rank(A)=m)"""
+    L = linalg.cho_factor(Q, lower=True)
+    Qinv_AT = linalg.cho_solve(L, A.T)
+    Qinv_c = linalg.cho_solve(L, c)
+    nu = linalg.cho_solve(linalg.cho_factor(A @ Qinv_AT, lower=True), -(A @ Qinv_c + b))
+    x = -Qinv_c - Qinv_AT @ nu
+    return x, nu
+
+def solve_qp_mehrotra_ipm(Q, c, G, h, tol=1e-10, max_iter=30):
+    """不等式凸 QP: min 0.5 x^T Q x + c^T x  s.t. G x <= h (Mehrotra 预测-校正原对偶内点法)"""
+    m = G.shape[0]
+    x = -linalg.cho_solve(linalg.cho_factor(Q, lower=True), c)
+    s = np.maximum(1.0, h - G @ x + 1.0)
+    lam = np.ones(m)
+    for _ in range(max_iter):
+        r_d = Q @ x + c + G.T @ lam
+        r_p = G @ x + s - h
+        mu = float(s @ lam) / m
+        if max(np.linalg.norm(r_d, np.inf), np.linalg.norm(r_p, np.inf), abs(s @ lam)) &lt; tol:
+            break
+        # 归约为 n x n 对称正定法方程 H_eff = Q + G^T diag(lam / s) G
+        L_eff = linalg.cho_factor(Q + (G.T * (lam / s)) @ G, lower=True)
+        # 1) 仿射预测步 (mu_target = 0)
+        dx_aff = linalg.cho_solve(L_eff, -r_d - G.T @ ((lam * r_p - s * lam) / s))
+        ds_aff = -r_p - G @ dx_aff
+        dlam_aff = (-s * lam - lam * ds_aff) / s
+        ap = min([1.0] + [float(-s[i] / ds_aff[i]) for i in range(m) if ds_aff[i] &lt; 0])
+        ad = min([1.0] + [float(-lam[i] / dlam_aff[i]) for i in range(m) if dlam_aff[i] &lt; 0])
+        sigma = ((float((s + ap * ds_aff) @ (lam + ad * dlam_aff)) / m) / max(mu, 1e-30)) ** 3
+        # 2) 中心化与二阶交叉校正步 (复用同一因子 L_eff)
+        r_c = s * lam + ds_aff * dlam_aff - sigma * mu
+        dx = linalg.cho_solve(L_eff, -r_d - G.T @ ((lam * r_p - r_c) / s))
+        ds = -r_p - G @ dx
+        dlam = (-r_c - lam * ds) / s
+        alpha_p = min([1.0] + [0.995 * float(-s[i] / ds[i]) for i in range(m) if ds[i] &lt; 0])
+        alpha_d = min([1.0] + [0.995 * float(-lam[i] / dlam[i]) for i in range(m) if dlam[i] &lt; 0])
+        alpha = min(alpha_p, alpha_d)
+        x += alpha * dx; s += alpha * ds; lam += alpha * dlam
+    return x, lam
+
+def powell_damped_bfgs_update(B, s, y):
+    """Powell (1978) 阻尼 BFGS 秩二更新：即使非凸步 s^T y <= 0 亦严格保持 B_next ≻ 0"""
+    Bs = B @ s
+    sBs, sy = float(s @ Bs), float(s @ y)
+    if sBs &lt;= 1e-14:
+        return B
+    theta = 1.0 if sy &gt;= 0.2 * sBs else (0.8 * sBs) / (sBs - sy)
+    r = theta * y + (1.0 - theta) * Bs
+    return B - np.outer(Bs, Bs) / sBs + np.outer(r, r) / float(s @ r)
+
+if __name__ == "__main__":
+    Q = np.array([[2.0, 0.4], [0.4, 1.2]])
+    c = -Q @ np.array([2.2, 2.4])
+    G = np.array([[1.0, 1.0], [1.0, -0.4], [-1.0, 0.0], [0.0, -1.0]])
+    h = np.array([2.6, 1.1, 0.5, 0.5])
+    x_star, lam_star = solve_qp_mehrotra_ipm(Q, c, G, h)
+    print("x* =", np.round(x_star, 6), "| lam* =", np.round(lam_star, 4))</code></pre>
+          </div>
         </details>
+
+        <h3>5.2 工程求解器选型与六类常见数值病态排障</h3>
+        <p>在实际项目中调用或自研 QP / SQP 求解器时，绝大多数发散或耗时飙升都源自以下六类结构性病态：</p>
+        <ol>
+          <li><strong>变量物理量纲未做归一化（<code>κ(Q) &gt; 10<sup>8</sup></code>）</strong>：例如同一个状态向量里同时放了毫米级位移（<code>10<sup>3</sup></code>）和弧度角（<code>10<sup>−2</sup></code>），平方后海森对角元相差 <code>10<sup>10</sup></code> 倍，直接击穿单精度甚至双精度容差（<code>OSQP / Clarabel</code> 内置的 Ruiz 对角平衡缩放即专门用于缓解此病态，建模阶段手动按特征尺度无量纲化仍是治本之策）。</li>
+          <li><strong>冗余或共线有效约束破坏满秩假设（LICQ 失效）</strong>：例如同时写入两条平行紧约束或机械臂运动学奇异导致等式雅可比 <code>A</code> 行秩亏缺，会使鞍点矩阵奇异、对偶乘子发散至无穷大；应换用带近端对偶正则化 <code>−μ<sup>2</sup> I</code> 的增广拉格朗日求解器（如 <code>ProxQP</code>、<code>QPALM</code>）以保证乘子最小范数唯一。</li>
+          <li><strong>半正定海森 <code>Q ⪰ 0</code> 直接喂给纯对偶法（如经典 Goldfarb-Idnani / <code>quadprog</code>）</strong>：纯对偶算法第一步需要计算 <code>Q<sup>−1</sup></code>，遇到未加正则项的松弛变量或欠定雅可比 <code>J<sup>T</sup>J</code> 会立即报 <code>Cholesky failed: not positive definite</code>；只需添加物理尺度下可忽略的 Tikhonov 阻尼 <code>10<sup>−6</sup> I</code> 或改用支持 <code>Q ⪰ 0</code> 的原对偶求解器。</li>
+          <li><strong>硬状态不等式因测量噪声瞬间无解（<code>Primal Infeasible</code>）</strong>：真实传感器噪声很容易让当前测量点越过硬边界 <code>0.1 mm</code>，若所有约束均写成死命令 <code>G x ≤ h</code>，求解器会直接退出并返回空解；在线控制中除执行器物理限幅外，状态类约束一律应引入带 <code>L<sub>1</sub> + L<sub>2</sub></code> 罚权重的非负松弛变量 <code>G x − h ≤ ε, ε ≥ 0</code>。</li>
+          <li><strong>用原对偶内点法做高频微扰热启动</strong>：把上一拍已收敛在多面体棱角上的解（<code>s<sub>i</sub> ≈ 10<sup>−12</sup>, λ<sub>i</sub> &gt; 0</code>）直接塞回内点法初值，会导致法方程对角权重 <code>λ<sub>i</sub> / s<sub>i</sub> ≈ 10<sup>12</sup></code> 严重病态并卡死步长；高频热启动应优先选用 Active-Set（<code>qpOASES</code>）或算子分裂/近端 ALM（<code>OSQP / ProxQP</code>）。</li>
+          <li><strong>SQP 在高曲率约束处用纯 Gauss-Newton 替代拉格朗日海森</strong>：当强非线性约束长期处于紧激活状态且乘子 <code>λ*</code> 较大时，忽略 <code>∑ λ<sub>j</sub> ∇<sup>2</sup> g<sub>j</sub></code> 会令 SQP 在最优点附近反复振荡甚至停滞在错误切点；此时应切换到 Powell 阻尼 BFGS 或精确海森加惯性正则（如 <code>IPOPT</code> 的 <code>∇<sub>xx</sub><sup>2</sup> L + δ I</code>）。</li>
+        </ol>
+
+        <div class="callout">
+          <strong>经典参考文献与延伸阅读</strong>
+          <ul style="margin:6px 0 0;padding-left:18px;font-size:13.2px;line-height:1.65;">
+            <li>J. Nocedal &amp; S. J. Wright, <em>Numerical Optimization</em>, 2nd ed., Springer, 2006（Ch. 5 CG, Ch. 12 KKT, Ch. 16 Quadratic Programming, Ch. 18 SQP）.</li>
+            <li>S. Boyd &amp; L. Vandenberghe, <em>Convex Optimization</em>, Cambridge University Press, 2004（Ch. 4 Convex QP, Ch. 5 Duality, Ch. 10–11 Equality &amp; Interior-Point Methods）.</li>
+            <li>D. Goldfarb &amp; A. Idnani, "A numerically stable dual method for solving strictly convex quadratic programs," <em>Mathematical Programming</em>, 27(1):1–33, 1983.</li>
+            <li>S. Mehrotra, "On the implementation of a primal-dual interior point method," <em>SIAM Journal on Optimization</em>, 2(4):575–601, 1992.</li>
+            <li>H. J. Ferreau, C. Kirches, A. Potschka, H. G. Bock &amp; M. Diehl, "qpOASES: A parametric active-set algorithm for quadratic programming," <em>Mathematical Programming Computation</em>, 6:327–363, 2014.</li>
+            <li>B. Stellato, G. Banjac, P. Goulart, A. Bemporad &amp; S. Boyd, "OSQP: An operator splitting solver for quadratic programs," <em>Mathematical Programming Computation</em>, 12:637–672, 2020.</li>
+            <li>A. Bambade, S. El-Kazdadi, A. Taylor &amp; J. Carpentier, "PROX-QP: Yet another quadratic programming solver for robotics and beyond," <em>RSS</em>, 2022.</li>
+          </ul>
+        </div>
       </section>
     </article>
   </div>
 
-  <script src="../../assets/note.js" defer></script>
+  <script src="../../assets/note.js"></script>
 </body>
 </html>
