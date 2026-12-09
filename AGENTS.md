@@ -7,7 +7,7 @@
 - **`paper`（论文「精华提炼 ↔ 深度解读」双版本配对）**：
   - **精华提炼（默认主卡 `notes/<category>/<slug>.html`）**：高信噪比、主线紧凑清爽；所有扩展谱系表、完整奖励/超参表与开源源码核验补遗一律放进**默认闭合**的 `<details class="fold">` 中。
   - **深度解读（配对深读页 `notes/<category>/<slug>-deep.html`）**：在 `<head>` 标注 `<meta name="edition" content="deep" />` 与 `<meta name="parent-note" content="notes/<category>/<slug>.html" />`；由 `build_index.py` 自动挂载到主卡底部 `深度解读 →` 按钮，不在主页制造重复卡片；面向跨方向工程师提供机制同构映射、低维数字矩阵算例（`.worked-box`）、逐式推导、原图精析与源码走读。
-- **`monograph`（跨方向硬核技术专题）**：黑话同构字典 + 全栈架构 SVG + 核心方程链 + **从上到下一竿子捅到底的数值验证实例** + 选型矩阵/代码模板（`.code-wrap`） + 红队排障手册。
+- **`monograph`（单点打穿的硬核技术专题 · 五段式专著章节范式）**：严禁单篇塞入十余种算法的百科罗列，统一采用 `<body class="tech-doc">` + `<meta name="math-layout" content="progressive" />` 与 **五段式结构**——**§1 背景脉络与最小数学底座（零闲置引理，配直跳 §2 锚点与折叠预备证明） → §2 贯穿基准实例定义 → §3 结合实例的硬核机制剖析 → §4 完整的理论推导（同一符号升维 `ℝⁿ`，正文主干不跳步完成严格证明） → §5 工程实现、应用与拓展路线（真机数值防坑 + C++/Python 实测基准 + 精炼拓展版图）**。
 - **`survey`（路线横评与生态选型）**、**`codebase`（开源框架源码剖析）**、**`fieldnote`（工程排障复盘与技术随笔）**：按 `references/archetypes.md` 骨架组织。
 
 ## 2. 数学公式与可视化铁律（防复发不变量）

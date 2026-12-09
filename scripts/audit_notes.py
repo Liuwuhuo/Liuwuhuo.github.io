@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -83,6 +84,12 @@ def audit_file(path: Path) -> list[str]:
     md_bold = re.findall(r"\*\*[^*\n]{1,120}\*\*", prose_no_code)
     if md_bold:
         errors.append(f"{rel}: raw Markdown **bold** residue in HTML prose: {md_bold[:3]}")
+
+    for idx_m, m_blk in enumerate(re.findall(r"<math\b.*?</math>", txt, re.S), 1):
+        try:
+            ET.fromstring(m_blk)
+        except ET.ParseError as exc:
+            errors.append(f"{rel}: malformed <math> block #{idx_m}: {exc}")
 
     toc_m = re.search(r"<aside class=\"toc\">(.*?)</aside>", txt, re.S)
     if not toc_m:
