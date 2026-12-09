@@ -737,10 +737,42 @@ body.tech-doc .math-box {
   margin: 10px 0 12px;
 }
 body.tech-doc .where-line {
-  font-size: 12.8px;
+  font-size: 12.6px;
   color: var(--muted);
-  margin: -4px 0 12px;
+  margin: -4px 0 14px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
   line-height: 1.62;
+}
+body.tech-doc .where-line strong {
+  color: var(--text);
+  font-weight: 600;
+}
+body.tech-doc .step-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 4px;
+}
+body.tech-doc .trace-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 2.5px solid var(--accent);
+  border-radius: 6px;
+  padding: 11px 15px;
+  margin: 12px 0 14px;
+  font-size: 13.1px;
+  line-height: 1.66;
+}
+body.tech-doc .trace-title {
+  font-family: var(--font-mono);
+  font-size: 11.8px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 6px;
 }
 body.tech-doc .plot-wrap {
   border: 1px solid var(--border);
@@ -754,7 +786,8 @@ body.tech-doc .plot-svg {
   height: auto;
   display: block;
 }
-body.tech-doc .plot-caption {
+body.tech-doc .plot-caption,
+body.tech-doc .svg-caption {
   margin-top: 8px;
   padding-top: 7px;
   border-top: 1px solid var(--border);
@@ -762,7 +795,8 @@ body.tech-doc .plot-caption {
   line-height: 1.55;
   color: var(--muted);
 }
-body.tech-doc .plot-caption strong {
+body.tech-doc .plot-caption strong,
+body.tech-doc .svg-caption strong {
   color: var(--text);
 }
 

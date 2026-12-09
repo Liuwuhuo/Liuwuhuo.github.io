@@ -27,10 +27,12 @@ STANDARD_OPERATORS = {
     "𝔼", "ℝ", "ℤ", "ℂ", "𝒩", "max", "min", "arg", "sup", "inf", "exp", "log", "ln", "sin", "cos", "tanh",
     "clip", "diag", "Top", "MoE", "entmax", "BCE", "KL", "MSE", "sigmoid", "symlog", "sign", "sg",
     "Tr", "Re", "Im", "mod", "gcd", "CNOT", "QFT", "EMA", "rank", "null", "ker", "vec", "cond", "s.t.",
+    "Var", "Cov", "NIS", "NEES", "d", "T", "I",
     "shared", "valid", "dense", "cmd", "des", "res", "residual", "sim",
     "root", "torso", "MPC", "NMPC", "SQP", "WQP", "HQP", "OCP", "RNEA", "QP", "WM", "BPTT", "GN", "IPM", "ADMM",
 }
-DUMMY_LOOP_INDICES = {"t", "i", "j", "k", "b", "c", "e"}
+DUMMY_LOOP_INDICES = {"t", "i", "j", "k", "b", "c", "e", "m", "n"}
+BANNED_HYPE_PHRASES = ("从零读懂", "神来之笔", "拍案叫绝", "一文打通", "零基础", "小白")
 MATH_REQUIRED_ARCHETYPES = {"paper", "monograph"}
 VALID_ARCHETYPES = {"paper", "monograph", "survey", "codebase", "fieldnote"}
 
@@ -77,6 +79,10 @@ def audit_file(path: Path) -> list[str]:
     dollars = re.findall(r"\$\$?[^$<>\n]{1,120}\$\$?", txt)
     if dollars:
         errors.append(f"{rel}: raw $...$ LaTeX residue: {dollars[:3]}")
+    prose_no_code = re.sub(r"<(pre|code|script|svg|math)\b[^>]*>.*?</\1>", "", txt, flags=re.S | re.I)
+    md_bold = re.findall(r"\*\*[^*\n]{1,120}\*\*", prose_no_code)
+    if md_bold:
+        errors.append(f"{rel}: raw Markdown **bold** residue in HTML prose: {md_bold[:3]}")
 
     toc_m = re.search(r"<aside class=\"toc\">(.*?)</aside>", txt, re.S)
     if not toc_m:
@@ -109,6 +115,9 @@ def audit_file(path: Path) -> list[str]:
             errors.append(f"{rel}: tech-doc mode forbids Chinese exclamation marks ('！') in prose, found {excl_cnt}")
         if 'class="kpi-grid"' in txt:
             errors.append(f"{rel}: tech-doc mode forbids poster .kpi-grid in hero")
+        for phrase in BANNED_HYPE_PHRASES:
+            if phrase in prose_only:
+                errors.append(f"{rel}: tech-doc mode forbids pop-science cliché '{phrase}'")
 
     layout_m = re.search(r'<meta\s+name="math-layout"\s+content="([^"]+)"', txt, re.I)
     math_layout = layout_m.group(1).strip().lower() if layout_m else "paired"
@@ -116,6 +125,38 @@ def audit_file(path: Path) -> list[str]:
         math_boxes = re.findall(r'<div class="math-box">', txt)
         if len(math_boxes) < 4:
             errors.append(f"{rel}: math-layout='inline' requires >= 4 .math-box blocks, got {len(math_boxes)}")
+        return errors
+
+    if math_layout == "progressive":
+        box_spans = [m.span() for m in re.finditer(r'<div class="math-box">.*?</div>\s*(?:</div>)?', txt, re.S)]
+        math_blocks = list(re.finditer(r'<div class="math-box">(.*?)(?=<p\b|<details\b|<h[23]\b|<div class="(?:plot-wrap|svg-wrap|table-wrap|trace-box|code-wrap|callout)"|</section>|</div>\s*</details>)', txt, re.S))
+        if len(math_blocks) < 4:
+            errors.append(f"{rel}: math-layout='progressive' requires >= 4 .math-box blocks, got {len(math_blocks)}")
+            return errors
+        declared_prog = set(STANDARD_OPERATORS)
+        for idx, m in enumerate(math_blocks, 1):
+            mb = m.group(1)
+            mb_syms = {s.strip() for s in re.findall(r"<mi[^>]*>([^<]+)</mi>", mb)} - DUMMY_LOOP_INDICES
+            ctx_before = txt[: m.start()]
+            ctx_after = txt[m.end() : m.end() + 1600]
+            ctx_codes = {
+                re.sub(r"<[^>]+>", "", s).strip()
+                for s in re.findall(r"<code>(.*?)</code>", ctx_before + ctx_after, re.S)
+            }
+            ctx_mis = {s.strip() for s in re.findall(r"<mi[^>]*>([^<]+)</mi>", ctx_before)}
+            ctx_plain = re.sub(r"<[^>]+>", " ", ctx_before[-1600:] + " " + ctx_after)
+            missing_prog = set()
+            for sym in mb_syms:
+                if sym in declared_prog or sym in ctx_mis:
+                    continue
+                if any(sym in c for c in ctx_codes):
+                    continue
+                if re.search(rf"(?<![A-Za-z0-9]){re.escape(sym)}(?![A-Za-z0-9])", ctx_plain):
+                    continue
+                missing_prog.add(sym)
+            if missing_prog:
+                errors.append(f"{rel}: progressive math-box #{idx} has undeclared <mi> symbols: {sorted(missing_prog)}")
+            declared_prog |= mb_syms - missing_prog
         return errors
 
     sec_m = re.search(r"<section[^>]*id=\"sec-math\"[^>]*>(.*?)</section>", txt, re.S)
