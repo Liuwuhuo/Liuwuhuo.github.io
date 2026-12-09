@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>机器人信号滤波与状态估计：从预畸变 Biquad 频响设计到 SE₃(3) 右不变卡尔曼滤波</title>
-  <meta name="note-title" content="机器人信号滤波与状态估计：从预畸变 Biquad 频响设计到 SE₃(3) 右不变卡尔曼滤波" />
-  <meta name="description" content="覆盖 1 kHz 伺服前端 Tustin 频率预畸变 Butterworth/Notch 二阶节设计、稳态卡尔曼与频域互补传递函数同构、非线性观测二阶海森迹偏置（EKF vs UKF vs IEKF），以及三维足式本体里程计 SE₃(3) 右不变扩展卡尔曼滤波（InEKF）完整李代数推导与 i7-13700KF 实测蒙特卡洛/耗时基准。" />
+  <title>机器人信号滤波与状态估计：从关节测速陷波、多源方差融合到三维足式 InEKF</title>
+  <meta name="note-title" content="机器人信号滤波与状态估计：从关节测速陷波、多源方差融合到三维足式 InEKF" />
+  <meta name="description" content="顺着机器人控制环的真实工程痛点逐层展开：从 1 kHz 编码器差分啸叫与预畸变 Biquad 陷波器频响折中，到打破单路延迟死结的多源互补与卡尔曼方差加权、非线性弯曲分布下的 EKF/UKF/IEKF 偏置，再到消除盲走航向角虚假可观性的 SE₃(3) 右不变卡尔曼滤波（含 i7-13700KF 实测曲线与完整参考实现）。" />
   <meta name="category" content="estimation" />
   <meta name="archetype" content="monograph" />
   <meta name="math-layout" content="inline" />
-  <meta name="tags" content="Biquad, Notch Filter, Tustin Pre-warping, Kalman Filter, UKF, ESKF, InEKF, SE3, Lie Group" />
+  <meta name="tags" content="Biquad, Notch Filter, Kalman Filter, UKF, IEKF, ESKF, InEKF, SE3, State Estimation" />
   <meta name="date" content="2026-12-09" />
   <meta name="arxiv" content="none" />
-  <meta name="venue" content="Technical Note · i7-13700KF 实测基准" />
+  <meta name="venue" content="Technical Note · i7-13700KF 实测曲线" />
   <script>
     (function () {
       var s = localStorage.getItem("theme");
@@ -39,159 +39,35 @@
     <aside class="toc">
       <div class="toc-title">Contents</div>
       <ul>
-        <li><a href="#sec-biquad">1. 伺服前端 Biquad 与预畸变陷波</a></li>
-        <li><a href="#sec-linear-kf">2. 线性高斯估计与互补传递同构</a></li>
-        <li><a href="#sec-nonlinear">3. 二阶海森迹偏置与 UKF / IEKF</a></li>
-        <li><a href="#sec-inekf">4. SE₃(3) 右不变卡尔曼滤波推导</a></li>
-        <li><a href="#sec-experiments">5. 本机蒙特卡洛实验与耗时基准</a></li>
-        <li><a href="#sec-engineering-checklist">6. 选型边界与真机部署核查表</a></li>
+        <li><a href="#sec-biquad">1. 单路信号：低通延迟与窄带陷波</a></li>
+        <li><a href="#sec-linear-kf">2. 双源融合：从互补滤波到卡尔曼</a></li>
+        <li><a href="#sec-nonlinear">3. 非线性弯曲：EKF、UKF 与粒子滤波</a></li>
+        <li><a href="#sec-inekf">4. 足式盲走深水区：ESKF 与右不变 InEKF</a></li>
+        <li><a href="#sec-bench-checklist">5. 本机微秒耗时基准、代码与选型</a></li>
       </ul>
     </aside>
 
     <article>
       <header class="hero">
-        <div class="doc-eyebrow">TECHNICAL NOTE · SIGNAL FILTERING &amp; LIE-GROUP STATE ESTIMATION · BENCHMARKED ON i7-13700KF</div>
-        <h1>机器人信号滤波与状态估计：从预畸变 Biquad 频响设计到 SE₃(3) 右不变卡尔曼滤波</h1>
-        <p class="doc-abstract">机器人高频闭环控制同时依赖单通道频域数字滤波与多源状态空间估计：前者在 <code>1 kHz</code> 关节伺服环内以确定性相位裕度预算抑制编码器差分量化噪声与机械结构谐振，后者融合非完整运动学与异构传感器以消除因果单路滤波固有的相位滞后并恢复不可直测状态。本文严格推导频率预畸变 Tustin 二阶 Butterworth 与窄带 Notch 级联设计、稳态卡尔曼滤波与频域互补传递函数的代数同构、非线性观测二阶海森迹均值偏置机理，以及扩展特殊欧氏李群 <code>SE<sub>3</sub>(3)</code> 上右不变扩展卡尔曼滤波（Right-Invariant InEKF）对三维足式盲走里程计虚假可观性（Spurious Observability）的消除机制。文中全部频响曲线、三维本体里程计蒙特卡洛收敛与打滑门控轨迹及单核微秒级延迟分布均在 <code>13th Gen Intel Core i7-13700KF</code> 上实测生成。</p>
+        <div class="doc-eyebrow">TECHNICAL NOTE · SIGNAL FILTERING &amp; STATE ESTIMATION · BENCHMARKED ON i7-13700KF</div>
+        <h1>机器人信号滤波与状态估计：从关节测速陷波、多源方差融合到三维足式 InEKF</h1>
+        <p class="doc-abstract">翻开一台足式或人形机器人的底层控制代码，“滤波”通常出现在两个完全不同的层级：<code>1 kHz</code> 关节伺服环里跑着二阶巴特沃斯低通与窄带陷波器（<code>Biquad</code>），<code>200–500 Hz</code> 状态估计器里跑的则是互补滤波、卡尔曼滤波（<code>KF / EKF / UKF</code>）或李群不变卡尔曼（<code>InEKF</code>）。这两套工具解决的是一对层层递进的物理矛盾：手里只有一路传感器时，只能按频率筛除毛刺，代价是必然拖慢信号相位；要想既压掉噪声又不产生相位滞后，甚至反推出没有传感器直接测量的隐藏状态（如陀螺仪零偏、机身线速度），就必须引入运动学规律与第二路特性互补的传感器，按实时不确定度动态分配权重。本文顺着这条问题链推进，正文聚焦物理机制与本机（<code>i7-13700KF</code>）实测曲线，完整的闭式系数与李代数分块证明均折叠于各节抽屉内按需展开。</p>
       </header>
-
-      <div class="contract-box">
-        <div class="contract-title">
-          <span>Notation &amp; Manifold Conventions · 坐标系、矩阵李群与随机变量约定</span>
-          <span style="font-family:var(--font-mono);font-size:11px;color:var(--muted);font-weight:500;">SO(3) / SE₃(3) · Discrete-Time Control &amp; Estimation</span>
-        </div>
-        <div class="contract-grid">
-          <div class="contract-item"><strong>参考坐标系</strong>：世界惯性系记为 <code>{W}</code>（重力加速度矢量 <code>g = [0, 0, −9.81]<sup>T</sup> m/s<sup>2</sup></code>），与 IMU 固连的机体系记为 <code>{B}</code>；位置、线速度与支撑足坐标默认在 <code>{W}</code> 系下表达。</div>
-          <div class="contract-item"><strong>旋转群与李代数</strong>：<code>R ∈ SO(3)</code> 表示从 <code>{B}</code> 到 <code>{W}</code> 的旋转矩阵；<code>[ω]<sub>×</sub> ∈ 𝔰𝔬(3)</code> 为三维向量的 <code>3×3</code> 反对称楔算子（满足 <code>[a]<sub>×</sub> b = a × b = −[b]<sub>×</sub> a</code>），指数映射 <code>Exp(φ) = exp([φ]<sub>×</sub>)</code>。</div>
-          <div class="contract-item"><strong>采样周期与频域变量</strong>：离散采样周期记为 <code>T<sub>s</sub> = 1 / f<sub>s</sub></code>（关节伺服前端 <code>T<sub>s</sub> = 1 ms</code>，惯性-接触里程计环 <code>Δt = 5 ms</code>）；连续复频域算子为 <code>s = j ω<sub>a</sub></code>，离散单位圆求值点为 <code>z = exp(j ω<sub>d</sub> T<sub>s</sub>)</code>。</div>
-          <div class="contract-item"><strong>随机分布与范数</strong>：<code>𝕊<sub>+</sub><sup>n</sup></code> 表示 <code>n×n</code> 对称正定矩阵锥，高斯随机向量记作 <code>x ∼ 𝒩(μ, Σ)</code>；加权马氏范数平方定义为 <code>‖e‖<sub>W</sub><sup>2</sup> = e<sup>T</sup> W e</code>。</div>
-        </div>
-      </div>
 
       <!-- ==================== SECTION 1 ==================== -->
       <section class="card" id="sec-biquad">
-        <h2>1. 伺服前端数字滤波：频率预畸变 Tustin Biquad、窄带陷波与相位裕度预算</h2>
+        <h2>1. 只有一路传感器时：从编码器差分啸叫到“宽带低通 + 预畸变陷波”</h2>
 
-        <h3>1.1 编码器后向欧拉差分噪声放大与结构谐振定量建模</h3>
-        <p>在 <code>f<sub>s</sub> = 1000 Hz</code>（<code>T<sub>s</sub> = 10<sup>−3</sup> s</code>）关节阻抗控制律 <code>τ<sub>k</sub> = K<sub>p</sub>(q<sub>des,k</sub> − q<sub>k</sub>) + K<sub>d</sub>(ω<sub>des,k</sub> − ω̂<sub>k</sub>)</code> 中，关节编码器仅直接输出位置量化读数 <code>q<sub>m,k</sub> = q<sub>k</sub> + e<sub>q,k</sub> + q<sub>vib,k</sub></code>。对于分辨率为 <code>N<sub>b</sub> = 14-bit</code> 的单圈磁或光电编码器，最小量化步长为 <code>Δ<sub>q</sub> = 2π / 2<sup>14</sup> = 3.835 × 10<sup>−4</sup> rad</code>（<code>0.022°</code>），均匀量化白噪声方差为 <code>Δ<sub>q</sub><sup>2</sup> / 12 = 1.226 × 10<sup>−8</sup> rad<sup>2</sup></code>，叠加传感器电子抖动后总角度测量标准差约为 <code>σ<sub>q</sub> ≈ 1.9 × 10<sup>−4</sup> rad</code>。</p>
-        <p>当采用后向欧拉差分 <code>ω<sub>raw,k</sub> = (q<sub>m,k</sub> − q<sub>m,k−1</sub>) / T<sub>s</sub></code> 提取角速度时，相邻两拍独立同分布白噪声满足方差线性叠加：</p>
+        <h3>1.1 为什么单靠压低通截止频率救不了高频关节力控？</h3>
+        <p>在 <code>1 kHz</code>（采样步长 <code>T<sub>s</sub> = 0.001 s</code>）关节阻抗控制律 <code>τ = K<sub>p</sub>(q<sub>des</sub> − q) + K<sub>d</sub>(ω<sub>des</sub> − ω̂)</code> 中，电机编码器只直接测量角度 <code>q</code>，没有直接测量角速度 <code>ω</code> 的传感器。工程上最直接的做法是用相邻两拍角度做后向差分 <code>ω<sub>raw,k</sub> = (q<sub>k</sub> − q<sub>k−1</sub>) / T<sub>s</sub></code>，但求导操作会把两类高频干扰瞬间放大上千倍：</p>
         <ul>
-          <li><strong>宽带量化噪声方差放大</strong>：<code>σ<sub>ω</sub><sup>2</sup> = Var((e<sub>q,k</sub> − e<sub>q,k−1</sub>) / T<sub>s</sub>) = 2 σ<sub>q</sub><sup>2</sup> / T<sub>s</sub><sup>2</sup></code>，噪声标准差被采样率放大 <code>√2 / T<sub>s</sub> ≈ 1414.2</code> 倍；</li>
-          <li><strong>机械结构谐振微分成倍激励</strong>：碳纤维连杆或谐波减速器柔轮在固有频率 <code>f<sub>0</sub> = 185 Hz</code> 处存在幅值仅 <code>A<sub>v</sub> = 2.2 × 10<sup>−3</sup> rad</code> 的微幅弹性振动 <code>q<sub>vib</sub>(t) = A<sub>v</sub> sin(2π f<sub>0</sub> t)</code>，经时间求导后其角速度幅值被乘以角频率因子 <code>2π f<sub>0</sub> = 1162.4 s<sup>−1</sup></code>，达到 <code>2.56 rad/s</code>（均方根 <code>1.81 rad/s</code>）。直接送入微分增益通道 <code>K<sub>d</sub></code> 将形成正反馈声学啸叫与定子高频铜损发热。</li>
+          <li><strong>量化底噪被除以 <code>0.001</code> 放大</strong>：<code>14-bit</code> 编码器的最小分辨步长约为 <code>3.8 × 10<sup>−4</sup> rad</code>，相邻两拍哪怕跳动一个最小刻度，差分算出的速度毛刺就接近 <code>0.4 rad/s</code>；</li>
+          <li><strong>机械结构共振被角频率成倍放大</strong>：若碳纤连杆或谐波减速器柔轮在 <code>f<sub>0</sub> = 185 Hz</code> 存在幅值仅 <code>0.0022 rad</code>（约 <code>0.12°</code>）的微幅弹性振动，求导会乘上角频率因子 <code>2π f<sub>0</sub> ≈ 1162 s<sup>−1</sup></code>，变成幅值高达 <code>2.56 rad/s</code> 的正弦速度振荡，直接通过阻尼增益 <code>K<sub>d</sub></code> 让电机发出刺耳啸叫并发热。</li>
         </ul>
+        <p>最自然的压噪手段是串入一阶指数移动平均（<code>y<sub>k</sub> = α x<sub>k</sub> + (1 − α) y<sub>k−1</sub></code>）或二阶巴特沃斯（Butterworth）低通滤波器。但单路低通面临一个无法绕开的物理死结：低通的滚降斜率是有限的（一阶每十倍频仅衰减 <code>20 dB</code>，二阶衰减 <code>40 dB</code>）。如果想单靠低通把 <code>185 Hz</code> 的机械共振压下去，就不得不把截止频率拉低到 <code>30–35 Hz</code>；这会顺带把 <code>25 Hz</code> 正常控制带宽内的运动信号一起拖慢，造成严重的闭环相位滞后。</p>
 
-        <h3>1.2 双线性变换频率畸变（Frequency Warping）与预畸变二阶节闭式系数</h3>
-        <p>实数域因果实时滤波通常在连续 <code>s</code> 平面设计模拟原型传递函数 <code>H<sub>a</sub>(s)</code>，再经 Tustin 双线性变换（梯形积分映射）离散化至 <code>z</code> 平面：<code>s = (2 / T<sub>s</sub>)(z − 1) / (z + 1)</code>。该映射将左半开复平面 <code>Re(s) &lt; 0</code> 一一映射到单位圆内部 <code>|z| &lt; 1</code>，保持代数渐近稳定性，但在虚轴上引入正切型非线性频率压缩。将离散单位圆 <code>z = exp(j ω<sub>d</sub> T<sub>s</sub>)</code> 代入变换式：</p>
-
-        <div class="math-box">
-          <div class="eq-label"><span>Eq. 1 · Tustin 双线性频率畸变映射与预畸变二阶 Butterworth 低通 Biquad</span><span>s-to-z Frequency Pre-warping</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">虚轴频率压缩</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <mi>s</mi>
-                <mo>=</mo>
-                <mfrac><mn>2</mn><msub><mi>T</mi><mi>s</mi></msub></mfrac>
-                <mfrac>
-                  <mrow><msup><mi>e</mi><mrow><mi>j</mi><msub><mi>ω</mi><mi>d</mi></msub><msub><mi>T</mi><mi>s</mi></msub></mrow></msup><mo>−</mo><mn>1</mn></mrow>
-                  <mrow><msup><mi>e</mi><mrow><mi>j</mi><msub><mi>ω</mi><mi>d</mi></msub><msub><mi>T</mi><mi>s</mi></msub></mrow></msup><mo>+</mo><mn>1</mn></mrow>
-                </mfrac>
-                <mo>=</mo>
-                <mi>j</mi>
-                <mfrac><mn>2</mn><msub><mi>T</mi><mi>s</mi></msub></mfrac>
-                <mi>tan</mi>
-                <mrow><mo>(</mo><mfrac><mrow><msub><mi>ω</mi><mi>d</mi></msub><msub><mi>T</mi><mi>s</mi></msub></mrow><mn>2</mn></mfrac><mo>)</mo></mrow>
-                <mo>⟹</mo>
-                <msub><mi>ω</mi><mi>a</mi></msub>
-                <mo>=</mo>
-                <mfrac><mn>2</mn><msub><mi>T</mi><mi>s</mi></msub></mfrac>
-                <mi>tan</mi>
-                <mrow><mo>(</mo><mfrac><mrow><mi>π</mi><msub><mi>f</mi><mi>d</mi></msub></mrow><msub><mi>f</mi><mi>s</mi></msub></mfrac><mo>)</mo></mrow>
-              </mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">二阶低通系数</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msub><mi>H</mi><mi>LP</mi></msub><mrow><mo>(</mo><mi>z</mi><mo>)</mo></mrow>
-                <mo>=</mo>
-                <mfrac>
-                  <mrow><msub><mi>b</mi><mn>0</mn></msub><mo>+</mo><msub><mi>b</mi><mn>1</mn></msub><msup><mi>z</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mo>+</mo><msub><mi>b</mi><mn>2</mn></msub><msup><mi>z</mi><mrow><mo>−</mo><mn>2</mn></mrow></msup></mrow>
-                  <mrow><mn>1</mn><mo>+</mo><msub><mi>a</mi><mn>1</mn></msub><msup><mi>z</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mo>+</mo><msub><mi>a</mi><mn>2</mn></msub><msup><mi>z</mi><mrow><mo>−</mo><mn>2</mn></mrow></msup></mrow>
-                </mfrac>
-                <mo>,</mo>
-                <mspace width="0.8em"/>
-                <mi>K</mi><mo>=</mo><mi>tan</mi><mrow><mo>(</mo><mfrac><mrow><mi>π</mi><msub><mi>f</mi><mi>c</mi></msub></mrow><msub><mi>f</mi><mi>s</mi></msub></mfrac><mo>)</mo></mrow>
-                <mo>,</mo>
-                <mspace width="0.8em"/>
-                <mi>γ</mi><mo>=</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><msqrt><mn>2</mn></msqrt><mi>K</mi><mo>+</mo><msup><mi>K</mi><mn>2</mn></msup></mrow></mfrac>
-              </mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">闭式归一化项</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msub><mi>b</mi><mn>0</mn></msub><mo>=</mo><msub><mi>b</mi><mn>2</mn></msub><mo>=</mo><msup><mi>K</mi><mn>2</mn></msup><mi>γ</mi>
-                <mo>,</mo><mspace width="0.7em"/>
-                <msub><mi>b</mi><mn>1</mn></msub><mo>=</mo><mn>2</mn><msup><mi>K</mi><mn>2</mn></msup><mi>γ</mi>
-                <mo>,</mo><mspace width="0.7em"/>
-                <msub><mi>a</mi><mn>1</mn></msub><mo>=</mo><mn>2</mn><mrow><mo>(</mo><msup><mi>K</mi><mn>2</mn></msup><mo>−</mo><mn>1</mn><mo>)</mo></mrow><mi>γ</mi>
-                <mo>,</mo><mspace width="0.7em"/>
-                <msub><mi>a</mi><mn>2</mn></msub><mo>=</mo><mrow><mo>(</mo><mn>1</mn><mo>−</mo><msqrt><mn>2</mn></msqrt><mi>K</mi><mo>+</mo><msup><mi>K</mi><mn>2</mn></msup><mo>)</mo></mrow><mi>γ</mi>
-              </mrow>
-            </math>
-          </div>
-        </div>
-        <p class="where-line">其中 <code>ω<sub>a</sub></code> 为连续原型角频率（<code>rad/s</code>），<code>f<sub>d</sub> = ω<sub>d</sub> / (2π)</code> 为离散物理频率（<code>Hz</code>），<code>f<sub>c</sub></code> 为目标 <code>−3 dB</code> 截止频率（<code>Hz</code>），<code>K</code> 为无量纲预畸变正切因子，系数满足直流单位增益 <code>(b<sub>0</sub> + b<sub>1</sub> + b<sub>2</sub>) / (1 + a<sub>1</sub> + a<sub>2</sub>) = 1</code>。</p>
-
-        <p>当目标频率接近奈奎斯特频率 <code>f<sub>s</sub> / 2</code> 的中高频段时，正切畸变对窄带陷波器（Notch Filter，连续原型 <code>H<sub>N,a</sub>(s) = (s<sup>2</sup> + ω<sub>0</sub><sup>2</sup>) / (s<sup>2</sup> + (ω<sub>0</sub> / Q) s + ω<sub>0</sub><sup>2</sup>)</code>）是决定性的。以采样率 <code>f<sub>s</sub> = 1000 Hz</code>、结构谐振频率 <code>f<sub>0</sub> = 185 Hz</code> 为例：若忽略预畸变直接令模拟角频率 <code>ω<sub>0</sub> = 2π f<sub>0</sub> = 1162.39 rad/s</code>，由 Eq. 1 逆映射算得离散零点实际落点为 <code>f<sub>d,actual</sub> = (f<sub>s</sub> / π) arctan(π f<sub>0</sub> / f<sub>s</sub>) = (1000 / π) arctan(0.5812) = 167.6 Hz</code>，向下漂移达 <code>17.4 Hz</code>。对于品质因数 <code>Q = 6</code> 的窄带陷波器，<code>−3 dB</code> 阻带宽度仅为 <code>f<sub>0</sub> / Q ≈ 30.8 Hz</code>，零点偏移 <code>17.4 Hz</code> 直接导致真实 <code>185 Hz</code> 谐振处仅余 <code>−16.0 dB</code> 衰减。</p>
-
-        <p>通过对中心频率执行预畸变代换 <code>K<sub>0</sub> = tan(π f<sub>0</sub> / f<sub>s</sub>)</code>，离散陷波传递函数与抗单精度浮点极限环的<strong>转置直接 II 型（Direct Form II Transposed, DF-II-T）</strong>状态空间递推式为：</p>
-
-        <div class="math-box">
-          <div class="eq-label"><span>Eq. 2 · 预畸变二阶对称陷波器（Notch）闭式系数与 DF-II-T 转置级联递推</span><span>Pre-warped Notch &amp; DF-II-T</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">陷波 Biquad 系数</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msub><mi>K</mi><mn>0</mn></msub><mo>=</mo><mi>tan</mi><mrow><mo>(</mo><mfrac><mrow><mi>π</mi><msub><mi>f</mi><mn>0</mn></msub></mrow><msub><mi>f</mi><mi>s</mi></msub></mfrac><mo>)</mo></mrow>
-                <mo>,</mo><mspace width="0.6em"/>
-                <msub><mi>γ</mi><mn>0</mn></msub><mo>=</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><msub><mi>K</mi><mn>0</mn></msub><mo>/</mo><mi>Q</mi><mo>+</mo><msubsup><mi>K</mi><mn>0</mn><mn>2</mn></msubsup></mrow></mfrac>
-                <mo>,</mo><mspace width="0.6em"/>
-                <msub><mi>b</mi><mn>0</mn></msub><mo>=</mo><msub><mi>b</mi><mn>2</mn></msub><mo>=</mo><mrow><mo>(</mo><mn>1</mn><mo>+</mo><msubsup><mi>K</mi><mn>0</mn><mn>2</mn></msubsup><mo>)</mo></mrow><msub><mi>γ</mi><mn>0</mn></msub>
-                <mo>,</mo><mspace width="0.6em"/>
-                <msub><mi>b</mi><mn>1</mn></msub><mo>=</mo><msub><mi>a</mi><mn>1</mn></msub><mo>=</mo><mn>2</mn><mrow><mo>(</mo><msubsup><mi>K</mi><mn>0</mn><mn>2</mn></msubsup><mo>−</mo><mn>1</mn><mo>)</mo></mrow><msub><mi>γ</mi><mn>0</mn></msub>
-                <mo>,</mo><mspace width="0.6em"/>
-                <msub><mi>a</mi><mn>2</mn></msub><mo>=</mo><mrow><mo>(</mo><mn>1</mn><mo>−</mo><msub><mi>K</mi><mn>0</mn></msub><mo>/</mo><mi>Q</mi><mo>+</mo><msubsup><mi>K</mi><mn>0</mn><mn>2</mn></msubsup><mo>)</mo></mrow><msub><mi>γ</mi><mn>0</mn></msub>
-              </mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">DF-II-T 单节递推</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msub><mi>y</mi><mi>k</mi></msub><mo>=</mo><msub><mi>b</mi><mn>0</mn></msub><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><msub><mi>s</mi><mrow><mn>1</mn><mo>,</mo><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub>
-                <mo>,</mo><mspace width="0.9em"/>
-                <msub><mi>s</mi><mrow><mn>1</mn><mo>,</mo><mi>k</mi></mrow></msub><mo>=</mo><msub><mi>b</mi><mn>1</mn></msub><msub><mi>x</mi><mi>k</mi></msub><mo>−</mo><msub><mi>a</mi><mn>1</mn></msub><msub><mi>y</mi><mi>k</mi></msub><mo>+</mo><msub><mi>s</mi><mrow><mn>2</mn><mo>,</mo><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub>
-                <mo>,</mo><mspace width="0.9em"/>
-                <msub><mi>s</mi><mrow><mn>2</mn><mo>,</mo><mi>k</mi></mrow></msub><mo>=</mo><msub><mi>b</mi><mn>2</mn></msub><msub><mi>x</mi><mi>k</mi></msub><mo>−</mo><msub><mi>a</mi><mn>2</mn></msub><msub><mi>y</mi><mi>k</mi></msub>
-              </mrow>
-            </math>
-          </div>
-        </div>
-        <p class="where-line">其中 <code>f<sub>0</sub></code> 为陷波中心频率（<code>Hz</code>），<code>Q = f<sub>0</sub> / Δf<sub>−3dB</sub></code> 为无量纲品质因数；<code>x<sub>k</sub>, y<sub>k</sub> ∈ ℝ</code> 为第 <code>k</code> 拍输入与输出，<code>s<sub>1,k</sub>, s<sub>2,k</sub> ∈ ℝ</code> 为单节内部寄存器（两级 Biquad 串联共仅需 <code>4</code> 个标量寄存器）。相较标准 Direct Form II 先经过极点放大内部状态再乘零点系数，转置结构 <code>DF-II-T</code> 先累加零点输出再做反馈抵消，显著降低高 <code>Q</code> 极点靠近单位圆时 <code>float32</code> 累加溢出与量化极限环风险。</p>
-
-        <div class="callout callout-amber">
-          <div class="callout-title">工程实现警示 · 高阶 IIR 严禁展开为高次多项式直接递推</div>
-          <ul>
-            <li>将 <code>90 Hz</code> 二阶低通与 <code>185 Hz</code> 二阶陷波器卷积展开为单一 <code>4</code> 阶有理分式后，分母多项式根对系数舍入误差的灵敏度随阶数呈指数恶化；在 MCU 单精度 <code>float32</code> 下极点易漂出单位圆发散。生产固件应固定采用串联二阶节（Second-Order Sections, SOS）的 <code>DF-II-T</code> 级联实现。</li>
-          </ul>
-        </div>
-
-        <h3>1.3 本机频域 Bode 响应与 1 kHz 编码器测速时频域实测对比</h3>
-        <p>为定量评估“纯低通压截止频率”与“宽带低通 + 预畸变窄带陷波”对控制环相位裕度的影响，我们在 <code>f<sub>s</sub> = 1000 Hz</code> 下构造含双频关节参考轨迹 <code>q(t) = 0.40 sin(2π · 8t) + 0.15 sin(2π · 18t) rad</code>、<code>14-bit</code> 编码器量化、<code>σ = 1.5 × 10<sup>−4</sup> rad</code> 高斯底噪与 <code>185 Hz</code> 谐振（幅值 <code>2.2 × 10<sup>−3</sup> rad</code>）的测试基准，对比四种因果滤波方案。<code>scipy.signal.freqz</code> 精确计算的 <code>260</code> 点对数频率响应如 Fig. 1 所示，全部定量指标汇总于表 1。</p>
+        <h3>1.2 看实测 Bode 图说话：宽带低通保相位，窄带陷波定点消振</h3>
+        <p>解决“压共振”与“保相位”冲突的标准工业方案是分工协作：<strong>把低通截止频率放宽到 <code>90 Hz</code>（只负责削平更宽频带的量化白噪声，保住低频相位），再串联一个二阶窄带陷波器（Notch Filter），只在 <code>185 Hz</code> 谐振点附近挖一个窄坑</strong>。我们在本机用 <code>scipy.signal.freqz</code> 精确计算了四种方案在 <code>1 kHz</code> 采样率下的真实幅频与相频曲线（Fig. 1）：</p>
 
         <div class="plot-wrap">
           <svg class="plot-svg" viewBox="0 0 790 356" xmlns="http://www.w3.org/2000/svg">
@@ -256,8 +132,49 @@
   <text x="414" y="354" text-anchor="middle" font-size="11" fill="var(--muted)">频率 Frequency f [Hz, 对数坐标 f_s = 1000 Hz]</text>
   <text x="72" y="189" font-size="10.5" font-weight="600" fill="var(--muted)">相频响应 Phase [deg]（25 Hz 为典型关节力控交越频率；185 Hz 为碳管机架结构谐振峰）</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 1 · 1 kHz 采样下四种因果前端数字滤波器的离散频响实测 Bode 曲线（260 点对数频率求值）。</strong> 上图幅频响应显示：未做预畸变的双线性变换（红虚线）将 <code>185 Hz</code> 目标零点压缩至 <code>167.6 Hz</code>，导致真实谐振频率处衰减仅 <code>−16.0 dB</code>；频率预畸变级联（绿实线）将离散传输零点精确固定于 <code>185.0 Hz</code> 单位圆上。下图相频响应显示：<code>90 Hz</code> 低通与预畸变陷波级联在 <code>25 Hz</code> 力控交越频率处相移仅 <code>−23.6°</code>（<code>2.62 ms</code>），较 <code>35 Hz</code> 纯二阶低通（<code>−64.0°</code>，<code>7.11 ms</code>）挽回 <code>40.4°</code> 相位裕度。</div>
+          <div class="plot-caption"><strong>Fig. 1 · 1 kHz 采样下四种因果前端数字滤波器的实测离散 Bode 曲线。</strong> 上图幅频响应对比：<code>35 Hz</code> 纯二阶低通（蓝线）虽能压低高频，但在下图 <code>25 Hz</code> 力控交越频率处付出了 <code>−64.0°</code>（<code>7.11 ms</code>）的沉重相移代价；<code>90 Hz</code> 低通串联预畸变 <code>185 Hz</code> 陷波器（绿线）将 <code>25 Hz</code> 相移压缩至 <code>−23.6°</code>（<code>2.62 ms</code>），挽回 <code>40.4°</code> 相位裕度。红虚线展示了未做频率预畸变时的典型离散化翻车：目标 <code>185 Hz</code> 陷波零点实际漂移到了 <code>167.6 Hz</code>，在真实谐振点仅剩 <code>−16.0 dB</code> 衰减。</div>
         </div>
+
+        <p>观察 Fig. 1 上图的<strong>红色虚线</strong>可以直观看到数字滤波最容易踩的一个离散化陷阱：连续域设计好的 <code>185 Hz</code> 模拟陷波器，在通过双线性变换（Tustin 梯形积分映射）转成离散差分代码时，高频轴会受到正切函数 <code>tan(π f / f<sub>s</sub>)</code> 的非线性压缩。当 <code>185 Hz</code> 接近奈奎斯特上限（<code>500 Hz</code>）时，不加修正直接套公式会让离散坑底滑落到 <code>167.6 Hz</code>，恰好漏掉真正的 <code>185 Hz</code> 共振峰。只需在计算系数前先用一行正切预畸变 <code>K<sub>0</sub> = tan(π f<sub>0</sub> / f<sub>s</sub>)</code> 把目标频率反向拉宽，就能得到绿线所示的精确锁频效果。</p>
+
+        <p>在固件实现中，无论是二阶巴特沃斯还是二阶陷波器，都统一写成一个仅需 <code>5</code> 次乘加、<code>2</code> 个内部状态寄存器的标准二阶节（<strong>Biquad</strong>）：</p>
+
+        <div class="math-box">
+          <div class="eq-label"><span>核心结构 · 离散二阶节（Biquad）输入输出差分关系</span><span>5 MACs / sample</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">二阶 IIR 通式</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msub><mi>y</mi><mi>k</mi></msub>
+                <mo>=</mo>
+                <msub><mi>b</mi><mn>0</mn></msub><msub><mi>x</mi><mi>k</mi></msub>
+                <mo>+</mo>
+                <msub><mi>b</mi><mn>1</mn></msub><msub><mi>x</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub>
+                <mo>+</mo>
+                <msub><mi>b</mi><mn>2</mn></msub><msub><mi>x</mi><mrow><mi>k</mi><mo>−</mo><mn>2</mn></mrow></msub>
+                <mo>−</mo>
+                <msub><mi>a</mi><mn>1</mn></msub><msub><mi>y</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub>
+                <mo>−</mo>
+                <msub><mi>a</mi><mn>2</mn></msub><msub><mi>y</mi><mrow><mi>k</mi><mo>−</mo><mn>2</mn></mrow></msub>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <p class="where-line">其中 <code>x<sub>k</sub>, y<sub>k</sub></code> 为第 <code>k</code> 拍原始输入与滤波输出；高阶滤波（如低通串陷波）在单精度 <code>float32</code> MCU 上应保持两个二阶节串联递推，切勿展开成单一四阶多项式以免极点舍入漂出单位圆。</p>
+
+        <details class="fold">
+          <summary>展开完整系数公式：Tustin 频率压缩推导、预畸变 Butterworth / Notch 闭式系数与 DF-II-T 转置递推式</summary>
+          <p>将离散单位圆 <code>z = exp(j ω<sub>d</sub> T<sub>s</sub>)</code> 代入双线性变换 <code>s = (2 / T<sub>s</sub>)(z − 1) / (z + 1)</code>，利用欧拉半角公式即可导出连续原型频率与离散物理频率的正切映射及二阶 Butterworth 归一化闭式系数：</p>
+          <div class="math-box">
+          <div class="eq-label"><span>Eq. 1 · Tustin 双线性频率畸变映射与预畸变二阶 Butterworth 低通 Biquad</span><span>s-to-z Frequency Pre-warping</span></div>
+
+          <p>对品质因数为 <code>Q = f<sub>0</sub> / Δf<sub>−3dB</sub></code> 的二阶对称陷波器执行中心频率预畸变 <code>K<sub>0</sub> = tan(π f<sub>0</sub> / f<sub>s</sub>)</code>，并采用抗单精度累加溢出的转置直接 II 型（Direct Form II Transposed, <code>DF-II-T</code>）两寄存器递推结构：</p>
+          <div class="math-box">
+          <div class="eq-label"><span>Eq. 2 · 预畸变二阶对称陷波器（Notch）闭式系数与 DF-II-T 转置级联递推</span><span>Pre-warped Notch &amp; DF-II-T</span></div>
+
+        </details>
+
+        <p>我们将上述四种滤波器接在一段叠加了 <code>14-bit</code> 量化、高斯底噪与 <code>185 Hz</code> 机架振动的双频正弦关节轨迹（<code>8 Hz + 18 Hz</code>）差分速度上实跑测试，结果汇总于下表：</p>
 
         <div class="table-wrap">
           <table>
@@ -267,7 +184,6 @@
                 <th>25 Hz 幅值</th>
                 <th>25 Hz 相移 / 等效延迟</th>
                 <th>185 Hz 衰减</th>
-                <th>全频段速度 RMSE</th>
                 <th>&gt;120 Hz 高频残差 RMS</th>
               </tr>
             </thead>
@@ -277,7 +193,6 @@
                 <td class="num">0.00 dB</td>
                 <td class="num">0.0° / 0.00 ms</td>
                 <td class="num">0.0 dB</td>
-                <td class="num">1.889 rad/s</td>
                 <td class="num">1.834 rad/s</td>
               </tr>
               <tr>
@@ -285,7 +200,6 @@
                 <td class="num">−2.61 dB</td>
                 <td class="num">−37.9° / 4.21 ms</td>
                 <td class="num">−16.2 dB</td>
-                <td class="num">7.704 rad/s</td>
                 <td class="num">0.262 rad/s</td>
               </tr>
               <tr>
@@ -293,7 +207,6 @@
                 <td class="num">−1.00 dB</td>
                 <td class="num">−64.0° / 7.11 ms</td>
                 <td class="num">−31.0 dB</td>
-                <td class="num">10.780 rad/s</td>
                 <td class="num">0.048 rad/s</td>
               </tr>
               <tr>
@@ -301,7 +214,6 @@
                 <td class="num">−0.03 dB</td>
                 <td class="num">−23.8° / 2.64 ms</td>
                 <td class="num">−16.0 dB</td>
-                <td class="num">4.747 rad/s</td>
                 <td class="num">0.267 rad/s</td>
               </tr>
               <tr>
@@ -309,483 +221,270 @@
                 <td class="num best">−0.03 dB</td>
                 <td class="num best">−23.6° / 2.62 ms</td>
                 <td class="num best">−100.0 dB</td>
-                <td class="num best">4.714 rad/s</td>
                 <td class="num best">0.019 rad/s</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <p>表 1 揭示了两个核心定量结论。第一，预畸变陷波级联将 <code>&gt;120 Hz</code> 高频振动残差 RMS 从未预畸变的 <code>0.267 rad/s</code> 压低至 <code>0.019 rad/s</code>（高频抑制比提升 <code>14.1×</code>），同时在 <code>25 Hz</code> 处比 <code>35 Hz</code> 纯低通减少 <code>4.49 ms</code> 等效相位延迟。第二，所有单通道因果滤波器在过滤 <code>8 Hz + 18 Hz</code> 动态轨迹时，其全频段瞬时 RMSE（<code>4.714 ~ 10.780 rad/s</code>）反而高于无相移的原始差分（<code>1.889 rad/s</code>）：这是因为根据 Bode 幅相关系，任何实因果最小相位低通在压制高频能量的同时必然产生非零群延迟，使滤波波形相对于真实瞬时速度发生时间轴错位。</p>
-
-        <h3>1.4 离线零相位双向滤波（filtfilt）与抗脉冲滑动中值门控</h3>
-        <p>在工程预处理链路中，还有两类与线性因果 IIR 互补的算子需严格区分适用边界：</p>
-        <ul>
-          <li><strong>离线零相位正反向滤波（Forward-Backward Zero-Phase Filtering, <code>filtfilt</code>）</strong>：对完整录制的有限长序列先正向通过 <code>H(z)</code>，翻转时间轴后再反向通过 <code>H(z)</code>，等效传递函数为 <code>H<sub>fb</sub>(e<sup>jωT<sub>s</sub></sup>) = H(e<sup>jωT<sub>s</sub></sup>) H(e<sup>−jωT<sub>s</sub></sup>) = |H(e<sup>jωT<sub>s</sub></sup>)|<sup>2</sup></code>。虚部恒为零保证了全频段严格零相移且阶数翻倍，但其依赖未来全部采样点（非因果），仅适用于离线系统辨识（转矩-角加速度回归）与强化学习动捕数据集清洗，不可用于实时反馈闭环。</li>
-          <li><strong>短窗滑动中值预门控（<code>3~5</code> 点 Median Pre-Filter）</strong>：针对 SPI 总线翻转或超声多径反射产生的单拍重尾脉冲野值（Outlier），任何线性滤波器都会按脉冲幅值线性响应并将尖峰拖尾数拍；在进入 Biquad 前串联 <code>3</code> 点滑动中值 <code>y<sub>med,k</sub> = median(x<sub>k</sub>, x<sub>k−1</sub>, x<sub>k−2</sub>)</code> 可在仅引入 <code>1</code> 拍固定延迟的代价下彻底剔除孤立单拍尖峰。</li>
-        </ul>
+        <p>在频域线性滤波之外，实际工程预处理还常配合两类特殊算子：① <strong>3 点滑动中值门控</strong>（<code>median(x<sub>k</sub>, x<sub>k−1</sub>, x<sub>k−2</sub>)</code>），串在 Biquad 之前专门抹除通信总线偶发的单拍跳变野值，仅付出 <code>1</code> 拍延迟；② <strong>离线正反向零相位滤波</strong>（<code>scipy.signal.filtfilt</code>，正向滤一遍再翻转时间轴反向滤一遍，相位滞后正负完全抵消），非常适合离线清洗强化学习动捕参考轨迹，但因偷看了未来数据，不能用于在线实时闭环。</p>
       </section>
 
       <!-- ==================== SECTION 2 ==================== -->
       <section class="card" id="sec-linear-kf">
-        <h2>2. 线性高斯状态估计、稳态互补传递函数同构与数值鲁棒实现</h2>
+        <h2>2. 引入第二路传感器：从频域互补滤波到线性卡尔曼的方差加权</h2>
 
-        <h3>2.1 从正则化加权最小二乘（MAP）到标准卡尔曼更新步</h3>
-        <p>单通道频域滤波无法在不引入相位延迟的前提下分离通带重叠的真实运动与噪声。突破 Bode 幅相折中的唯一物理途径是引入多源动力学约束（例如同时利用高频无滞后的陀螺仪/力矩加速度前馈与低频无漂移的位置/重力观测）。考虑离散线性高斯系统 <code>x<sub>k</sub> = A<sub>k−1</sub> x<sub>k−1</sub> + B<sub>k−1</sub> u<sub>k−1</sub> + w<sub>k−1</sub></code> 与线性观测 <code>z<sub>k</sub> = H<sub>k</sub> x<sub>k</sub> + v<sub>k</sub></code>，其中过程噪声 <code>w<sub>k−1</sub> ∼ 𝒩(0, Q<sub>k−1</sub>)</code>，观测噪声 <code>v<sub>k</sub> ∼ 𝒩(0, R<sub>k</sub>)</code>（<code>R<sub>k</sub> ∈ 𝕊<sub>+</sub><sup>m</sup></code>）。</p>
-        <p>给定时间传播得到的先验分布 <code>x<sub>k</sub> | z<sub>1:k−1</sub> ∼ 𝒩(x̂<sub>k|k−1</sub>, P<sub>k|k−1</sub>)</code>（简记为 <code>x̂<sub>k</sub><sup>−</sup>, P<sub>k</sub><sup>−</sup></code>），最大化后验概率密度 <code>p(x<sub>k</sub> | z<sub>1:k</sub>) ∝ p(z<sub>k</sub> | x<sub>k</sub>) p(x<sub>k</sub> | z<sub>1:k−1</sub>)</code> 等价于求解 Tikhonov 正则化加权最小二乘（无约束严格凸二次规划）目标函数：</p>
+        <h3>2.1 互补滤波：如何打破单路信号“去噪必滞后”的死结？</h3>
+        <p>第一节的实测表留了一个悬念：哪怕用上了最优的宽带低通加陷波，<code>25 Hz</code> 处依然有 <code>2.62 ms</code> 的固有相位延迟。根据复变函数的 Bode 幅相关系，只要你只看<strong>单一通道</strong>的因果历史波形，任何削减高频能量的滤波器都必然伴随相位滞后。要想真正做到<strong>既压掉噪声、又实现零相位延迟</strong>，唯一的物理出路是引入第二路噪声特性互补的传感器。</p>
+        <p>最典型的场景是利用 IMU 估计机身俯仰或横滚倾角 <code>θ</code>：加速度计通过测量重力方向反推倾角 <code>θ<sub>acc</sub></code>，站立数小时也不会累积漂移，但机身一加速或脚掌撞地就会混入剧烈高频毛刺（<strong>低频准、高频噪</strong>）；陀螺仪直接测角速度积分 <code>θ<sub>k</sub> = θ<sub>k−1</sub> + ω<sub>k</sub> T<sub>s</sub></code>，毫秒级动态响应几乎零延迟，但微小的常值零偏积分几分钟就会跑偏（<strong>高频准、低频飘</strong>）。如果把两者的长处拼在一起——对慢而稳的加速度计做低通，对快而准的陀螺仪积分做高通：</p>
+        <p style="text-align:center;font-family:var(--font-mono);font-size:13.2px;margin:10px 0;"><code>θ̂<sub>k</sub> = (1 − α)(θ̂<sub>k−1</sub> + ω<sub>k</sub> T<sub>s</sub>) + α θ<sub>acc,k</sub></code></p>
+        <p>在频域上看，低通传递函数 <code>G(z)</code> 与高通传递函数 <code>1 − G(z)</code> 相加恒等于 <code>1</code>，信号在全频段既不衰减也不滞后。飞控与嵌入式姿态模块广泛使用的三维非线性 <strong>Mahony 滤波器</strong>，本质上就是把这套互补结构搬到了三维旋转群 <code>SO(3)</code> 上：用实测加速度方向与估计重力方向做叉乘提取旋转误差向量，再通过一个比例-积分（PI）修正量反馈回陀螺仪角速度，其中积分项恰好能在线学出陀螺仪的慢变零偏。</p>
+
+        <h3>2.2 从“固定权重 α”到“按实时方差分权重”：线性卡尔曼滤波</h3>
+        <p>互补滤波简洁高效，但它的融合权重 <code>α</code>（例如 <code>0.02</code>）是工程师事先写死的常数。而在真实运动中，传感器的可信度每时每刻都在剧烈变化：机器人静止站立时加速度计极准，权重理应调大；机器人腾空落地撞击地面瞬间，加速度计读数全是高达数倍重力的冲击假信号，此时权重理应迅速降到接近零。更进一步，像“机体系线速度”这种没有传感器能直接测量的物理量，简单的一维互补也无从下手。</p>
+        <p>卡尔曼滤波（Kalman Filter）的核心思想，就是不再写死权重，而是每一步在维护状态估值 <code>x̂<sub>k</sub></code> 的同时，显式维护一个<strong>不确定度协方差矩阵 <code>P<sub>k</sub></code></strong>，让算法根据预测与传感器各自的实时方差自动算最优权重。先看一维标量情形：假设上一拍物理模型推算当前位置在 <code>x̂<sup>−</sup></code>（预测方差为 <code>σ<sub>p</sub><sup>2</sup></code>），新到的传感器测出位置在 <code>z</code>（测量噪声方差为 <code>σ<sub>r</sub><sup>2</sup></code>）。寻找线性无偏加权 <code>x̂<sup>+</sup> = x̂<sup>−</sup> + K (z − x̂<sup>−</sup>)</code> 使融合后的新方差 <code>(1 − K)<sup>2</sup> σ<sub>p</sub><sup>2</sup> + K<sup>2</sup> σ<sub>r</sub><sup>2</sup></code> 最小，对 <code>K</code> 求导令为零即可一步得出最优卡尔曼增益 <code>K = σ<sub>p</sub><sup>2</sup> / (σ<sub>p</sub><sup>2</sup> + σ<sub>r</sub><sup>2</sup>)</code>：谁方差小（更确定），估值就自动偏向谁，且融合后的方差恒小于任一单独信息源。</p>
+        <p>将这一方差比拔河推广到多维线性状态空间 <code>x<sub>k</sub> = A x<sub>k−1</sub> + B u<sub>k−1</sub> + w<sub>k−1</sub></code>（过程噪声协方差 <code>Q</code>）与观测 <code>z<sub>k</sub> = H x<sub>k</sub> + v<sub>k</sub></code>（观测噪声协方差 <code>R</code>），就得到卡尔曼滤波每拍循环执行的<strong>预测—更新</strong>五步递推：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>Eq. 3 · 单步最大后验（MAP）二次规划与 Sherman-Morrison-Woodbury 卡尔曼解</span><span>MAP-to-Kalman Update</span></div>
+          <div class="eq-label"><span>核心递推 · 线性卡尔曼滤波（Predict &amp; Joseph-Form Update）</span><span>Recursive Minimum-Variance Estimator</span></div>
           <div class="eq-row">
-            <span class="eq-tag">MAP 二次代价</span>
+            <span class="eq-tag">① 时间预测</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
-                <mi>J</mi><mrow><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo></mrow>
+                <msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mo>−</mo></msubsup>
                 <mo>=</mo>
-                <mfrac><mn>1</mn><mn>2</mn></mfrac>
-                <msubsup><mrow><mo>‖</mo><msub><mi>x</mi><mi>k</mi></msub><mo>−</mo><msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mo>−</mo></msubsup><mo>‖</mo></mrow><msup><mrow><mo>(</mo><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup><mn>2</mn></msubsup>
+                <mi>A</mi><msubsup><mover><mi>x</mi><mo>^</mo></mover><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow><mo>+</mo></msubsup>
                 <mo>+</mo>
-                <mfrac><mn>1</mn><mn>2</mn></mfrac>
-                <msubsup><mrow><mo>‖</mo><msub><mi>z</mi><mi>k</mi></msub><mo>−</mo><msub><mi>H</mi><mi>k</mi></msub><msub><mi>x</mi><mi>k</mi></msub><mo>‖</mo></mrow><msubsup><mi>R</mi><mi>k</mi><mrow><mo>−</mo><mn>1</mn></mrow></msubsup><mn>2</mn></msubsup>
-              </mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">信息矩阵求逆引理</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msubsup><mi>P</mi><mi>k</mi><mo>+</mo></msubsup>
-                <mo>=</mo>
-                <msup>
-                  <mrow><mo>(</mo><msup><mrow><mo>(</mo><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup><mo>+</mo><msubsup><mi>H</mi><mi>k</mi><mi>T</mi></msubsup><msubsup><mi>R</mi><mi>k</mi><mrow><mo>−</mo><mn>1</mn></mrow></msubsup><msub><mi>H</mi><mi>k</mi></msub><mo>)</mo></mrow>
-                  <mrow><mo>−</mo><mn>1</mn></mrow>
-                </msup>
-                <mo>=</mo>
+                <mi>B</mi><msub><mi>u</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub>
+                <mo>,</mo><mspace width="1.1em"/>
                 <msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup>
-                <mo>−</mo>
-                <msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msubsup><mi>H</mi><mi>k</mi><mi>T</mi></msubsup>
-                <msup><mrow><mo>(</mo><msub><mi>H</mi><mi>k</mi></msub><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msubsup><mi>H</mi><mi>k</mi><mi>T</mi></msubsup><mo>+</mo><msub><mi>R</mi><mi>k</mi></msub><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup>
-                <msub><mi>H</mi><mi>k</mi></msub><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup>
+                <mo>=</mo>
+                <mi>A</mi><msubsup><mi>P</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow><mo>+</mo></msubsup><msup><mi>A</mi><mi>T</mi></msup>
+                <mo>+</mo>
+                <mi>Q</mi>
               </mrow>
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">增益与状态更新</span>
+            <span class="eq-tag">② 方差比修正</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <msub><mi>K</mi><mi>k</mi></msub>
                 <mo>=</mo>
-                <msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msubsup><mi>H</mi><mi>k</mi><mi>T</mi></msubsup>
-                <msup><mrow><mo>(</mo><msub><mi>H</mi><mi>k</mi></msub><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msubsup><mi>H</mi><mi>k</mi><mi>T</mi></msubsup><mo>+</mo><msub><mi>R</mi><mi>k</mi></msub><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup>
-                <mo>,</mo><mspace width="0.8em"/>
+                <msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msup><mi>H</mi><mi>T</mi></msup>
+                <msup><mrow><mo>(</mo><mi>H</mi><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msup><mi>H</mi><mi>T</mi></msup><mo>+</mo><mi>R</mi><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup>
+                <mo>,</mo><mspace width="1.1em"/>
                 <msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mo>+</mo></msubsup>
                 <mo>=</mo>
                 <msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mo>−</mo></msubsup>
                 <mo>+</mo>
-                <msub><mi>K</mi><mi>k</mi></msub>
-                <mrow><mo>(</mo><msub><mi>z</mi><mi>k</mi></msub><mo>−</mo><msub><mi>H</mi><mi>k</mi></msub><msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mo>−</mo></msubsup><mo>)</mo></mrow>
+                <msub><mi>K</mi><mi>k</mi></msub><mrow><mo>(</mo><msub><mi>z</mi><mi>k</mi></msub><mo>−</mo><mi>H</mi><msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mo>−</mo></msubsup><mo>)</mo></mrow>
               </mrow>
             </math>
           </div>
-        </div>
-        <p class="where-line">其中 <code>x<sub>k</sub> ∈ ℝ<sup>n</sup></code> 为状态向量，<code>z<sub>k</sub> ∈ ℝ<sup>m</sup></code> 为观测向量，<code>H<sub>k</sub> ∈ ℝ<sup>m×n</sup></code> 为观测矩阵，<code>P<sub>k</sub><sup>−</sup>, P<sub>k</sub><sup>+</sup> ∈ 𝕊<sub>+</sub><sup>n</sup></code> 为先验与后验误差协方差矩阵，<code>S<sub>k</sub> = H<sub>k</sub> P<sub>k</sub><sup>−</sup> H<sub>k</sub><sup>T</sup> + R<sub>k</sub> ∈ 𝕊<sub>+</sub><sup>m</sup></code> 为新息协方差矩阵，<code>K<sub>k</sub> ∈ ℝ<sup>n×m</sup></code> 为卡尔曼增益。令驻点方程 <code>∇J(x<sub>k</sub>) = 0</code> 并利用关系恒等式 <code>P<sub>k</sub><sup>+</sup> H<sub>k</sub><sup>T</sup> R<sub>k</sub><sup>−1</sup> = K<sub>k</sub></code>，即将 <code>n×n</code> 信息矩阵求逆降维至 <code>m×m</code> 观测空间求逆（当 <code>m ≪ n</code> 时大幅削减算力）。</p>
-
-        <h3>2.2 稳态卡尔曼滤波与频域互补传递函数的严格同构</h3>
-        <p>对线性定常（LTI）系统，若 <code>(A, H)</code> 可检测且 <code>(A, Q<sup>1/2</sup>)</code> 可镇定，先验协方差序列以指数速率收敛至离散代数 Riccati 方程（DARE）唯一正半定不动点 <code>P<sub>∞</sub><sup>−</sup></code>，对应常数稳态增益 <code>K<sub>∞</sub></code>（注意该 DARE 与无限时域最优控制 LQR 的 Riccati 方程在代换 <code>(A, B, Q<sub>c</sub>, R<sub>c</sub>) ↔ (A<sup>T</sup>, H<sup>T</sup>, Q, R)</code> 下严格对偶）。</p>
-        <p>考察含陀螺仪角速度输入 <code>u<sub>k</sub></code> 与加速度计倾角观测 <code>z<sub>k</sub></code> 的一维姿态积分系统：<code>θ<sub>k</sub> = θ<sub>k−1</sub> + T<sub>s</sub> u<sub>k</sub> + w<sub>k−1</sub></code>，<code>z<sub>k</sub> = θ<sub>k</sub> + v<sub>k</sub></code>。设收敛后的标量稳态卡尔曼增益为 <code>k<sub>∞</sub> = p<sub>∞</sub><sup>−</sup> / (p<sub>∞</sub><sup>−</sup> + r<sub>v</sub>) ∈ (0, 1)</code>，合并预测与更新步得到定常差分方程 <code>θ̂<sub>k</sub> = (1 − k<sub>∞</sub>)(θ̂<sub>k−1</sub> + T<sub>s</sub> u<sub>k</sub>) + k<sub>∞</sub> z<sub>k</sub></code>。对其两边取单边 <code>z</code> 变换并消去 <code>z<sup>−1</sup></code>：</p>
-
-        <div class="math-box">
-          <div class="eq-label"><span>Eq. 4 · 稳态卡尔曼滤波的 z 域互补传递函数精确分解</span><span>Steady-State KF ≡ Complementary Filter</span></div>
           <div class="eq-row">
-            <span class="eq-tag">闭环传递分解</span>
+            <span class="eq-tag">③ Joseph 协方差</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
-                <mover><mi>Θ</mi><mo>^</mo></mover><mrow><mo>(</mo><mi>z</mi><mo>)</mo></mrow>
+                <msubsup><mi>P</mi><mi>k</mi><mo>+</mo></msubsup>
                 <mo>=</mo>
-                <munder>
-                  <mrow><mo>[</mo><mn>1</mn><mo>−</mo><mi>G</mi><mrow><mo>(</mo><mi>z</mi><mo>)</mo></mrow><mo>]</mo></mrow>
-                  <mtext>离散一阶高通</mtext>
-                </munder>
-                <mo>⋅</mo>
-                <munder>
-                  <mrow><mo>(</mo><mfrac><mrow><msub><mi>T</mi><mi>s</mi></msub><mi>z</mi></mrow><mrow><mi>z</mi><mo>−</mo><mn>1</mn></mrow></mfrac><mi>U</mi><mrow><mo>(</mo><mi>z</mi><mo>)</mo></mrow><mo>)</mo></mrow>
-                  <mtext>陀螺离散积分角</mtext>
-                </munder>
+                <mrow><mo>(</mo><mi>I</mi><mo>−</mo><msub><mi>K</mi><mi>k</mi></msub><mi>H</mi><mo>)</mo></mrow>
+                <msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup>
+                <msup><mrow><mo>(</mo><mi>I</mi><mo>−</mo><msub><mi>K</mi><mi>k</mi></msub><mi>H</mi><mo>)</mo></mrow><mi>T</mi></msup>
                 <mo>+</mo>
-                <munder>
-                  <mrow><mi>G</mi><mrow><mo>(</mo><mi>z</mi><mo>)</mo></mrow></mrow>
-                  <mtext>一阶低通</mtext>
-                </munder>
-                <mi>Z</mi><mrow><mo>(</mo><mi>z</mi><mo>)</mo></mrow>
-                <mo>,</mo><mspace width="0.9em"/>
-                <mi>G</mi><mrow><mo>(</mo><mi>z</mi><mo>)</mo></mrow>
-                <mo>=</mo>
-                <mfrac>
-                  <mrow><msub><mi>k</mi><mi>∞</mi></msub><mi>z</mi></mrow>
-                  <mrow><mi>z</mi><mo>−</mo><mrow><mo>(</mo><mn>1</mn><mo>−</mo><msub><mi>k</mi><mi>∞</mi></msub><mo>)</mo></mrow></mrow>
-                </mfrac>
+                <msub><mi>K</mi><mi>k</mi></msub><mi>R</mi><msubsup><mi>K</mi><mi>k</mi><mi>T</mi></msubsup>
               </mrow>
             </math>
           </div>
         </div>
-        <p class="where-line">其中 <code>Θ̂(z), U(z), Z(z)</code> 分别为估计倾角、陀螺仪角速度与倾角观测的 <code>z</code> 变换，<code>G(z)</code> 在直流点满足 <code>G(1) = 1</code>（极点位于 <code>z = 1 − k<sub>∞</sub></code> 的一阶低通），而 <code>1 − G(z) = (1 − k<sub>∞</sub>)(z − 1) / [z − (1 − k<sub>∞</sub>)]</code> 恰为同一交越频率的一阶高通，其分子因子 <code>(z − 1)</code> 与后向欧拉积分器分母精确约分。当真实角速度满足 <code>U(z) = [(z − 1) / (T<sub>s</sub> z)] Θ(z)</code> 时，两路权重恒满足全通无相移恒等式 <code>[1 − G(z)] + G(z) ≡ 1</code>，从而在滤除低频积分漂移与高频观测毛刺的同时实现全频段零稳态相位滞后；DARE 的物理本质即根据噪声方差比 <code>q<sub>w</sub> / r<sub>v</sub></code> 自动求取均方误差最小的最优互补交越频率。</p>
+        <p class="where-line">其中上标 <code>−</code> 与 <code>+</code> 分别代表融合观测前（先验）与融合观测后（后验）；新息协方差记为 <code>S<sub>k</sub> = H P<sub>k</sub><sup>−</sup> H<sup>T</sup> + R</code>。式 ③ 采用两个对称半正定二次型相加的 <strong>Joseph 保正定形式</strong>，避免教材简写式 <code>(I − K H) P<sup>−</sup></code> 在嵌入式浮点减法下因舍入误差丢失对称性或出现负特征值发散。</p>
 
-        <h3>2.3 嵌入式数值正定保护、马氏卡方门控与乱序延迟观测重放</h3>
-        <p>在长周期运行（数小时以上）的机器人嵌入式控制器上，直接套用教科书简写协方差更新公式 <code>P<sub>k</sub><sup>+</sup> = (I − K<sub>k</sub> H<sub>k</sub>) P<sub>k</sub><sup>−</sup></code> 极易引发数值崩溃，生产级状态估计器需具备三项基础防护：</p>
-        <ol>
-          <li><strong>Joseph 对称正定平方和形式与平方根滤波</strong>：当系统施加高刚度伪观测（例如足端零速约束 <code>R<sub>k</sub> → 0</code>，条件数 <code>κ(P<sub>k</sub><sup>−</sup>) &gt; 10<sup>6</sup></code>）时，两个近似相等的大矩阵相减 <code>P<sub>k</sub><sup>−</sup> − K<sub>k</sub> H<sub>k</sub> P<sub>k</sub><sup>−</sup></code> 会因浮点有效位抵消破坏对称性并产生负特征值，导致下一步增益符号翻转。应无条件采用两个半正定二次型相加的 <strong>Joseph 稳定形式</strong>：<code>P<sub>k</sub><sup>+</sup> = (I − K<sub>k</sub> H<sub>k</sub>) P<sub>k</sub><sup>−</sup> (I − K<sub>k</sub> H<sub>k</sub>)<sup>T</sup> + K<sub>k</sub> R<sub>k</sub> K<sub>k</sub><sup>T</sup></code>（并在更新后附加 <code>P ← ½(P + P<sup>T</sup>)</code>），或在单精度 DSP 上采用传递 Cholesky 因子的 <code>QR</code> 平方根卡尔曼滤波（将矩阵条件数开方降至 <code>κ(P<sup>1/2</sup>) = √κ(P)</code>）。</li>
-          <li><strong>马氏距离（Mahalanobis）新息卡方异常门控</strong>：定义新息残差 <code>ỹ<sub>k</sub> = z<sub>k</sub> − H<sub>k</sub> x̂<sub>k</sub><sup>−</sup></code>。在模型与高斯假设成立时，归一化新息平方（NIS）统计量 <code>d<sub>M</sub><sup>2</sup> = ỹ<sub>k</sub><sup>T</sup> S<sub>k</sub><sup>−1</sup> ỹ<sub>k</sub></code> 服从自由度为观测维数 <code>m</code> 的卡方分布 <code>χ<sub>m</sub><sup>2</sup></code>。对三维足端运动学或位置观测（<code>m = 3</code>），<code>99%</code> 置信分位阈值为 <code>χ<sub>3, 0.99</sub><sup>2</sup> = 11.345</code>；一旦 <code>d<sub>M</sub><sup>2</sup> &gt; 11.345</code>，表明发生足端打滑、激光动态遮挡等非高斯离群冲击，应立即执行观测协方差自适应膨胀或剔除该帧更新。</li>
-          <li><strong>乱序延迟观测（Out-of-Sequence Measurement, OOSM）环形缓冲重放</strong>：<code>1 kHz</code> IMU 传输延迟小于 <code>1 ms</code>，而双目视觉/激光里程计前端解算延迟通常达 <code>35 ~ 60 ms</code>。若将曝光时间戳为 <code>t<sub>cam</sub> = t<sub>now</sub> − 45 ms</code> 的位姿观测直接与当前时刻 <code>t<sub>now</sub></code> 的先验状态做差，高速旋转期间的正常角位移会被误判为观测新息，激起 <code>10 ~ 20 Hz</code> 闭环自激振荡。标准架构需维护容量 <code>150 ~ 200 ms</code> 的状态与 IMU 测量环形队列（Ring Buffer）：当延迟帧到达时，二分查找回滚至历史时刻 <code>t<sub>cam</sub></code> 执行卡尔曼更新，随后沿队列缓存的 IMU 序列重积分（Re-propagate）追回 <code>t<sub>now</sub></code>。</li>
-        </ol>
+        <p>从这套递推往外看，可以瞬间打通三个原本分散在不同课程里的概念：</p>
+        <ul>
+          <li><strong>稳态卡尔曼就是自动调优的互补/维纳滤波器</strong>：如果系统矩阵 <code>A, H</code> 和噪声矩阵 <code>Q, R</code> 恒定不变，运行几十拍后协方差 <code>P<sub>k</sub><sup>−</sup></code> 会收敛到离散代数 Riccati 方程（DARE）的常值不动点 <code>P<sub>∞</sub></code>，卡尔曼增益也随之固定为常矩阵 <code>K<sub>∞</sub></code>。此时在 <code>z</code> 域写出它的闭环传递函数，恰好就是分界频率由噪声比 <code>Q / R</code> 唯一决定的最优频域互补滤波器。</li>
+          <li><strong>与最优控制 LQR 的镜像对偶</strong>：将线性卡尔曼的 <code>(A, H, Q, R)</code> 替换为 <code>(A<sup>T</sup>, B<sup>T</sup>, Q<sub>lqr</sub>, R<sub>lqr</sub>)</code>，它求解的稳态 Riccati 方程与控制篇的无限视界 <code>LQR</code> 完全一致——向未来推演最小化控制代价是 <code>LQR</code>，沿过去融合最小化估计方差就是 <code>KF</code>。</li>
+          <li><strong>抗野值马氏门控与乱序延迟缓冲</strong>：高斯假设惧怕重尾飞点，工程上在执行式 ② 更新前，需先计算归一化新息平方（马氏距离）<code>d<sub>M</sub><sup>2</sup> = ỹ<sub>k</sub><sup>T</sup> S<sub>k</sub><sup>−1</sup> ỹ<sub>k</sub></code>（其中 <code>ỹ<sub>k</sub> = z<sub>k</sub> − H x̂<sub>k</sub><sup>−</sup></code>）；若超出卡方分布阈值（如三维观测 <code>99%</code> 分位点 <code>11.345</code>），立即判定为传感器飞点或打滑并放大 <code>R</code> 降权。若相机观测比 IMU 晚到 <code>30 ms</code>，则利用环形历史缓冲区回到 <code>30 ms</code> 前的时间戳执行更新，再把期间缓存的 IMU 数据重放积分至当前时刻。</li>
+        </ul>
+
+        <details class="fold">
+          <summary>展开代数证明：从加权最小二乘（MAP 二次规划）导出卡尔曼更新，以及稳态 KF 退化为互补滤波器的传递函数推导</summary>
+          <p>最大化高斯后验密度等价于极小化先验偏离代价与观测残差代价之和（无约束严格凸二次规划），求梯度驻点并应用 Sherman-Morrison-Woodbury 矩阵求逆引理即可直接得到卡尔曼增益：</p>
+          <div class="math-box">
+          <div class="eq-label"><span>Eq. 3 · 单步最大后验（MAP）二次规划与 Sherman-Morrison-Woodbury 卡尔曼解</span><span>MAP-to-Kalman Update</span></div>
+
+          <p>对角速度前馈加倾角观测的一维定常系统 <code>θ<sub>k</sub> = θ<sub>k−1</sub> + T<sub>s</sub> u<sub>k−1</sub> + w<sub>k−1</sub></code>，令协方差收敛至 DARE 正根 <code>p<sub>∞</sub></code>（常值增益 <code>k<sub>∞</sub> = p<sub>∞</sub> / (p<sub>∞</sub> + r)</code>），对更新式取 <code>z</code> 变换即可证明其严格分解为高通与低通互补之和：</p>
+          <div class="math-box">
+          <div class="eq-label"><span>Eq. 4 · 稳态卡尔曼滤波的 z 域互补传递函数精确分解</span><span>Steady-State KF ≡ Complementary Filter</span></div>
+
+        </details>
       </section>
 
       <!-- ==================== SECTION 3 ==================== -->
       <section class="card" id="sec-nonlinear">
-        <h2>3. 非线性变换下的二阶海森迹偏置：EKF、Scaled UKF 与迭代卡尔曼（IEKF / Gauss-Newton）</h2>
+        <h2>3. 当运动或观测弯曲时：EKF、UKF、迭代卡尔曼（IEKF）与多峰粒子滤波</h2>
 
-        <h3>3.1 一阶切线线性化（EKF）的二阶曲率偏置与新息符号反转</h3>
-        <p>当观测方程为光滑非线性映射 <code>z = h(x) + v</code>（<code>h : ℝ<sup>n</sup> → ℝ<sup>m</sup></code>）时，标准扩展卡尔曼滤波（EKF）直接以先验均值单点函数值 <code>h(x̂<sup>−</sup>)</code> 近似预测观测均值 <code>𝔼[h(x)]</code>，并用一阶雅可比 <code>H = ∂h / ∂x |<sub>x̂<sup>−</sup></sub></code> 传播协方差。为定量刻画该近似的系统性偏差，将第 <code>i</code> 维观测分量 <code>h<sub>i</sub>(x)</code> 在 <code>x̂<sup>−</sup></code> 处按误差 <code>e = x − x̂<sup>−</sup> ∼ 𝒩(0, P<sup>−</sup>)</code> 展开至二阶多元泰勒级数并取数学期望：</p>
+        <h3>3.1 一阶切线近似的盲区，以及四类非线性方案的几何分工</h3>
+        <p>线性卡尔曼之所以能用“均值 + 协方差矩阵”精确传递概率分布，依赖一个关键数学性质：<strong>高斯椭圆经过线性变换后，依然是严格的高斯椭圆</strong>。然而真实机器人的运动学（含三角函数与旋转矩阵乘积）与传感器模型（如极坐标测距测角 <code>r = √(x<sup>2</sup> + y<sup>2</sup>), φ = atan2(y, x)</code>）几乎全是非线性的。一个标准高斯分布穿过强非线性映射后，真实分布会弯曲成非对称的“香蕉形”，在对称环境里甚至会分裂成多个孤立峰值。</p>
+        <p>面对弯曲甚至多峰的后验分布，状态估计演化出了四条计算复杂度与精度各异的技术路线（Fig. 2 直观对比了前三种代表性近似的几何机理）：</p>
 
-        <div class="math-box">
-          <div class="eq-label"><span>Eq. 5 · 非线性高斯变换的二阶海森迹期望偏置（Hessian-Trace Bias）</span><span>2nd-Order Curvature Bias</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">二阶泰勒展开</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msub><mi>h</mi><mi>i</mi></msub><mrow><mo>(</mo><mi>x</mi><mo>)</mo></mrow>
-                <mo>=</mo>
-                <msub><mi>h</mi><mi>i</mi></msub><mrow><mo>(</mo><msup><mover><mi>x</mi><mo>^</mo></mover><mo>−</mo></msup><mo>)</mo></mrow>
-                <mo>+</mo>
-                <mo>∇</mo><msub><mi>h</mi><mi>i</mi></msub><msup><mrow><mo>(</mo><msup><mover><mi>x</mi><mo>^</mo></mover><mo>−</mo></msup><mo>)</mo></mrow><mi>T</mi></msup><mi>e</mi>
-                <mo>+</mo>
-                <mfrac><mn>1</mn><mn>2</mn></mfrac>
-                <msup><mi>e</mi><mi>T</mi></msup>
-                <msup><mo>∇</mo><mn>2</mn></msup><msub><mi>h</mi><mi>i</mi></msub><mrow><mo>(</mo><msup><mover><mi>x</mi><mo>^</mo></mover><mo>−</mo></msup><mo>)</mo></mrow>
-                <mi>e</mi>
-                <mo>+</mo>
-                <mi>𝒪</mi><mrow><mo>(</mo><msup><mrow><mo>‖</mo><mi>e</mi><mo>‖</mo></mrow><mn>3</mn></msup><mo>)</mo></mrow>
-              </mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">真实预测均值</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <mi>𝔼</mi><mrow><mo>[</mo><msub><mi>h</mi><mi>i</mi></msub><mrow><mo>(</mo><mi>x</mi><mo>)</mo></mrow><mo>]</mo></mrow>
-                <mo>=</mo>
-                <munder>
-                  <mrow><msub><mi>h</mi><mi>i</mi></msub><mrow><mo>(</mo><msup><mover><mi>x</mi><mo>^</mo></mover><mo>−</mo></msup><mo>)</mo></mrow></mrow>
-                  <mtext>EKF 一阶近似</mtext>
-                </munder>
-                <mo>+</mo>
-                <munder>
-                  <mrow><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>Tr</mi><mrow><mo>(</mo><msup><mo>∇</mo><mn>2</mn></msup><msub><mi>h</mi><mi>i</mi></msub><mrow><mo>(</mo><msup><mover><mi>x</mi><mo>^</mo></mover><mo>−</mo></msup><mo>)</mo></mrow><msup><mi>P</mi><mo>−</mo></msup><mo>)</mo></mrow></mrow>
-                  <mtext>EKF 截断丢弃的二阶曲率偏置</mtext>
-                </munder>
-                <mo>+</mo>
-                <mi>𝒪</mi><mrow><mo>(</mo><msup><mrow><mo>‖</mo><msup><mi>P</mi><mo>−</mo></msup><mo>‖</mo></mrow><mn>2</mn></msup><mo>)</mo></mrow>
-              </mrow>
-            </math>
-          </div>
+        <div class="plot-wrap">
+          <svg class="diag-svg" style="max-width:920px;" viewBox="0 0 920 278" xmlns="http://www.w3.org/2000/svg">
+            <!-- Panel 1: EKF -->
+            <rect x="12" y="12" width="288" height="254" class="box" />
+            <text x="24" y="33" class="t-k" style="fill:var(--amber);">PANEL A · EKF（单点一阶泰勒切线近似）</text>
+            <text x="24" y="50" class="t-s">只看中心 1 个点的切线斜率 F = ∂f/∂x</text>
+            <!-- True banana contour -->
+            <path d="M 54 188 Q 156 82 258 188 Q 156 132 54 188 Z" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="4 3" />
+            <!-- EKF tangent ellipse shifted up to apex! -->
+            <ellipse cx="156" cy="112" rx="76" ry="20" fill="color-mix(in srgb, var(--amber) 14%, transparent)" stroke="var(--amber)" stroke-width="1.8" />
+            <!-- Tangent line -->
+            <line x1="56" y1="112" x2="256" y2="112" stroke="var(--amber)" stroke-width="1.1" stroke-dasharray="3 3" />
+            <!-- EKF mean vs True mean -->
+            <circle cx="156" cy="112" r="4.5" fill="var(--amber)" />
+            <text x="165" y="106" class="t-lbl" style="fill:var(--amber);">EKF 均值 f(x̂)</text>
+            <circle cx="156" cy="144" r="4.5" fill="var(--text)" />
+            <text x="165" y="148" class="t-lbl">真实重心 𝔼[f(x)]</text>
+            <path d="M 156 118 L 156 138" stroke="var(--red)" stroke-width="1.6" />
+            <text x="24" y="216" class="t-s" style="fill:var(--red);">致命偏差：忽视二阶弯曲导致均值高估偏移，</text>
+            <text x="24" y="233" class="t-s">且纵向方差被切线拍扁，引发滤波器过自信发散</text>
+            <text x="24" y="252" class="t-lbl">算力 O(n³) · 需手推或自动微分雅可比矩阵</text>
+
+            <!-- Panel 2: UKF -->
+            <rect x="316" y="12" width="288" height="254" class="box" />
+            <text x="328" y="33" class="t-k" style="fill:var(--purple);">PANEL B · UKF（2n+1 个确定性 Sigma 点无迹变换）</text>
+            <text x="328" y="50" class="t-s">零求导对称探测点穿过真非线性函数再求矩</text>
+            <!-- True banana contour -->
+            <path d="M 358 188 Q 460 82 562 188 Q 460 132 358 188 Z" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="4 3" />
+            <!-- UKF fitted covariance ellipse centered on true mean! -->
+            <ellipse cx="460" cy="143" rx="82" ry="34" fill="color-mix(in srgb, var(--purple) 15%, transparent)" stroke="var(--purple)" stroke-width="1.8" />
+            <!-- 5 transformed sigma points along the banana! -->
+            <circle cx="460" cy="112" r="4" fill="var(--purple)" />
+            <circle cx="384" cy="172" r="4" fill="var(--purple)" />
+            <circle cx="536" cy="172" r="4" fill="var(--purple)" />
+            <circle cx="460" cy="96" r="3.5" fill="var(--purple)" />
+            <circle cx="460" cy="130" r="3.5" fill="var(--purple)" />
+            <!-- True mean vs UKF mean (nearly coincident!) -->
+            <circle cx="460" cy="144" r="5" fill="var(--text)" />
+            <circle cx="460" cy="143" r="3" fill="var(--green)" />
+            <text x="470" y="147" class="t-lbl" style="fill:var(--green);">UKF 均值 ≈ 真重心（3 阶精度）</text>
+            <text x="328" y="216" class="t-s" style="fill:var(--purple);">左右翼 Sigma 点向下弯曲，加权平均后自动把</text>
+            <text x="328" y="233" class="t-s">重心往下拉回 143，纵向协方差也诚实包住弯曲带</text>
+            <text x="328" y="252" class="t-lbl">算力 ~3× EKF · 免雅可比黑盒友好 · 仍限单峰高斯</text>
+
+            <!-- Panel 3: Particle Filter -->
+            <rect x="620" y="12" width="288" height="254" class="box" />
+            <text x="632" y="33" class="t-k" style="fill:var(--green);">PANEL C · 粒子滤波 PF（蒙特卡洛带权分身群）</text>
+            <text x="632" y="50" class="t-s">彻底放弃高斯椭圆几百~几千粒子表征任意多峰分布</text>
+            <!-- Banana + second mode (bimodal corridor!) -->
+            <path d="M 652 178 Q 726 88 800 178 Q 726 128 652 178 Z" fill="color-mix(in srgb, var(--green) 11%, transparent)" stroke="var(--green)" stroke-width="1.3" />
+            <ellipse cx="852" cy="134" rx="28" ry="22" fill="color-mix(in srgb, var(--accent) 13%, transparent)" stroke="var(--accent)" stroke-width="1.3" />
+            <!-- Weighted particles (varying radii) inside banana & second peak -->
+            <circle cx="676" cy="158" r="2.5" fill="var(--green)" />
+            <circle cx="696" cy="138" r="4.2" fill="var(--green)" />
+            <circle cx="716" cy="124" r="5.0" fill="var(--green)" />
+            <circle cx="732" cy="120" r="5.5" fill="var(--green)" />
+            <circle cx="750" cy="128" r="4.5" fill="var(--green)" />
+            <circle cx="770" cy="145" r="3.6" fill="var(--green)" />
+            <circle cx="786" cy="162" r="2.4" fill="var(--green)" />
+            <circle cx="724" cy="132" r="3.8" fill="var(--green)" />
+            <circle cx="846" cy="130" r="4.0" fill="var(--accent)" />
+            <circle cx="858" cy="139" r="3.5" fill="var(--accent)" />
+            <circle cx="848" cy="142" r="2.8" fill="var(--accent)" />
+            <text x="650" y="102" class="t-lbl" style="fill:var(--green);">猜想峰 1（1 号门前）</text>
+            <text x="805" y="102" class="t-lbl" style="fill:var(--accent);">猜想峰 2（3 号门前）</text>
+            <text x="632" y="216" class="t-s" style="fill:var(--green);">圆点大小代表观测似然权重 w^(i)；既能贴合任意</text>
+            <text x="632" y="233" class="t-s">弯曲香蕉，又能同时保留多个走廊分身而不撞进墙里</text>
+            <text x="632" y="252" class="t-lbl">算力 O(M) 随维数指数增长 · 2D/3D 激光 AMCL 王牌</text>
+          </svg>
+          <div class="plot-caption"><strong>Fig. 2 · 非线性极坐标变换下三种状态估计近似机制的几何对比。</strong> 左（<code>EKF</code>）：在先验均值单点处作一阶泰勒切线近似，将弯曲香蕉分布强行映射为椭圆，导致均值偏离真实重心且协方差失真；中（<code>UKF</code>）：不求导算雅可比，沿协方差主轴确定性选取 <code>2n + 1</code> 个对称 Sigma 点直接穿过非线性函数再重构均值与协方差，捕获二阶曲率；右（<code>Particle Filter</code>）：抛弃单峰高斯假设，用成百上千个带权随机粒子直接逼近弯曲或多峰非高斯真分布。</div>
         </div>
-        <p class="where-line">其中 <code>∇h<sub>i</sub>(x̂<sup>−</sup>) ∈ ℝ<sup>n</sup></code> 为梯度列向量（其一次项期望 <code>𝔼[e] = 0</code> 严格消去），<code>∇<sup>2</sup>h<sub>i</sub>(x̂<sup>−</sup>) ∈ ℝ<sup>n×n</sup></code> 为第 <code>i</code> 维观测函数的海森矩阵（Hessian），推导利用了二次型迹恒等式 <code>𝔼[e<sup>T</sup> M e] = Tr(M 𝔼[e e<sup>T</sup>]) = Tr(M P<sup>−</sup>)</code>。</p>
 
-        <p>由海森迹项 <code>½ Tr(∇<sup>2</sup>h<sub>i</sub> P<sup>−</sup>)</code> 直接导出 EKF 在大初始不确定度或强曲率传感器（UWB 斜距、极坐标雷达、双目视差 <code>1/z</code>）下的两类定量失效机理：</p>
         <ul>
-          <li><strong>严格凸观测下的新息符号反转（Innovation Sign Reversal）</strong>：考虑高度 <code>h<sub>0</sub> = 1.0 m</code> 信标的斜距观测 <code>h(p) = √(p<sup>2</sup> + h<sub>0</sub><sup>2</sup>)</code>，其二阶导数 <code>h''(p) = h<sub>0</sub><sup>2</sup> (p<sup>2</sup> + h<sub>0</sub><sup>2</sup>)<sup>−3/2</sup> &gt; 0</code> 恒严格为正（严格凸函数）。由 Jensen 不等式与 Eq. 5，EKF 预测值恒满足 <code>h(p̂<sup>−</sup>) &lt; 𝔼[h(p)]</code>。取先验 <code>p̂<sup>−</sup> = 0.50 m, P<sup>−</sup> = 0.25 m<sup>2</sup></code> 与观测噪声 <code>R = 0.01 m<sup>2</sup></code>：单点值 <code>h(0.50) = 1.1180 m</code>，而含海森迹修正的真实期望为 <code>1.1180 + ½ (0.7155)(0.25) = 1.2075 m</code>。当传感器读数 <code>z = 1.2000 m</code> 落在偏置区间 <code>[h(p̂<sup>−</sup>), 𝔼[h(p)]]</code> 内时，真实新息为负（数值积分精确贝叶斯后验均值向内收缩至 <code>0.4637 m</code>），但 EKF 算出的伪新息 <code>z − h(p̂<sup>−</sup>) = +0.0820 m &gt; 0</code> 符号反转，将状态反向推偏至 <code>0.6527 m</code>。</li>
-          <li><strong>极值对称点处一阶雅可比退化失观</strong>：在信标正下方 <code>p̂<sup>−</sup> = 0</code> 处，一阶导数 <code>H = h'(0) = 0</code>，导致 <code>K<sub>EKF</sub> = 0</code>，无论实际观测距离多大，EKF 均无法启动状态修正。</li>
+          <li><strong><code>EKF</code>（扩展卡尔曼滤波 —— 单点一阶切线）</strong>：每拍在当前均值 <code>x̂</code> 处对非线性函数求一阶偏导（雅可比矩阵 <code>F = ∂f/∂x, H = ∂h/∂x</code>），局部当成线性卡尔曼来算。它算力极省，但在高曲率或大不确定度下会因漏掉二阶弯曲项产生系统性<strong>Jensen 均值偏置</strong>，极端情况下甚至会把修正方向算反。以天花板高度 <code>h<sub>0</sub> = 1.0 m</code> 的斜距传感器 <code>z = h(p) = √(p<sup>2</sup> + 1)</code> 为例：当水平位置先验为 <code>p̂<sup>−</sup> = 0.50 m</code>（方差 <code>P<sup>−</sup> = 0.25 m<sup>2</sup></code>）、观测方差 <code>R = 0.01 m<sup>2</sup></code>、实测斜距 <code>z = 1.20 m</code> 时，由于平方根函数向上弯曲，先验分布在两侧伸展使真实期望斜距高达 <code>1.218 m &gt; 1.20 m</code>，因此精确贝叶斯积分后验均值应当向原点回缩至 <strong><code>0.464 m</code></strong>；但 <code>EKF</code> 只看均值单点 <code>h(0.50) = 1.118 m &lt; 1.20 m</code>，误判目标更远，反而把估值<strong>反向推偏至 <code>0.653 m</code></strong>（若先验恰在正下方 <code>p̂<sup>−</sup> = 0</code>，切线斜率 <code>H = 0</code>，<code>EKF</code> 增益更是直接归零失明）。</li>
+          <li><strong><code>UKF</code>（无迹卡尔曼滤波 —— <code>2n + 1</code> 对称采样点免求导）</strong>：既然“近似一个概率分布比近似一个复杂非线性函数容易”，无迹变换通过对协方差做一次 Cholesky 平方根分解，围绕均值对称挑出 <code>2n + 1</code> 个 <strong>Sigma 点</strong>原封不动喂进黑盒函数（哪怕函数含查表或分段不可导也能直接算），再加权统计新均值与协方差，精度自动达到二阶至三阶泰勒展开。在上述斜距算例中，仅用 3 个 Sigma 点即可算出后验均值 <strong><code>0.488 m</code></strong>，修正方向准确且误差较 <code>EKF</code> 缩小近 8 倍。</li>
+          <li><strong><code>IEKF</code>（迭代扩展卡尔曼）与滑窗 <code>MHE</code>（向数值最优化合流）</strong>：当激光雷达等极高精度传感器进来、而先验估值偏差较大时，单次切线误差显著。<code>IEKF</code>（如激光惯性里程计 <code>FAST-LIO2</code> 的核心后端）在同一帧观测内把更新后的点作为新切点重复线性化迭代 3–5 次——在代数上，这<strong>严格等价于用 <code>Gauss-Newton</code> 法迭代求解单步非线性最大后验二次规划</strong>。若不急着每拍把旧状态边缘化丢弃，而是保留过去 <code>N</code> 拍滑动窗口联合做多轮 <code>Gauss-Newton / SQP</code>，还能直接注入卡尔曼家族无法处理的<strong>物理硬不等式约束</strong>（如支撑脚高度 <code>p<sub>z</sub> ≥ 0</code>、足底接触力满足单边摩擦锥 <code>f<sub>z</sub> ≥ 0</code>），这就是与模型预测控制（<code>MPC</code>）严格对偶的<strong>滚动时域估计（<code>MHE</code>）</strong>。</li>
+          <li><strong><code>Particle Filter</code>（粒子滤波 —— 破解多峰非高斯重定位）</strong>：上述卡尔曼全系（含 <code>EKF / UKF / IEKF</code>）始终只维护一个均值和一个协方差椭圆（单峰分布）。当移动机器人在长走廊开机，同时面临“在 1 号门前”与“在 3 号门前”两个等概率对称猜想时，单峰均值会落到两门之间的墙体里。粒子滤波直接在状态空间撒下 <code>M = 500 ~ 2000</code> 个带权粒子，按运动模型随机扩散、按传感器似然重打权重，并在有效粒子数 <code>N<sub>eff</sub> = 1 / ∑ (w<sup>(i)</sup>)<sup>2</sup></code> 跌破半数时优胜劣汰重采样，数拍之内即可坍缩锁定唯一真位姿（工业代表为 ROS 激光全局定位 <code>AMCL</code>）。</li>
         </ul>
 
-        <h3>3.2 无迹变换（Scaled UKF）与流形迭代卡尔曼（IEKF / Gauss-Newton）的分工</h3>
-        <p>消除非线性近似误差存在两条正交的技术路线，分别对应<strong>高先验不确定度（大 <code>P<sup>−</sup></code>）</strong>与<strong>高精度传感器低观测噪声（极小 <code>R</code>）</strong>两类物理工况。</p>
-        <p>第一条路线是 <strong>Scaled Unscented Kalman Filter（UKF）</strong>：放弃局部切线求导，对先验协方差做 Cholesky 分解 <code>L L<sup>T</sup> = (n + λ) P<sup>−</sup></code>，在均值两侧确定性构造 <code>2n + 1</code> 个对称 Sigma 采样点，逐点通过原始非线性函数 <code>h(·)</code> 后加权统计均值与互协方差：</p>
+        <details class="fold">
+          <summary>展开数学推导：二阶泰勒海森迹偏置公式、Scaled UKF Sigma 点构造与流形 IEKF ↔ Gauss-Newton 等价迭代式</summary>
+          <p>将观测函数第 <code>i</code> 分量在先验均值处作二阶多元泰勒展开并对高斯分布求期望，二次型期望给出了海森迹偏置项 <code>½ Tr(∇<sup>2</sup>h<sub>i</sub> P<sup>−</sup>)</code>，这正是凸观测下 EKF 新息符号反转的定量根源：</p>
+          <div class="math-box">
+          <div class="eq-label"><span>Eq. 5 · 非线性高斯变换的二阶海森迹期望偏置（Hessian-Trace Bias）</span><span>2nd-Order Curvature Bias</span></div>
 
-        <div class="math-box">
+          <p>Scaled UKF 的 <code>2n + 1</code> 对称 Sigma 点 Cholesky 构造，以及在同一观测帧内围绕最新切点重复求雅可比的流形迭代卡尔曼（<code>IEKF</code>）<code>Gauss-Newton</code> 步：</p>
+          <div class="math-box">
           <div class="eq-label"><span>Eq. 6 · Scaled UKF 对称 Sigma 点集构造与 Iterated EKF（Gauss-Newton）迭代更新</span><span>UKF vs IEKF</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">2n+1 Sigma 点集</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msub><mi>𝒳</mi><mn>0</mn></msub><mo>=</mo><msup><mover><mi>x</mi><mo>^</mo></mover><mo>−</mo></msup>
-                <mo>,</mo><mspace width="0.8em"/>
-                <msub><mi>𝒳</mi><mi>i</mi></msub><mo>=</mo><msup><mover><mi>x</mi><mo>^</mo></mover><mo>−</mo></msup><mo>+</mo><msub><mrow><mo>[</mo><msqrt><mrow><mrow><mo>(</mo><mi>n</mi><mo>+</mo><mi>λ</mi><mo>)</mo></mrow><msup><mi>P</mi><mo>−</mo></msup></mrow></msqrt><mo>]</mo></mrow><mrow><mo>:</mo><mo>,</mo><mi>i</mi></mrow></msub>
-                <mo>,</mo><mspace width="0.8em"/>
-                <msub><mi>𝒳</mi><mrow><mi>i</mi><mo>+</mo><mi>n</mi></mrow></msub><mo>=</mo><msup><mover><mi>x</mi><mo>^</mo></mover><mo>−</mo></msup><mo>−</mo><msub><mrow><mo>[</mo><msqrt><mrow><mrow><mo>(</mo><mi>n</mi><mo>+</mo><mi>λ</mi><mo>)</mo></mrow><msup><mi>P</mi><mo>−</mo></msup></mrow></msqrt><mo>]</mo></mrow><mrow><mo>:</mo><mo>,</mo><mi>i</mi></mrow></msub>
-                <mspace width="0.6em"/><mrow><mo>(</mo><mi>i</mi><mo>=</mo><mn>1</mn><mo>,</mo><mo>…</mo><mo>,</mo><mi>n</mi><mo>)</mo></mrow>
-              </mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">IEKF 迭代步</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mrow><mo>(</mo><mi>j</mi><mo>+</mo><mn>1</mn><mo>)</mo></mrow></msubsup>
-                <mo>=</mo>
-                <msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mo>−</mo></msubsup>
-                <mo>+</mo>
-                <msubsup><mi>K</mi><mi>k</mi><mrow><mo>(</mo><mi>j</mi><mo>)</mo></mrow></msubsup>
-                <mrow><mo>[</mo>
-                  <msub><mi>z</mi><mi>k</mi></msub>
-                  <mo>−</mo>
-                  <mi>h</mi><mrow><mo>(</mo><msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mrow><mo>(</mo><mi>j</mi><mo>)</mo></mrow></msubsup><mo>)</mo></mrow>
-                  <mo>−</mo>
-                  <msubsup><mi>H</mi><mi>k</mi><mrow><mo>(</mo><mi>j</mi><mo>)</mo></mrow></msubsup>
-                  <mrow><mo>(</mo><msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mo>−</mo></msubsup><mo>−</mo><msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mrow><mo>(</mo><mi>j</mi><mo>)</mo></mrow></msubsup><mo>)</mo></mrow>
-                <mo>]</mo></mrow>
-              </mrow>
-            </math>
-          </div>
-        </div>
-        <p class="where-line">其中 <code>λ = α<sup>2</sup>(n + κ) − n</code> 为缩放参数，<code>[·]<sub>:,i</sub></code> 表示下三角 Cholesky 因子的第 <code>i</code> 列；<code>x̂<sub>k</sub><sup>(j)</sup></code> 为单帧观测内第 <code>j</code> 次线性化工作点（初值 <code>x̂<sub>k</sub><sup>(0)</sup> = x̂<sub>k</sub><sup>−</sup></code>），<code>H<sub>k</sub><sup>(j)</sup> = ∂h / ∂x |<sub>x̂<sub>k</sub><sup>(j)</sup></sub></code>，增益 <code>K<sub>k</sub><sup>(j)</sup> = P<sub>k</sub><sup>−</sup> (H<sub>k</sub><sup>(j)</sup>)<sup>T</sup> (H<sub>k</sub><sup>(j)</sup> P<sub>k</sub><sup>−</sup> (H<sub>k</sub><sup>(j)</sup>)<sup>T</sup> + R<sub>k</sub>)<sup>−1</sup></code>。</p>
 
-        <p>由对称点集矩匹配性质，UKF 无需计算解析雅可比或海森矩阵即可将高斯输入非线性变换后的均值与协方差精确匹配至<strong>二阶泰勒项</strong>（完全捕获 Eq. 5 中的 <code>½ Tr(∇<sup>2</sup>h<sub>i</sub> P<sup>−</sup>)</code> 项：在前文 <code>p̂<sup>−</sup> = 0.50 m, z = 1.20 m</code> 算例中，3 点 UKF 单步后验均值直接更新至 <code>0.4876 m</code>，与精确贝叶斯解 <code>0.4637 m</code> 方向一致）。</p>
-        <p>第二条路线是 <strong>迭代扩展卡尔曼滤波（Iterated EKF, IEKF）</strong>，代表系统为激光-惯性紧耦合里程计 <code>FAST-LIO2</code>。当观测传感器精度极高（如毫米级激光点到平面残差，<code>R<sub>k</sub> ≪ H P<sup>−</sup> H<sup>T</sup></code>）时，后验似然峰极其尖锐，落在宽大先验分布 <code>P<sup>−</sup></code> 的尾部：此时围绕先验均值撒 Sigma 点的 UKF 难以覆盖狭窄似然峰，而 IEKF 的迭代格式在代数上严格等价于求解非线性 MAP 目标函数 <code>J<sub>NL</sub>(x<sub>k</sub>) = ½ ‖x<sub>k</sub> − x̂<sub>k</sub><sup>−</sup>‖<sub>(P<sub>k</sub><sup>−</sup>)<sup>−1</sup></sub><sup>2</sup> + ½ ‖z<sub>k</sub> − h(x<sub>k</sub>)‖<sub>R<sub>k</sub><sup>−1</sup></sub><sup>2</sup></code> 的 <strong>Gauss-Newton 阻尼牛顿步</strong>（仅需 <code>3 ~ 4</code> 次迭代即收敛至最大后验峰值）。</p>
-        <p>进一步放宽马尔可夫单步截断假设即可得到现代后端平滑与非高斯分支：① 若保留最近 <code>N</code> 帧历史状态联合求解上述非线性最小二乘并显式加入摩擦锥、关节限位等物理不等式约束 <code>g(x<sub>k−N:k</sub>) ≤ 0</code>，即扩展为<strong>滚动时域估计（Moving Horizon Estimation, MHE）</strong>与因子图增量平滑（<code>iSAM2</code>）；② 若后验分布本身呈多峰非高斯形态（如对称走廊全局重定位），单峰高斯族均失效，需退回序贯重要性重采样粒子滤波（<code>SIR Particle Filter</code>），通过监控有效样本数 <code>N<sub>eff</sub> = 1 / ∑<sub>i=1</sub><sup>M</sup> (w<sub>k</sub><sup>(i)</sup>)<sup>2</sup></code>（通常仅在 <code>N<sub>eff</sub> &lt; M / 2</code> 且发生有效位移时执行 <code>O(M)</code> 低方差系统重采样）对抗粒子贫化。</p>
+        </details>
       </section>
 
       <!-- ==================== SECTION 4 ==================== -->
       <section class="card" id="sec-inekf">
-        <h2>4. SE₃(3) 右不变扩展卡尔曼滤波（Right-Invariant InEKF）完整李代数推导</h2>
+        <h2>4. 足式与人形里程计深水区：为什么普通 ESKF 会“假装看清航向角”，以及 SE₃(3) 右不变 InEKF 怎么根治它</h2>
 
-        <h3>4.1 盲走足式里程计的不可观子空间与世界系解耦 ESKF 的虚假可观性</h3>
-        <p>考察无外部 GPS、无视觉回环的四足或人形机器人本体惯性-接触里程计（Proprioceptive Legged Odometry）。系统仅搭载机体系六轴 IMU（测量角速度 <code>ω<sub>m</sub></code> 与比力加速度 <code>a<sub>m</sub></code>）以及关节编码器与接触检测（提供支撑足相对于机体系的正运动学位置观测 <code>y<sub>fk</sub></code>）。单支撑足状态下（多支撑足 <code>K ≥ 1</code> 直接同构扩展至矩阵李群 <code>SE<sub>2+K</sub>(3)</code>，切空间维数 <code>9 + 3K</code>），核心运动学状态由四元组构成：基座姿态 <code>R<sub>t</sub> ∈ SO(3)</code>、世界系基座线速度 <code>v<sub>t</sub> ∈ ℝ<sup>3</sup></code>、世界系基座位置 <code>p<sub>t</sub> ∈ ℝ<sup>3</sup></code> 与当前固连地面的支撑足世界系位置 <code>d<sub>t</sub> ∈ ℝ<sup>3</sup></code>，连续时间运动学方程为 <code>Ṙ<sub>t</sub> = R<sub>t</sub>[ω<sub>t</sub>]<sub>×</sub></code>，<code>v̇<sub>t</sub> = R<sub>t</sub> a<sub>t</sub> + g</code>，<code>ṗ<sub>t</sub> = v<sub>t</sub></code>，<code>ḋ<sub>t</sub> = 0</code>。</p>
-        <p>从物理对称性分析，在仅有重力参考矢量 <code>g = [0, 0, −9.81]<sup>T</sup> m/s<sup>2</sup></code> 与机体系相对位移测量 <code>y<sub>fk</sub> = R<sub>t</sub><sup>T</sup>(d<sub>t</sub> − p<sub>t</sub>)</code> 的条件下，真实非线性系统的<strong>不可观子空间（Unobservable Subspace）恒为 <code>4</code> 维</strong>：</p>
-        <ul>
-          <li>基座与支撑足在世界系下的同步全局平移 <code>(p<sub>t</sub> + Δp, d<sub>t</sub> + Δp)</code>（<code>3</code> 个自由度）；</li>
-          <li>整个轨迹绕世界重力轴 <code>e<sub>z</sub></code> 的全局航向角刚体旋转（Global Yaw Rotation <code>R<sub>z</sub>(Δψ)</code>，<code>1</code> 个自由度）。</li>
-        </ul>
-        <p>在传统世界系解耦误差状态卡尔曼滤波（World-Centric Decoupled ESKF，状态误差分别定义为 <code>R<sub>t</sub> = Exp(δθ<sub>t</sub>) R̂<sub>t</sub></code> 与欧氏向量差 <code>δv<sub>t</sub> = v<sub>t</sub> − v̂<sub>t</sub>, δp<sub>t</sub> = p<sub>t</sub> − p̂<sub>t</sub>, δd<sub>t</sub> = d<sub>t</sub> − d̂<sub>t</sub></code>）中，速度误差传播矩阵包含状态依赖项 <code>−[R̂<sub>t</sub> a<sub>m</sub>]<sub>×</sub> Δt</code>，而足端运动学观测雅可比 <code>H<sub>ESKF</sub> = [R̂<sub>t</sub><sup>T</sup>[d̂<sub>t</sub> − p̂<sub>t</sub>]<sub>×</sub>, 0<sub>3×3</sub>, −R̂<sub>t</sub><sup>T</sup>, R̂<sub>t</sub><sup>T</sup>]</code> 同样显式依赖当前状态估计 <code>(R̂<sub>t</sub>, p̂<sub>t</sub>, d̂<sub>t</sub>)</code>。当机器人真实运动且状态估计存在随机误差时，相邻时刻 <code>t<sub>1</sub>, t<sub>2</sub></code> 的雅可比在漂移的不同单点状态处求值，跨时间步拼接的可观性矩阵 <code>𝒪 = [H<sub>1</sub><sup>T</sup>, (H<sub>2</sub> Φ<sub>1</sub>)<sup>T</sup>, …]<sup>T</sup></code> 的零空间维数从物理真实的 <code>4</code> 维退化为 <code>3</code> 维：绕重力轴的全局航向角方向因不同步线性化点的几何不自洽凭空出现非零奇异值。其直接后果是滤波器误以为从足端相对观测中看清了绝对航向，导致<strong>不可观航向角方差 <code>P<sub>ψψ</sub></code> 虚假坍缩至零附近，协方差矩阵陷入严重过自信（Overconfidence）并污染横滚/俯仰角及速度增益</strong>。</p>
+        <h3>4.1 先厘清物理可观性：盲走时什么能测准，什么天生不可观？</h3>
+        <p>走进现代四足（MIT Cheetah、ANYmal）与人形机器人的底层状态估计源码，你会发现跑在 <code>200–1000 Hz</code> 主循环里的既不是朴素 <code>EKF</code> 也不是 <code>UKF</code>，而是<strong>误差状态卡尔曼（<code>ESKF</code>）</strong>或其进阶形态<strong>李群右不变扩展卡尔曼（<code>Right-Invariant InEKF</code>）</strong>。要看懂这两者的本质差距，不需要一上来就陷入李群符号，先想清楚一个最基本的物理事实。</p>
+        <p>考虑无外部视觉、无 GPS 的足式机器人<strong>本体惯性-接触盲走里程计</strong>：系统手里只有机身六轴 IMU（角速度 <code>ω<sub>m</sub></code>、比力加速度 <code>a<sub>m</sub></code>）以及腿部关节编码器（结合触地检测，通过正运动学算出当前支撑脚掌相对于机身的位移向量 <code>y<sub>fk</sub></code>）。需要估计的核心状态有四组共 <code>12</code> 维自由度：机身三维姿态 <code>R<sub>t</sub> ∈ SO(3)</code>、世界系机身速度 <code>v<sub>t</sub> ∈ ℝ<sup>3</sup></code>、世界系机身位置 <code>p<sub>t</sub> ∈ ℝ<sup>3</sup></code>，以及当前踩死在地面的支撑脚世界坐标 <code>d<sub>t</sub> ∈ ℝ<sup>3</sup></code>。</p>
+        <p>仅凭常识与对称性就能判断这套系统的信息边界：加速度计能测出竖直向下的重力方向，支撑脚不滑移时结合腿长变化能锁死机身相对脚掌的速度，因此<strong>横滚角（Roll）、俯仰角（Pitch）以及机体系三维线速度是完全可观的</strong>。但是，假如上帝趁机器人闭眼走步时，把整条运动轨迹连同地面落脚点一起在空间里平移一段距离，或者<strong>绕着竖直重力轴整体水平旋转一个偏航角（Global Yaw）</strong>，机载 IMU 和腿部关节编码器的读数会有哪怕一丝一毫的变化吗？完全不会。这意味着<strong>全局三维绝对位置（3 维）与绕重力轴的全局航向角（1 维）共 4 个自由度在物理上天生不可观</strong>——一个诚实的滤波器，其航向角方差绝不应该在盲走过程中凭空缩小。</p>
 
-        <h3>4.2 扩展特殊欧氏李群 SE₃(3) 嵌入、闭式指数映射与伴随算子</h3>
-        <p>Barrau 与 Bonnabel 提出的不变扩展卡尔曼滤波（Invariant EKF）理论证明：若将耦合的姿态与多组欧氏向量统一嵌入同一个矩阵李群，使动力学满足<strong>群仿射性质（Group-Affine Property）</strong>，则对数切空间中的误差传播矩阵将完全不再依赖状态估计值。针对单支撑足里程计，构造 <code>6×6</code> 扩展特殊欧氏矩阵李群 <code>SE<sub>3</sub>(3)</code> 元素 <code>X<sub>t</sub></code> 及其精确矩阵逆 <code>X<sub>t</sub><sup>−1</sup></code>：</p>
+        <h3>4.2 普通世界系解耦 ESKF 的隐蔽病根：状态依赖雅可比与“虚假可观性”</h3>
+        <p>三维旋转矩阵 <code>R ∈ SO(3)</code>（或单位四元数）带有正交与模长约束，直接拿四元数做线性加减会破坏单位球面并导致 <code>4×4</code> 协方差矩阵奇异。因此标准做法是采用 <strong><code>ESKF</code>（误差状态卡尔曼）</strong>：名义姿态在旋转群上做无噪非线性积分，卡尔曼滤波只估计切空间里微小的 <code>3</code> 维角度误差向量 <code>δθ ∈ ℝ<sup>3</sup></code>；每拍观测更新算出 <code>δθ</code> 后，通过指数映射乘回名义姿态，再把切空间误差归零重置。</p>
+        <p>传统世界系解耦 <code>ESKF</code> 的问题出在<strong>它把四个物理量的误差拆开独立定义</strong>：<code>R<sub>true</sub> = Exp(δθ) R̂</code>，而速度、机身位置、落脚点误差则直接做欧氏相减 <code>δv = v − v̂</code>、<code>δp = p − p̂</code>、<code>δd = d − d̂</code>。这样拆开之后，推导出的速度误差传播矩阵里会出现重力与比力的叉乘项 <code>−[R̂ a<sub>m</sub>]<sub>×</sub> Δt</code>，足端正运动学观测 <code>y<sub>fk</sub> = R<sup>T</sup>(d − p)</code> 的观测雅可比里则会出现力臂叉乘项 <code>R̂<sup>T</sup>[d̂ − p̂]<sub>×</sub></code>——<strong>线性化雅可比矩阵直接绑定了当前时刻并不准确的单个状态估计点 <code>(R̂<sub>t</sub>, p̂<sub>t</sub>, d̂<sub>t</sub>)</code></strong>。</p>
+        <p>当机器人在加减速迈步、且姿态估计还存在误差时，上一拍在错误点 <code>(R̂<sub>k−1</sub>, p̂<sub>k−1</sub>)</code> 算出的雅可比与这一拍在新错误点 <code>(R̂<sub>k</sub>, p̂<sub>k</sub>)</code> 算出的雅可比方向不一致。两拍矩阵拼在一起，原本属于绕重力轴旋转的零空间方向被线性化截断误差错位堵死了（可观性矩阵零空间从物理真实的 <code>4</code> 维意外退化为 <code>3</code> 维）。其工程恶果非常严重：<strong>滤波器产生“虚假可观性（Spurious Observability）”，误以为自己从腿部迈步中看清了绝对航向角</strong>，一方面把横滚/俯仰残差错误注入航向角，另一方面把航向角标准差从初始的 <code>30°+</code> 一路虚假压缩到 <code>0.5°</code> 以下——一旦后续接入激光雷达或视觉回环，过度自信的滤波器会因航向方差趋近于零而彻底拒收外部的真实航向修正。</p>
 
-        <div class="math-box">
-          <div class="eq-label"><span>Eq. 7 · 扩展特殊欧氏群 SE₃(3) 齐次矩阵嵌入与精确求逆</span><span>Matrix Lie Group SE₃(3)</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">群元素与逆元</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msub><mi>X</mi><mi>t</mi></msub>
-                <mo>=</mo>
-                <mrow><mo>[</mo><mtable>
-                  <mtr><mtd><msub><mi>R</mi><mi>t</mi></msub></mtd><mtd><msub><mi>v</mi><mi>t</mi></msub></mtd><mtd><msub><mi>p</mi><mi>t</mi></msub></mtd><mtd><msub><mi>d</mi><mi>t</mi></msub></mtd></mtr>
-                  <mtr><mtd><msub><mn>0</mn><mrow><mn>1</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd></mtr>
-                  <mtr><mtd><msub><mn>0</mn><mrow><mn>1</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr>
-                  <mtr><mtd><msub><mn>0</mn><mrow><mn>1</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr>
-                </mtable><mo>]</mo></mrow>
-                <mo>∈</mo><msub><mi>SE</mi><mn>3</mn></msub><mrow><mo>(</mo><mn>3</mn><mo>)</mo></mrow>
-                <mo>,</mo><mspace width="1.1em"/>
-                <msubsup><mi>X</mi><mi>t</mi><mrow><mo>−</mo><mn>1</mn></mrow></msubsup>
-                <mo>=</mo>
-                <mrow><mo>[</mo><mtable>
-                  <mtr>
-                    <mtd><msubsup><mi>R</mi><mi>t</mi><mi>T</mi></msubsup></mtd>
-                    <mtd><mo>−</mo><msubsup><mi>R</mi><mi>t</mi><mi>T</mi></msubsup><msub><mi>v</mi><mi>t</mi></msub></mtd>
-                    <mtd><mo>−</mo><msubsup><mi>R</mi><mi>t</mi><mi>T</mi></msubsup><msub><mi>p</mi><mi>t</mi></msub></mtd>
-                    <mtd><mo>−</mo><msubsup><mi>R</mi><mi>t</mi><mi>T</mi></msubsup><msub><mi>d</mi><mi>t</mi></msub></mtd>
-                  </mtr>
-                  <mtr>
-                    <mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd>
-                    <mtd><msub><mi>e</mi><mn>1</mn></msub></mtd>
-                    <mtd><msub><mi>e</mi><mn>2</mn></msub></mtd>
-                    <mtd><msub><mi>e</mi><mn>3</mn></msub></mtd>
-                  </mtr>
-                </mtable><mo>]</mo></mrow>
-              </mrow>
-            </math>
-          </div>
-        </div>
-        <p class="where-line">其中 <code>X<sub>t</sub> ∈ ℝ<sup>6×6</sup></code> 左上块为 <code>R<sub>t</sub> ∈ SO(3)</code>，右侧三列依次为 <code>v<sub>t</sub>, p<sub>t</sub>, d<sub>t</sub> ∈ ℝ<sup>3</sup></code>，底部三行右侧 <code>[e<sub>1</sub>, e<sub>2</sub>, e<sub>3</sub>] = I<sub>3</sub></code> 为三阶单位阵。</p>
-
-        <p>定义 <code>12</code> 维李代数切向量 <code>ξ = [ξ<sub>φ</sub><sup>T</sup>, ξ<sub>v</sub><sup>T</sup>, ξ<sub>p</sub><sup>T</sup>, ξ<sub>d</sub><sup>T</sup>]<sup>T</sup> ∈ ℝ<sup>12</sup></code>。由矩阵指数幂级数的闭式求和，所有平移列块共享同一个 <code>SO(3)</code> 左雅可比矩阵 <code>J<sub>l</sub>(ξ<sub>φ</sub>)</code>，从而得到无需矩阵级数截断的闭式群指数映射 <code>Exp : ℝ<sup>12</sup> → SE<sub>3</sub>(3)</code> 与满足 <code>X Exp(ξ) X<sup>−1</sup> = Exp(Ad<sub>X</sub> ξ)</code> 的 <code>12×12</code> 分块下三角伴随矩阵 <code>Ad<sub>X</sub></code>：</p>
+        <h3>4.3 SE₃(3) 右不变 InEKF 的破局机制与本机蒙特卡洛实测对比</h3>
+        <p>怎么才能让线性化雅可比彻底摆脱当前猜歪了的状态估计值？Barrau、Bonnabel（2017）与 Hartley 等人（2020）提出的<strong>右不变扩展卡尔曼滤波（Right-Invariant <code>InEKF</code>）</strong>给出了一套极其干净的几何解法：不再把姿态 <code>R</code>、速度 <code>v</code>、位置 <code>p</code>、落脚点 <code>d</code> 拆成孤立向量，而是把它们装进同一个 <code>6×6</code> 矩阵李群 <code>X<sub>t</sub> ∈ SE<sub>3</sub>(3)</code> 中，统一用群乘法 <strong><code>η<sub>t</sub><sup>r</sup> = X̂<sub>t</sub> X<sub>t</sub><sup>−1</sup> = Exp(ξ<sub>t</sub>)</code></strong> 定义耦合的“右不变误差”（在此定义下，速度与位置的误差项自动带上了旋转误差对参考系扭转的补偿 <code>v̂ − (R̂ R<sup>T</sup>) v</code>）。</p>
+        <p>正是这一步参考系耦合补偿，使得对误差求时间导数时，所有含当前姿态 <code>R̂<sub>t</sub></code>、速度 <code>v̂<sub>t</sub></code> 与 IMU 测量值 <code>(ω<sub>m</sub>, a<sub>m</sub>)</code> 的非线性交叉项在代数上<strong>逐项精确抵消</strong>，最终切空间 <code>12</code> 维误差 <code>ξ<sub>t</sub> = [ξ<sub>φ</sub><sup>T</sup>, ξ<sub>v</sub><sup>T</sup>, ξ<sub>p</sub><sup>T</sup>, ξ<sub>d</sub><sup>T</sup>]<sup>T</sup></code> 的传播矩阵与正运动学观测矩阵双双退化为<strong>纯物理常数矩阵</strong>：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>Eq. 8 · SE₃(3) 楔算子、左雅可比闭式指数映射与 12×12 伴随表示 Ad_X</span><span>Lie Algebra, Exp &amp; Adjoint</span></div>
+          <div class="eq-label"><span>核心性质 · SE₃(3) 右不变 InEKF 的状态无关常数雅可比（A_c 与 H_c）</span><span>State-Independent Jacobians</span></div>
           <div class="eq-row">
-            <span class="eq-tag">楔算子与指数映射</span>
+            <span class="eq-tag">常系数传播与观测</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
-                <msup><mi>ξ</mi><mo>∧</mo></msup>
-                <mo>=</mo>
-                <mrow><mo>[</mo><mtable>
-                  <mtr><mtd><msub><mrow><mo>[</mo><msub><mi>ξ</mi><mi>φ</mi></msub><mo>]</mo></mrow><mo>×</mo></msub></mtd><mtd><msub><mi>ξ</mi><mi>v</mi></msub></mtd><mtd><msub><mi>ξ</mi><mi>p</mi></msub></mtd><mtd><msub><mi>ξ</mi><mi>d</mi></msub></mtd></mtr>
-                  <mtr><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd></mtr>
-                </mtable><mo>]</mo></mrow>
-                <mo>,</mo><mspace width="0.8em"/>
-                <mi>Exp</mi><mrow><mo>(</mo><mi>ξ</mi><mo>)</mo></mrow>
-                <mo>=</mo>
-                <mrow><mo>[</mo><mtable>
-                  <mtr>
-                    <mtd><msub><mi>Exp</mi><mrow><mi>SO</mi><mo>(</mo><mn>3</mn><mo>)</mo></mrow></msub><mrow><mo>(</mo><msub><mi>ξ</mi><mi>φ</mi></msub><mo>)</mo></mrow></mtd>
-                    <mtd><msub><mi>J</mi><mi>l</mi></msub><mrow><mo>(</mo><msub><mi>ξ</mi><mi>φ</mi></msub><mo>)</mo></mrow><msub><mi>ξ</mi><mi>v</mi></msub></mtd>
-                    <mtd><msub><mi>J</mi><mi>l</mi></msub><mrow><mo>(</mo><msub><mi>ξ</mi><mi>φ</mi></msub><mo>)</mo></mrow><msub><mi>ξ</mi><mi>p</mi></msub></mtd>
-                    <mtd><msub><mi>J</mi><mi>l</mi></msub><mrow><mo>(</mo><msub><mi>ξ</mi><mi>φ</mi></msub><mo>)</mo></mrow><msub><mi>ξ</mi><mi>d</mi></msub></mtd>
-                  </mtr>
-                  <mtr>
-                    <mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd>
-                    <mtd><msub><mi>e</mi><mn>1</mn></msub></mtd>
-                    <mtd><msub><mi>e</mi><mn>2</mn></msub></mtd>
-                    <mtd><msub><mi>e</mi><mn>3</mn></msub></mtd>
-                  </mtr>
-                </mtable><mo>]</mo></mrow>
-              </mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">SO(3) 左雅可比</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msub><mi>J</mi><mi>l</mi></msub><mrow><mo>(</mo><mi>φ</mi><mo>)</mo></mrow>
-                <mo>=</mo>
-                <msub><mi>I</mi><mn>3</mn></msub>
-                <mo>+</mo>
-                <mfrac><mrow><mn>1</mn><mo>−</mo><mi>cos</mi><mi>θ</mi></mrow><msup><mi>θ</mi><mn>2</mn></msup></mfrac>
-                <msub><mrow><mo>[</mo><mi>φ</mi><mo>]</mo></mrow><mo>×</mo></msub>
-                <mo>+</mo>
-                <mfrac><mrow><mi>θ</mi><mo>−</mo><mi>sin</mi><mi>θ</mi></mrow><msup><mi>θ</mi><mn>3</mn></msup></mfrac>
-                <msubsup><mrow><mo>[</mo><mi>φ</mi><mo>]</mo></mrow><mo>×</mo><mn>2</mn></msubsup>
-                <mo>,</mo><mspace width="0.9em"/>
-                <mi>θ</mi><mo>=</mo><mrow><mo>‖</mo><mi>φ</mi><mo>‖</mo></mrow>
-              </mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">伴随矩阵 Ad_X</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msub><mi>Ad</mi><mi>X</mi></msub>
-                <mo>=</mo>
-                <mrow><mo>[</mo><mtable>
-                  <mtr><mtd><mi>R</mi></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd></mtr>
-                  <mtr><mtd><msub><mrow><mo>[</mo><mi>v</mi><mo>]</mo></mrow><mo>×</mo></msub><mi>R</mi></mtd><mtd><mi>R</mi></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd></mtr>
-                  <mtr><mtd><msub><mrow><mo>[</mo><mi>p</mi><mo>]</mo></mrow><mo>×</mo></msub><mi>R</mi></mtd><mtd><mn>0</mn></mtd><mtd><mi>R</mi></mtd><mtd><mn>0</mn></mtd></mtr>
-                  <mtr><mtd><msub><mrow><mo>[</mo><mi>d</mi><mo>]</mo></mrow><mo>×</mo></msub><mi>R</mi></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mi>R</mi></mtd></mtr>
-                </mtable><mo>]</mo></mrow>
-                <mo>∈</mo><msup><mi>ℝ</mi><mrow><mn>12</mn><mo>×</mo><mn>12</mn></mrow></msup>
-              </mrow>
-            </math>
-          </div>
-        </div>
-        <p class="where-line">其中 <code>ξ<sup>∧</sup> ∈ 𝔰𝔢<sub>3</sub>(3) ⊂ ℝ<sup>6×6</sup></code>（底部全零块为 <code>3×6</code>），当 <code>θ = ‖φ‖ → 0</code> 时左雅可比取泰勒极限 <code>J<sub>l</sub>(φ) ≈ I<sub>3</sub> + ½[φ]<sub>×</sub></code> 以消除除零奇异性；<code>Ad<sub>X</sub></code> 将机体系切空间噪声协方差精确映射至世界系右不变切空间。</p>
-
-        <h3>4.3 右不变误差动力学与状态无关雅可比（State-Independent Jacobian）严格推导</h3>
-        <p>遵循 Hartley 等在接触辅助不变滤波中的标准约定，定义<strong>右不变误差（Right-Invariant Error）</strong>为 <code>η<sub>t</sub><sup>r</sup> = X<sub>t</sub> X̂<sub>t</sub><sup>−1</sup> = Exp(ξ<sub>t</sub>)</code>（即真实状态与估计状态满足群左乘关系 <code>X<sub>t</sub> = Exp(ξ<sub>t</sub>) X̂<sub>t</sub></code>；注：部分文献记作逆元形式 <code>X̂<sub>t</sub> X<sub>t</sub><sup>−1</sup> = Exp(−ξ<sub>t</sub>)</code>，两者仅相差 <code>ξ<sub>t</sub></code> 整体负号，导出的传播矩阵 <code>A<sub>c</sub></code>、观测矩阵 <code>H<sub>c</sub></code> 与群注入公式完全一致）。对所有同时右乘任意常值刚体变换 <code>Γ ∈ SE<sub>3</sub>(3)</code> 的轨迹，恒有 <code>(X<sub>t</sub> Γ)(X̂<sub>t</sub> Γ)<sup>−1</sup> = X<sub>t</sub> X̂<sub>t</sub><sup>−1</sup> = η<sub>t</sub><sup>r</sup></code>，此即“右不变”名称的代数来源。</p>
-        <p>按 Eq. 7 直接展开矩阵乘积 <code>X<sub>t</sub> X̂<sub>t</sub><sup>−1</sup></code> 的四个有效分块：<code>η<sub>R</sub> = R<sub>t</sub> R̂<sub>t</sub><sup>T</sup></code>，<code>η<sub>v</sub> = v<sub>t</sub> − (R<sub>t</sub> R̂<sub>t</sub><sup>T</sup>) v̂<sub>t</sub></code>，<code>η<sub>p</sub> = p<sub>t</sub> − (R<sub>t</sub> R̂<sub>t</sub><sup>T</sup>) p̂<sub>t</sub></code>，<code>η<sub>d</sub> = d<sub>t</sub> − (R<sub>t</sub> R̂<sub>t</sub><sup>T</sup>) d̂<sub>t</sub></code>。在确定性无噪条件下（<code>ω<sub>t</sub> = ω<sub>m</sub></code>，<code>a<sub>t</sub> = a<sub>m</sub></code>），逐项对其求时间导数：</p>
-        <ol>
-          <li><strong>旋转误差块完全对消角速度</strong>：<code>η̇<sub>R</sub> = Ṙ<sub>t</sub> R̂<sub>t</sub><sup>T</sup> + R<sub>t</sub> Ṙ̂<sub>t</sub><sup>T</sup> = R<sub>t</sub>[ω<sub>m</sub>]<sub>×</sub> R̂<sub>t</sub><sup>T</sup> + R<sub>t</sub>(−[ω<sub>m</sub>]<sub>×</sub> R̂<sub>t</sub><sup>T</sup>) = 0<sub>3×3</sub></code>，故一阶切向量导数 <code>ξ̇<sub>φ</sub> = 0</code>。</li>
-          <li><strong>速度误差块完全对消机体系比力加速度</strong>：因 <code>η̇<sub>R</sub> = 0</code>，有 <code>η̇<sub>v</sub> = v̇<sub>t</sub> − η<sub>R</sub> v̂̇<sub>t</sub> = (R<sub>t</sub> a<sub>m</sub> + g) − (R<sub>t</sub> R̂<sub>t</sub><sup>T</sup>)(R̂<sub>t</sub> a<sub>m</sub> + g)</code>。注意交叉项 <code>(R<sub>t</sub> R̂<sub>t</sub><sup>T</sup>) R̂<sub>t</sub> a<sub>m</sub> = R<sub>t</sub> a<sub>m</sub></code> 与前项<strong>精确相消</strong>，仅余常值重力项 <code>(I<sub>3</sub> − η<sub>R</sub>) g</code>。代入一阶近似 <code>η<sub>R</sub> ≈ I<sub>3</sub> + [ξ<sub>φ</sub>]<sub>×</sub></code>，利用反对称叉乘交换律得到 <code>η̇<sub>v</sub> ≈ −[ξ<sub>φ</sub>]<sub>×</sub> g = [g]<sub>×</sub> ξ<sub>φ</sub></code>。</li>
-          <li><strong>位置与接触足误差块</strong>：<code>η̇<sub>p</sub> = ṗ<sub>t</sub> − η<sub>R</sub> ṗ̂<sub>t</sub> = v<sub>t</sub> − η<sub>R</sub> v̂<sub>t</sub> = η<sub>v</sub> ≈ ξ<sub>v</sub></code>；而固连地面的支撑足满足 <code>η̇<sub>d</sub> = ḋ<sub>t</sub> − η<sub>R</sub> ḋ̂<sub>t</sub> = 0</code>。</li>
-        </ol>
-        <p>引入机体系 IMU 测量噪声与支撑足接触微滑移随机游走 <code>w<sub>t</sub> = [w<sub>g</sub><sup>T</sup>, w<sub>a</sub><sup>T</sup>, 0<sub>1×3</sub>, (R<sub>t</sub><sup>T</sup> w<sub>d</sub>)<sup>T</sup>]<sup>T</sup></code> 后，上述四项合并为常系数线性微分方程：</p>
-
-        <div class="math-box">
-          <div class="eq-label"><span>Eq. 9 · SE₃(3) 右不变切空间常系数误差微分方程与三阶幂零精确状态转移矩阵</span><span>State-Independent Error ODE</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">常系数误差动力学</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <mfrac><mi>d</mi><mrow><mi>d</mi><mi>t</mi></mrow></mfrac>
-                <msub><mi>ξ</mi><mi>t</mi></msub>
-                <mo>=</mo>
-                <msub><mi>A</mi><mi>c</mi></msub><msub><mi>ξ</mi><mi>t</mi></msub>
-                <mo>+</mo>
-                <msub><mi>Ad</mi><msub><mover><mi>X</mi><mo>^</mo></mover><mi>t</mi></msub></msub><msub><mi>w</mi><mi>t</mi></msub>
-                <mo>,</mo><mspace width="1.1em"/>
                 <msub><mi>A</mi><mi>c</mi></msub>
                 <mo>=</mo>
                 <mrow><mo>[</mo><mtable>
-                  <mtr><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd></mtr>
-                  <mtr><mtd><msub><mrow><mo>[</mo><mi>g</mi><mo>]</mo></mrow><mo>×</mo></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd></mtr>
-                  <mtr><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><msub><mi>I</mi><mn>3</mn></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd></mtr>
-                  <mtr><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd></mtr>
+                  <mtr><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd></mtr>
+                  <mtr><mtd><msub><mrow><mo>[</mo><mi>g</mi><mo>]</mo></mrow><mo>×</mo></msub></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd></mtr>
+                  <mtr><mtd><mn>0</mn></mtd><mtd><msub><mi>I</mi><mn>3</mn></msub></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd></mtr>
+                  <mtr><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd></mtr>
                 </mtable><mo>]</mo></mrow>
-              </mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">精确离散状态转移</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msubsup><mi>A</mi><mi>c</mi><mn>3</mn></msubsup><mo>=</mo><msub><mn>0</mn><mrow><mn>12</mn><mo>×</mo><mn>12</mn></mrow></msub>
-                <mo>⟹</mo>
-                <mi>Φ</mi><mrow><mo>(</mo><mi>Δ</mi><mi>t</mi><mo>)</mo></mrow>
-                <mo>=</mo>
-                <mi>exp</mi><mrow><mo>(</mo><msub><mi>A</mi><mi>c</mi></msub><mi>Δ</mi><mi>t</mi><mo>)</mo></mrow>
-                <mo>=</mo>
-                <msub><mi>I</mi><mn>12</mn></msub>
-                <mo>+</mo>
-                <msub><mi>A</mi><mi>c</mi></msub><mi>Δ</mi><mi>t</mi>
-                <mo>+</mo>
-                <mfrac><mn>1</mn><mn>2</mn></mfrac>
-                <msubsup><mi>A</mi><mi>c</mi><mn>2</mn></msubsup><mi>Δ</mi><msup><mi>t</mi><mn>2</mn></msup>
-              </mrow>
-            </math>
-          </div>
-        </div>
-        <p class="where-line">其中 <code>A<sub>c</sub> ∈ ℝ<sup>12×12</sup></code> 仅含物理常数重力矩阵 <code>[g]<sub>×</sub></code> 与单位阵 <code>I<sub>3</sub></code>，<strong>不含任何状态估计值 <code>(R̂<sub>t</sub>, v̂<sub>t</sub>, p̂<sub>t</sub>, d̂<sub>t</sub>)</code> 或 IMU 测量值 <code>(ω<sub>m</sub>, a<sub>m</sub>)</code></strong>；且因严格下三角分块结构满足三阶幂零性 <code>A<sub>c</sub><sup>3</sup> ≡ 0</code>，二次多项式 <code>Φ(Δt)</code> 即为无任何高阶截断误差的精确矩阵指数。</p>
-
-        <h3>4.4 右不变足端正运动学观测更新与步态接触切换（边缘化 / 增广）</h3>
-        <p>关节编码器正运动学给出支撑足在机体系下的相对位置观测 <code>y<sub>fk</sub> = R<sub>t</sub><sup>T</sup>(d<sub>t</sub> − p<sub>t</sub>) + n<sub>fk</sub></code>（<code>n<sub>fk</sub> ∼ 𝒩(0, R<sub>fk</sub>)</code>）。定义 <code>6</code> 维齐次观测向量 <code>Y<sub>t</sub> = [y<sub>fk</sub><sup>T</sup>, 0, 1, −1]<sup>T</sup></code> 与常值齐次参考向量 <code>b = [0<sub>1×3</sub>, 0, 1, −1]<sup>T</sup></code>，则观测方程可紧凑改写为右不变群作用形式 <code>Y<sub>t</sub> = X<sub>t</sub><sup>−1</sup> b + [n<sub>fk</sub><sup>T</sup>, 0, 0, 0]<sup>T</sup></code>。</p>
-        <p>用先验估计群矩阵 <code>X̂<sub>t</sub><sup>−</sup></code> 左乘 <code>Y<sub>t</sub></code> 并减去常数列 <code>b</code>，注意到 <code>X̂<sub>t</sub><sup>−</sup> X<sub>t</sub><sup>−1</sup> = (η<sub>t</sub><sup>r</sup>)<sup>−1</sup> = Exp(−ξ<sub>t</sub>) ≈ I<sub>6</sub> − ξ<sub>t</sub><sup>∧</sup></code>，提取前三维有效行（投影矩阵 <code>Π = [I<sub>3</sub>, 0<sub>3×3</sub>]</code>）即得右不变新息与常数观测雅可比：</p>
-
-        <div class="math-box">
-          <div class="eq-label"><span>Eq. 10 · 右不变正运动学常数观测雅可比 H_c 与 SE₃(3) 李群指数状态注入</span><span>Right-Invariant Observation &amp; Update</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">世界系新息与 H_c</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msub><mi>z</mi><mi>inn</mi></msub>
-                <mo>=</mo>
-                <mi>Π</mi><mrow><mo>(</mo><msubsup><mover><mi>X</mi><mo>^</mo></mover><mi>t</mi><mo>−</mo></msubsup><msub><mi>Y</mi><mi>t</mi></msub><mo>−</mo><mi>b</mi><mo>)</mo></mrow>
-                <mo>=</mo>
-                <msubsup><mover><mi>R</mi><mo>^</mo></mover><mi>t</mi><mo>−</mo></msubsup><msub><mi>y</mi><mi>fk</mi></msub>
-                <mo>−</mo>
-                <mrow><mo>(</mo><msubsup><mover><mi>d</mi><mo>^</mo></mover><mi>t</mi><mo>−</mo></msubsup><mo>−</mo><msubsup><mover><mi>p</mi><mo>^</mo></mover><mi>t</mi><mo>−</mo></msubsup><mo>)</mo></mrow>
-                <mo>=</mo>
-                <msub><mi>H</mi><mi>c</mi></msub><msub><mi>ξ</mi><mi>t</mi></msub>
-                <mo>+</mo>
-                <msubsup><mover><mi>R</mi><mo>^</mo></mover><mi>t</mi><mo>−</mo></msubsup><msub><mi>n</mi><mi>fk</mi></msub>
-                <mo>,</mo><mspace width="0.8em"/>
+                <mo>,</mo><mspace width="1.1em"/>
                 <msub><mi>H</mi><mi>c</mi></msub>
                 <mo>=</mo>
                 <mrow><mo>[</mo><mtable>
-                  <mtr><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><msub><mn>0</mn><mrow><mn>3</mn><mo>×</mo><mn>3</mn></mrow></msub></mtd><mtd><mo>−</mo><msub><mi>I</mi><mn>3</mn></msub></mtd><mtd><msub><mi>I</mi><mn>3</mn></msub></mtd></mtr>
+                  <mtr><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mo>−</mo><msub><mi>I</mi><mn>3</mn></msub></mtd><mtd><msub><mi>I</mi><mn>3</mn></msub></mtd></mtr>
                 </mtable><mo>]</mo></mrow>
               </mrow>
             </math>
           </div>
-          <div class="eq-row">
-            <span class="eq-tag">群流形左乘注入</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <msub><mi>K</mi><mi>k</mi></msub>
-                <mo>=</mo>
-                <msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msubsup><mi>H</mi><mi>c</mi><mi>T</mi></msubsup>
-                <msup><mrow><mo>(</mo><msub><mi>H</mi><mi>c</mi></msub><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msubsup><mi>H</mi><mi>c</mi><mi>T</mi></msubsup><mo>+</mo><msubsup><mover><mi>R</mi><mo>^</mo></mover><mi>t</mi><mo>−</mo></msubsup><msub><mi>R</mi><mi>fk</mi></msub><msup><mrow><mo>(</mo><msubsup><mover><mi>R</mi><mo>^</mo></mover><mi>t</mi><mo>−</mo></msubsup><mo>)</mo></mrow><mi>T</mi></msup><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup>
-                <mo>,</mo><mspace width="0.9em"/>
-                <msubsup><mover><mi>X</mi><mo>^</mo></mover><mi>t</mi><mo>+</mo></msubsup>
-                <mo>=</mo>
-                <mi>Exp</mi><mrow><mo>(</mo><msub><mi>K</mi><mi>k</mi></msub><msub><mi>z</mi><mi>inn</mi></msub><mo>)</mo></mrow>
-                <msubsup><mover><mi>X</mi><mo>^</mo></mover><mi>t</mi><mo>−</mo></msubsup>
-              </mrow>
-            </math>
-          </div>
         </div>
-        <p class="where-line">其中 <code>z<sub>inn</sub> ∈ ℝ<sup>3</sup></code> 为转换至世界系的几何位置残差，<code>H<sub>c</sub> ∈ ℝ<sup>3×12</sup></code> 为常数观测矩阵（仅含 <code>−I<sub>3</sub></code> 与 <code>I<sub>3</sub></code>），映射后观测协方差为 <code>N<sub>k</sub> = R̂<sub>t</sub><sup>−</sup> R<sub>fk</sub> (R̂<sub>t</sub><sup>−</sup>)<sup>T</sup> ∈ 𝕊<sub>+</sub><sup>3</sup></code>。由于 <code>A<sub>c</sub></code> 与 <code>H<sub>c</sub></code> 同时严格独立于状态估计值，任意跨步可观性矩阵的零空间恒张成于四个常向量：三个全局平移方向与绕重力矢量 <code>[g<sup>T</sup>, 0<sub>1×9</sub>]<sup>T</sup></code> 的航向旋转方向，从代数根源消除了航向方差的虚假坍缩。</p>
+        <p class="where-line">其中每个分块均为 <code>3×3</code> 矩阵，<code>[g]<sub>×</sub></code> 仅包含固定重力常数 <code>g = [0, 0, −9.81]<sup>T</sup> m/s<sup>2</sup></code>。因为 <code>A<sub>c</sub></code> 与 <code>H<sub>c</sub></code> 中没有任何一个元素依赖当前状态估值 <code>(R̂, v̂, p̂, d̂)</code>，无论初始姿态猜歪了 <code>5°</code> 还是 <code>35°</code>，跨步可观性矩阵的零空间永远严格保持物理真实的 <code>4</code> 维（3 维平移 + 1 维绕重力轴航向），从根源上杜绝了虚假可观性，且满足三阶幂零 <code>A<sub>c</sub><sup>3</sup> ≡ 0</code>，离散状态转移矩阵 <code>Φ(Δt) = I + A<sub>c</sub> Δt + ½ A<sub>c</sub><sup>2</sup> Δt<sup>2</sup></code> 没有任何高阶截断误差。</p>
 
-        <p><strong>步态触地切换（Contact Switch）的边缘化与协方差重初始化</strong>：当旧支撑足抬起、新摆动足触地时，旧接触点信息需从状态中边缘化清零，并用触地瞬间的正运动学测量初始化新接触足世界坐标 <code>d̂<sub>new</sub> = p̂<sub>t</sub> + R̂<sub>t</sub> y<sub>fk</sub></code>。计算其右不变误差 <code>η<sub>d,new</sub> = (p<sub>t</sub> + R<sub>t</sub>(y<sub>fk</sub> − n<sub>fk</sub>)) − (R<sub>t</sub> R̂<sub>t</sub><sup>T</sup>)(p̂<sub>t</sub> + R̂<sub>t</sub> y<sub>fk</sub>) = η<sub>p</sub> − R<sub>t</sub> n<sub>fk</sub></code>，可见相对臂长项 <code>R<sub>t</sub> y<sub>fk</sub></code> 再次精确对消，切空间映射关系简化为 <code>ξ<sub>d,new</sub> = ξ<sub>p</sub> − R̂<sub>t</sub> n<sub>fk</sub></code>。因此协方差重置仅需构造投影阵 <code>F<sub>aug</sub></code>（将原 <code>12×12</code> 单位阵第 <code>9:12</code> 行清零并将 <code>F<sub>aug</sub>[9:12, 6:9] = I<sub>3</sub></code> 置为单位阵），执行 <code>P ← F<sub>aug</sub> P F<sub>aug</sub><sup>T</sup></code> 后在对角块 <code>P[9:12, 9:12]</code> 上叠加新测量噪声 <code>R̂<sub>t</sub> R<sub>fk</sub> R̂<sub>t</sub><sup>T</sup></code>。</p>
-      </section>
+        <details class="fold">
+          <summary>展开 SE₃(3) 完整李代数证明：6×6 群逆元、SO(3) 左雅可比闭式指数映射、12×12 伴随矩阵 Ad_X、A_c 逐项对消与步态换脚重置</summary>
+          <p><strong>1. 群元素嵌入与逆元：</strong>将旋转 <code>R<sub>t</sub> ∈ SO(3)</code> 与三列向量 <code>v<sub>t</sub>, p<sub>t</sub>, d<sub>t</sub> ∈ ℝ<sup>3</sup></code> 嵌入 <code>6×6</code> 矩阵李群 <code>SE<sub>3</sub>(3)</code>：</p>
+          <div class="math-box">
+          <div class="eq-label"><span>Eq. 7 · 扩展特殊欧氏群 SE₃(3) 齐次矩阵嵌入与精确求逆</span><span>Matrix Lie Group SE₃(3)</span></div>
 
-      <!-- ==================== SECTION 5 ==================== -->
-      <section class="card" id="sec-experiments">
-        <h2>5. 本机可复现数值实验与 i7-13700KF 微秒级耗时基准</h2>
+          <p><strong>2. 闭式指数映射与伴随算子：</strong>利用矩阵幂级数合并，所有平移列共享同一个 <code>SO(3)</code> 左雅可比 <code>J<sub>l</sub>(φ)</code>，机体系噪声通过 <code>12×12</code> 伴随矩阵 <code>Ad<sub>X</sub></code> 映射至世界系切空间：</p>
+          <div class="math-box">
+          <div class="eq-label"><span>Eq. 8 · SE₃(3) 楔算子、左雅可比闭式指数映射与 12×12 伴随表示 Ad_X</span><span>Lie Algebra, Exp &amp; Adjoint</span></div>
 
-        <h3>5.1 三维足式盲走里程计蒙特卡洛实验（大初始失准角 + 冰面打滑冲击）</h3>
-        <p>为定量检验理论推导，我们在 <code>200 Hz</code>（<code>Δt = 5 ms</code>，总时长 <code>T = 10.0 s</code>，共 <code>2000</code> 步/回合，<code>16</code> 组独立随机种子蒙特卡洛实验）下构建三维动态圆弧侧倾步行轨迹：基座沿 <code>1.8 m × 1.2 m</code> 椭圆弧加减速转向并伴随横滚/俯仰躯干摆动，每 <code>0.40 s</code>（<code>80</code> 拍）执行一次支撑足触地切换（边缘化与增广）。传感器噪声设定为陀螺仪 <code>σ<sub>g</sub> = 0.015 rad/s</code>、加速度计 <code>σ<sub>a</sub> = 0.12 m/s<sup>2</sup></code>、支撑足微游走 <code>σ<sub>c</sub> = 0.002 m/s</code>、正运动学观测噪声 <code>σ<sub>fk</sub> = 0.008 m</code>。为测试非线性大失准角收敛域与非高斯抗冲击能力，同时施加两项严苛工况：</p>
-        <ul>
-          <li><strong>大初始姿态与初速失准</strong>：每回合初始横滚/俯仰误差按 <code>σ<sub>φ,rp</sub> = 22.0°</code>、不可观航向误差按 <code>σ<sub>φ,ψ</sub> = 32.0°</code>、初始线速度误差按 <code>σ<sub>v0</sub> = 0.50 m/s</code> 随机抽样注入；</li>
-          <li><strong>未建模支撑足踩冰打滑冲击</strong>：在 <code>t ∈ [5.50, 5.55] s</code>（第 <code>1100 ~ 1110</code> 拍）期间，令真实支撑足在冰面突发水平滑移 <code>Δd<sub>slip</sub> = [0.352, −0.264, 0]<sup>T</sup> m</code>（<code>X</code> 轴滑移 <code>0.352 m</code>，水平欧氏总滑移量 <code>0.440 m</code>），对比世界系解耦 <code>ESKF</code>、无门控右不变 <code>InEKF</code>，以及启用 <code>χ<sub>3, 0.99</sub><sup>2</sup> = 11.345</code> 马氏卡方门控（检测到异常新息时将接触足位置方差膨胀 <code>0.25<sup>2</sup> I<sub>3</sub> m<sup>2</sup></code> 并按新息比降权）的右不变 <code>InEKF</code>。</li>
-        </ul>
+          <p><strong>3. 右不变误差非线性项逐项对消证明：</strong>展开 <code>η<sub>t</sub><sup>r</sup> = X̂<sub>t</sub> X<sub>t</sub><sup>−1</sup></code> 的四个有效块：旋转块 <code>η<sub>R</sub> = R̂ R<sup>T</sup></code> 在确定性无噪条件下满足 <code>η̇<sub>R</sub> = R̂ [ω]<sub>×</sub> R<sup>T</sup> + R̂ (−[ω]<sub>×</sub>) R<sup>T</sup> = 0</code>；速度块 <code>η<sub>v</sub> = v̂ − η<sub>R</sub> v</code> 求导得 <code>η̇<sub>v</sub> = (R̂ a + g) − η<sub>R</sub>(R a + g) = (I − η<sub>R</sub>) g ≈ −[ξ<sub>φ</sub>]<sub>×</sub> g = [g]<sub>×</sub> ξ<sub>φ</sub></code>，机体系比力项 <code>R̂ a</code> 被精确抵消；位置块 <code>η̇<sub>p</sub> = v̂ − η<sub>R</sub> v = η<sub>v</sub> ≈ ξ<sub>v</sub></code>；固连地面的支撑足块 <code>η̇<sub>d</sub> = 0</code>。由此直接得到常系数微分方程与精确二阶幂零离散转移阵：</p>
+          <div class="math-box">
+          <div class="eq-label"><span>Eq. 9 · SE₃(3) 右不变切空间常系数误差微分方程与三阶幂零精确状态转移矩阵</span><span>State-Independent Error ODE</span></div>
+
+          <p><strong>4. 右不变正运动学观测与步态换脚重置：</strong>将机体系相对观测 <code>y<sub>fk</sub> = R<sub>t</sub><sup>T</sup>(d<sub>t</sub> − p<sub>t</sub>) + n<sub>fk</sub></code> 写成齐次群作用 <code>Y<sub>t</sub> = X<sub>t</sub><sup>−1</sup> b</code>，左乘先验 <code>X̂<sub>t</sub><sup>−</sup></code> 即导出常数观测阵 <code>H<sub>c</sub></code> 与左乘指数注入：</p>
+          <div class="math-box">
+          <div class="eq-label"><span>Eq. 10 · 右不变正运动学常数观测雅可比 H_c 与 SE₃(3) 李群指数状态注入</span><span>Right-Invariant Observation &amp; Update</span></div>
+
+          <p>当摆动足新触地切换支撑脚时，新落脚点初始化为 <code>d̂<sub>new</sub> = p̂<sub>t</sub> + R̂<sub>t</sub> y<sub>fk</sub></code>，其右不变误差满足 <code>ξ<sub>d,new</sub> = ξ<sub>p</sub> − R̂<sub>t</sub> n<sub>fk</sub></code>（力臂项再次对消）；代码上仅需将协方差矩阵第 <code>9:12</code> 行列清零后拷贝位置块 <code>6:9</code> 相关性，并在对角块 <code>P[9:12, 9:12]</code> 加上新观测协方差 <code>R̂<sub>t</sub> R<sub>fk</sub> R̂<sub>t</sub><sup>T</sup></code>。</p>
+        </details>
+
+        <p>为了在同等噪声条件下直观检验上述性质，我们在本机构建了 <code>200 Hz</code> 三维圆弧侧倾步行蒙特卡洛实验（每 <code>0.40 s</code> 换脚一次，共 <code>16</code> 组随机种子）：每局初始注入严苛的 <strong><code>22°</code> 横滚/俯仰失准、<code>32°</code> 航向失准与 <code>0.50 m/s</code> 初速误差</strong>，并在 <code>t = 5.50 ~ 5.55 s</code> 令支撑足在冰面突发 <strong><code>0.44 m</code> 未建模水平打滑</strong>，实测轨迹对比见 Fig. 3 与表 2：</p>
 
         <div class="plot-wrap">
           <svg class="plot-svg" viewBox="0 0 790 256" xmlns="http://www.w3.org/2000/svg">
@@ -859,18 +558,18 @@
   <text x="626.7" y="42.0" font-family="var(--font-mono)" font-size="9.5" fill="var(--amber)">t=5.5s 踩冰打滑冲击</text>
   <text x="395" y="253" text-anchor="middle" font-size="10.5" fill="var(--muted)">— 红: 标准世界系解耦 ESKF   — 虚线黄: 右不变 SE₃(3) InEKF (无门控)   — 绿: 右不变 SE₃(3) InEKF + χ²₀.₉₉ 马氏打滑门控</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 2 · 200 Hz 三维足式本体里程计蒙特卡洛实验实测轨迹（16 回合统计）。</strong> (a) 在 <code>22°</code> 横滚/俯仰与 <code>32°</code> 航向初始失准下，右不变 <code>SE<sub>3</sub>(3) InEKF</code>（绿线）因状态无关线性化在 <code>t = 1.0 s</code> 时重力倾角误差已收敛至 <code>0.21°</code>，而世界系 <code>ESKF</code>（红线）受错误线性化点拖累仍余 <code>2.00°</code> 且在 <code>t = 5.5 s</code> 打滑时姿态被反向拉偏；(b) <code>t = 5.5 s</code> 支撑足发生 <code>0.44 m</code> 水平滑移冲击时，<code>χ<sub>3, 0.99</sub><sup>2</sup></code> 马氏门控将峰值速度误差压制于 <code>0.022 m/s</code>；(c) <code>ESKF</code> 因虚假可观性导致航向标准差坍缩至 <code>0.53°</code>，3D 姿态 <code>NEES</code> 越界饱和（均值 <code>6152.4</code>），而 <code>InEKF</code> 稳定维持在有界区间（<code>10.67</code>）。</div>
+          <div class="plot-caption"><strong>Fig. 3 · 200 Hz 三维足式盲走里程计蒙特卡洛实测对比（大初始姿态失准 + t = 5.5 s 冰面打滑冲击）。</strong> (a) 绿色右不变 <code>InEKF</code> 在 <code>1.0 s</code> 内将大倾角误差压至 <code>0.21°</code>，而红色普通 <code>ESKF</code> 收敛缓慢，且在 <code>5.5 s</code> 脚掌打滑瞬间因错误的姿态-接触交叉协方差把脚底滑移反过来串扰成 <code>3.8°</code> 的虚假倾角跳变；(b) 启用 <code>χ<sub>3, 0.99</sub><sup>2</sup> = 11.345</code> 马氏门控后（绿实线），冰面打滑引起的速度峰值误差从 <code>0.858 m/s</code> 降至 <code>0.022 m/s</code>；(c) 普通 <code>ESKF</code> 因航向方差虚假坍缩至 <code>0.53°</code> 导致 3D 姿态 <code>NEES</code> 爆表越界（<code>6152.4</code>），而 <code>InEKF</code> 稳定维持在一致区间。</div>
         </div>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>三维本体里程计估计器（200 Hz）</th>
+                <th>三维足式本体里程计估计器（200 Hz）</th>
                 <th>t = 1.0 s 倾角误差</th>
                 <th>稳态速度误差</th>
                 <th>打滑峰值速度误差</th>
-                <th>终态航向 σ<sub>ψ</sub>（初值 32°）</th>
+                <th>终端航向 σ<sub>ψ</sub>（初值 32°）</th>
                 <th>3D 姿态 NEES 均值</th>
               </tr>
             </thead>
@@ -884,17 +583,17 @@
                 <td class="num" style="color:var(--red);">6152.44</td>
               </tr>
               <tr>
-                <td>右不变 SE<sub>3</sub>(3) InEKF（无打滑门控）</td>
-                <td class="num">0.21°</td>
-                <td class="num">0.014 m/s</td>
+                <td>右不变 SE₃(3) InEKF（无打滑门控）</td>
+                <td class="num best">0.21°</td>
+                <td class="num best">0.014 m/s</td>
                 <td class="num">0.858 m/s</td>
                 <td class="num">18.30°</td>
                 <td class="num">10.96</td>
               </tr>
               <tr>
-                <td><strong>右不变 SE<sub>3</sub>(3) InEKF + χ<sup>2</sup><sub>3,0.99</sub> 马氏门控</strong></td>
+                <td><strong>右不变 SE₃(3) InEKF + χ²₀.₉₉ 马氏打滑门控</strong></td>
                 <td class="num best">0.23°</td>
-                <td class="num best">0.016 m/s</td>
+                <td class="num">0.016 m/s</td>
                 <td class="num best">0.022 m/s</td>
                 <td class="num best">18.30°</td>
                 <td class="num best">10.67</td>
@@ -902,108 +601,97 @@
             </tbody>
           </table>
         </div>
+      </section>
 
-        <p>实验数据定量印证了第 4 章的李代数分析：</p>
-        <ul>
-          <li><strong>大失准角瞬态收敛速度提升 <code>9.5×</code></strong>：在 <code>t = 1.0 s</code> 时，无门控右不变 <code>InEKF</code> 倾角误差为 <code>0.21°</code>（带门控为 <code>0.23°</code>），较世界系 <code>ESKF</code>（<code>2.00°</code>）收敛速率提高近一个数量级；</li>
-          <li><strong>消除航向方差虚假坍缩，一致性改善逾 <code>570×</code></strong>：世界系 <code>ESKF</code> 的航向后验标准差从 <code>32.0°</code> 虚假收缩至 <code>0.53°</code>，使得归一化估计误差平方 <code>NEES = φ<sub>err</sub><sup>T</sup> P<sub>φφ</sub><sup>−1</sup> φ<sub>err</sub></code> 飙升至 <code>6152.44</code>（峰值 <code>7788.81</code>）；右不变 <code>InEKF</code> 保持了不可观航向不确定度（<code>18.30°</code>），3D 姿态 <code>NEES</code> 降至 <code>10.67</code>（一致性改善 <code>576.6×</code>）；</li>
-          <li><strong>冰面打滑冲击峰值速度误差削减 <code>39×</code></strong>：当支撑足突发未建模滑移时，无门控 <code>ESKF</code> 与无门控 <code>InEKF</code> 均把足端后滑误判为基座前冲，速度峰值误差跳变至 <code>0.879 m/s</code> 与 <code>0.858 m/s</code>（且 <code>ESKF</code> 因错误交叉协方差耦合同时在 Fig. 2a 的 <code>5.5 s</code> 处激起约 <code>3.8°</code> 虚假姿态跳变，而右不变 <code>InEKF</code> 观测矩阵 <code>H<sub>c</sub></code> 姿态列恒为零，打滑期间姿态误差几乎无扰动）；启用 <code>χ<sub>3, 0.99</sub><sup>2</sup> = 11.345</code> 门控与接触协方差膨胀后，速度峰值误差被压制在 <code>0.022 m/s</code>（终态位置漂移 RMSE 为 <code>1.027 m</code>，无门控 InEKF 为 <code>1.149 m</code>，ESKF 为 <code>0.927 m</code>）。</li>
-        </ul>
+      <!-- ==================== SECTION 5 ==================== -->
+      <section class="card" id="sec-bench-checklist">
+        <h2>5. 本机 i7-13700KF 微秒级耗时基准、完整参考代码与工程选型</h2>
 
-        <h3>5.2 单核微秒级延迟实测基准（Intel Core i7-13700KF）</h3>
-        <p>为评估不同滤波与状态估计算法在实时控制线程中的真实时间开销与尾延迟抖动，我们在 <code>13th Gen Intel Core i7-13700KF</code> 单核（Linux x86_64，Python 3.10，NumPy 2.2.6，<code>400</code> 次预热后连续测量 <code>3,000</code> 次完整预测+更新循环）上测得各算法单步耗时分布如表 3 与下方同量纲线性比例条形图所示。</p>
+        <h3>5.1 单核单步推理延迟实测（Intel Core i7-13700KF · NumPy 2.2.6）</h3>
+        <p>为避免引用空泛的文献估算区间，我们在同一台 <code>13th Gen Intel Core i7-13700KF</code> 单核环境下（Python <code>3.10</code> / NumPy <code>2.2.6</code>，预热 <code>400</code> 步后连续计时 <code>3,000</code> 步稳态预测+观测更新）实测了六种代表性滤波器的单步微秒延迟分布：</p>
 
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>算法架构与状态维度（Python 3.10 / NumPy 2.2.6 单核）</th>
-                <th>Mean 均值</th>
-                <th>Median (p50)</th>
-                <th>p99 尾延迟</th>
-                <th>占 1 kHz 周期预算</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>2-Stage DF-II-T Biquad 级联（90 Hz LPF + 185 Hz Notch，4 标量状态）</td>
-                <td class="num best">0.22 μs</td>
-                <td class="num best">0.22 μs</td>
-                <td class="num best">0.24 μs</td>
-                <td class="num">0.02%</td>
-              </tr>
-              <tr>
-                <td>Mahony SO(3) 被动互补姿态滤波（含陀螺零偏 PI 积分，6 自由度）</td>
-                <td class="num">18.87 μs</td>
-                <td class="num">18.69 μs</td>
-                <td class="num">22.36 μs</td>
-                <td class="num">1.89%</td>
-              </tr>
-              <tr>
-                <td>12D Scaled UKF（单次 Cholesky + 25-Sigma 批量矩阵传播）</td>
-                <td class="num">24.52 μs</td>
-                <td class="num">24.25 μs</td>
-                <td class="num">29.08 μs</td>
-                <td class="num">2.45%</td>
-              </tr>
-              <tr>
-                <td>12D 世界系解耦 ESKF（含 Joseph 对称正定协方差更新）</td>
-                <td class="num">27.97 μs</td>
-                <td class="num">27.68 μs</td>
-                <td class="num">32.67 μs</td>
-                <td class="num">2.80%</td>
-              </tr>
-              <tr>
-                <td>6D SIR 粒子滤波（M = 1000 粒子 + N<sub>eff</sub> 低方差系统重采样）</td>
-                <td class="num">33.94 μs</td>
-                <td class="num">30.19 μs</td>
-                <td class="num" style="color:var(--amber);">61.10 μs</td>
-                <td class="num">3.39%</td>
-              </tr>
-              <tr>
-                <td>12D 右不变 SE<sub>3</sub>(3) InEKF（含左雅可比 Exp + Adjoint + χ<sup>2</sup> 门控）</td>
-                <td class="num">41.31 μs</td>
-                <td class="num">40.93 μs</td>
-                <td class="num">47.14 μs</td>
-                <td class="num">4.13%</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">实测单步平均耗时线性对比（Mean Latency, μs）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>DF-II-T 双级 Biquad（LPF+Notch）</span><strong>0.22 μs</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:1.2%;background:var(--green);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Mahony SO(3) 姿态互补滤波</span><strong>18.87 μs</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:45.7%;background:var(--accent);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>12D Scaled UKF（25 Sigma 点批量）</span><strong>24.52 μs</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:59.4%;background:var(--accent);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>12D 世界系解耦 ESKF（Joseph）</span><strong>27.97 μs</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:67.7%;background:var(--amber);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>SIR 粒子滤波（M = 1000 粒子）</span><strong>33.94 μs</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:82.2%;background:var(--purple);"></div></div>
+            </div>
+            <div class="bar-row" style="margin-bottom:0;">
+              <div class="bar-head"><span>12D 右不变 SE₃(3) InEKF + χ² 门控</span><strong>41.31 μs</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--green);"></div></div>
+            </div>
+          </div>
 
-        <div style="margin:12px 0 14px;">
-          <div class="bar-row">
-            <div class="bar-head"><span>DF-II-T Biquad Cascade (4-State Scalar)</span><strong>Mean 0.22 μs · p99 0.24 μs</strong></div>
-            <div class="bar-track"><div class="bar-fill" style="width:1.0%;background:var(--green);"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-head"><span>Mahony SO(3) Passive Attitude PI Filter</span><strong>Mean 18.87 μs · p99 22.36 μs</strong></div>
-            <div class="bar-track"><div class="bar-fill" style="width:30.9%;background:var(--accent);"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-head"><span>12D Scaled UKF (25-Sigma Vectorized Cholesky)</span><strong>Mean 24.52 μs · p99 29.08 μs</strong></div>
-            <div class="bar-track"><div class="bar-fill" style="width:40.1%;background:var(--accent);"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-head"><span>12D World-Centric Decoupled ESKF (Joseph)</span><strong>Mean 27.97 μs · p99 32.67 μs</strong></div>
-            <div class="bar-track"><div class="bar-fill" style="width:45.8%;background:var(--accent);"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-head"><span>6D SIR Particle Filter (M = 1000, Resampling Tail)</span><strong>Mean 33.94 μs · p99 61.10 μs</strong></div>
-            <div class="bar-track"><div class="bar-fill" style="width:55.5%;background:var(--amber);"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-head"><span>12D Right-Invariant SE₃(3) InEKF + χ² Slip Gate</span><strong>Mean 41.31 μs · p99 47.14 μs</strong></div>
-            <div class="bar-track"><div class="bar-fill" style="width:67.6%;background:var(--purple);"></div></div>
+          <div class="sub-panel">
+            <div class="sub-title">分位数抖动（p50 / p99）与运行时解读</div>
+            <div class="table-wrap" style="margin:0;">
+              <table style="min-width:0;">
+                <thead>
+                  <tr>
+                    <th>算子（Python / NumPy）</th>
+                    <th>p50</th>
+                    <th>p99</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>双级 Biquad（标量递推）</td>
+                    <td class="num">0.22 μs</td>
+                    <td class="num">0.24 μs</td>
+                  </tr>
+                  <tr>
+                    <td>Mahony SO(3) 互补</td>
+                    <td class="num">18.69 μs</td>
+                    <td class="num">22.36 μs</td>
+                  </tr>
+                  <tr>
+                    <td>12D Scaled UKF</td>
+                    <td class="num">24.25 μs</td>
+                    <td class="num">29.08 μs</td>
+                  </tr>
+                  <tr>
+                    <td>12D 解耦 ESKF</td>
+                    <td class="num">27.68 μs</td>
+                    <td class="num">32.67 μs</td>
+                  </tr>
+                  <tr>
+                    <td>1000 粒子 SIR PF</td>
+                    <td class="num">30.19 μs</td>
+                    <td class="num">61.10 μs</td>
+                  </tr>
+                  <tr>
+                    <td>12D 右不变 InEKF</td>
+                    <td class="num">40.93 μs</td>
+                    <td class="num">47.14 μs</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p style="font-size:12px;color:var(--muted);margin:8px 0 0;line-height:1.55;">注：在解释器环境下，<code>UKF</code> 将 25 个 Sigma 点打包成单次 <code>(25, 12)</code> BLAS 矩阵乘，小数组调用次数反而少于需多次构造 <code>3×3</code> 反对称阵与左雅可比的 <code>InEKF</code>；移植至 C++ <code>Eigen</code> 开启固定尺寸模板内联（<code>-O3 -march=native</code>）后，<code>12D InEKF</code> 单步通常仅需 <code>2 ~ 4 μs</code>，<code>p99</code> 远低于粒子滤波重采样分支引发的尾部毛刺（<code>61.10 μs</code>）。</p>
           </div>
         </div>
 
-        <p>耗时分布中有两处值得工程注意的底层指令特征。第一，在 Python / NumPy 运行时中，<code>12D</code> 向量化 <code>UKF</code>（<code>24.52 μs</code>）反而快于 <code>12D ESKF</code>（<code>27.97 μs</code>）与右不变 <code>InEKF</code>（<code>41.31 μs</code>）：原因在于小尺寸（<code>3×3</code> 与 <code>12×12</code>）矩阵运算在解释器中受 Python 函数调用与临时 <code>ndarray</code> 分配开销主导——<code>UKF</code> 仅调用一次 <code>12×12</code> C 层 <code>LAPACK</code> Cholesky 分解并通过三次连续内存 <code>(25, 12)</code> 矩阵乘法批量完成传播与协方差缩并，而 <code>InEKF</code> 每步需多次构造 <code>3×3</code> 反对称矩阵、罗德里格斯旋转指数、<code>SO(3)</code> 左雅可比及 <code>12×12</code> 分块伴随矩阵 <code>Ad<sub>X</sub></code>；当迁移至开启 <code>-O3 -march=native</code> 的 C++ <code>Eigen</code> 固定尺寸模板（<code>Eigen::Matrix&lt;double, 12, 12&gt;</code>）后，全部小矩阵分块在编译期做 SIMD 寄存器内联展开且稀疏零块被直接剪枝，C++ 版 <code>12D InEKF</code> 单步耗时通常仅约 <code>1.5 ~ 3.0 μs</code>。第二，<code>1000</code> 粒子 <code>SIR PF</code> 的均值虽为 <code>33.94 μs</code>（<code>p50 = 30.19 μs</code>），但当 <code>N<sub>eff</sub> &lt; 500</code> 触发 <code>cumsum + searchsorted</code> 重采样及非连续内存花式索引拷贝时，<code>p99</code> 尾延迟跳升至 <code>61.10 μs</code>，在硬实时中断服务程序中需预留充足最坏执行时间（WCET）裕量。</p>
-
-        <h3>5.3 完整可复现的 SE₃(3) 右不变 InEKF 核心 Python 实现</h3>
-        <p>下方代码给出含闭式左雅可比群指数映射、<code>12×12</code> 伴随算子、幂零精确状态转移、步态触地边缘化增广以及 <code>χ<sub>3, 0.99</sub><sup>2</sup></code> 马氏打滑门控的独立可运行实现（仅依赖 <code>numpy</code>）。</p>
-
-        <div class="code-wrap">
+        <details class="fold">
+          <summary>展开完整可运行 Python 参考实现：SE₃(3) 右不变 InEKF（含闭式左雅可比指数映射、步态换脚重置与 χ² 打滑门控，103 行）</summary>
+          <p>以下代码零外部黑盒依赖（仅需 <code>numpy</code>），可直接保存运行并复现第四节的全部状态传播、右不变足端观测更新、打滑门控与步态换脚协方差重置逻辑：</p>
+          <div class="code-wrap">
           <div class="code-head">
             <span>se3_3_right_invariant_inekf.py · Complete Reference Implementation</span>
             <span>Python 3.10+ / NumPy</span>
@@ -1112,117 +800,113 @@ class RightInvariantInEKF:
         self.P = F_aug @ self.P @ F_aug.T
         self.P[9:12, 9:12] += self.R @ R_fk @ self.R.T</code></pre>
         </div>
-      </section>
+        </details>
 
-      <!-- ==================== SECTION 6 ==================== -->
-      <section class="card" id="sec-engineering-checklist">
-        <h2>6. 选型边界与真机部署故障核查表</h2>
-
-        <h3>6.1 八类主流滤波与状态估计架构适用域边界对照</h3>
+        <h3>5.2 全栈滤波与状态估计方法选型对照表</h3>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>方法架构</th>
-                <th>动力学 / 噪声假设</th>
-                <th>流形与可观性一致性</th>
-                <th>多峰非高斯</th>
-                <th>硬不等式约束</th>
-                <th>单步复杂度</th>
+                <th>方法类别</th>
+                <th>是否需动力学模型</th>
+                <th>相位滞后</th>
+                <th>流形一致性 / 曲率精度</th>
+                <th>多峰 / 硬不等式约束</th>
+                <th>机器人系统典型部署位置</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>DF-II-T Biquad + Notch</strong></td>
-                <td>单通道频域平稳分离，无状态模型</td>
-                <td>无流形结构（欧氏标量通道）</td>
-                <td class="num">不支持</td>
-                <td class="num">不支持</td>
-                <td class="num">O(L) 级联节数</td>
+                <td><strong>DF-II-T Biquad + 预畸变 Notch</strong></td>
+                <td>否（纯频域）</td>
+                <td>中低（可精确预算）</td>
+                <td>线性时不变</td>
+                <td>不支持</td>
+                <td><code>1–4 kHz</code> 关节差分测速、电机电流环与 IMU 抗结构谐振前端</td>
               </tr>
               <tr>
-                <td><strong>Mahony SO(3) PI</strong></td>
-                <td>刚体角速度积分 + 准静态重力方向</td>
-                <td>保持 SO(3) 正交性，固定稳态增益</td>
-                <td class="num">不支持</td>
-                <td class="num">不支持</td>
-                <td class="num">O(1)</td>
+                <td><strong>3 点中值 / 离线 filtfilt</strong></td>
+                <td>否</td>
+                <td>1 拍 / 严格 0（非因果）</td>
+                <td>非线性保边沿 / 零相移</td>
+                <td>天然剔单拍野值</td>
+                <td>SPI/测距脉冲毛刺预门控；离线系统辨识与动捕参考轨迹清洗</td>
               </tr>
               <tr>
-                <td><strong>Steady-State KF</strong></td>
-                <td>LTI 定常线性高斯，协方差离线收敛</td>
-                <td>欧氏空间最优，等价最优互补滤波</td>
-                <td class="num">不支持</td>
-                <td class="num">不支持</td>
-                <td class="num">O(n² + nm)</td>
+                <td><strong>Mahony / Madgwick</strong></td>
+                <td>仅旋转运动学</td>
+                <td>极低（高低频互补）</td>
+                <td><code>SO(3)</code> 流形保持</td>
+                <td>不支持</td>
+                <td>算力受限 MCU 上的轻量级无人机 / 手柄 / 头部 AHRS 姿态融合</td>
               </tr>
               <tr>
-                <td><strong>Iterated EKF (IEKF)</strong></td>
-                <td>可微非线性模型 + 极低噪声高精度观测</td>
-                <td>依赖局部切空间，等价单步 Gauss-Newton</td>
-                <td class="num">不支持</td>
-                <td class="num">不支持</td>
-                <td class="num">O(J(n³ + m³))</td>
+                <td><strong>线性 KF / 稳态 DARE KF</strong></td>
+                <td>线性状态空间</td>
+                <td>接近零（前馈补偿）</td>
+                <td>线性高斯全局最优</td>
+                <td>单峰无约束</td>
+                <td>关节位置-电流联合速度观测器、线性振动模态估计</td>
               </tr>
               <tr>
                 <td><strong>Scaled UKF</strong></td>
-                <td>强非线性/不可导黑盒模型 + 大先验方差</td>
-                <td>二阶矩无偏匹配，流形需黎曼对数撤点</td>
-                <td class="num">不支持</td>
-                <td class="num">仅支持投影裁剪</td>
-                <td class="num">O(n³) Cholesky</td>
+                <td>任意黑盒非线性</td>
+                <td>极低</td>
+                <td>免求导达二/三阶矩精度</td>
+                <td>单峰无约束</td>
+                <td>含分段摩擦查表、空气动力学或不可导观测的接触外力/参数辨识</td>
               </tr>
               <tr>
-                <td><strong>Right-Invariant InEKF</strong></td>
-                <td>群仿射动力学（惯性-接触/里程计）</td>
-                <td><strong>A<sub>c</sub>, H<sub>c</sub> 状态无关，严格保持不可观零空间</strong></td>
-                <td class="num">不支持</td>
-                <td class="num">不支持</td>
-                <td class="num">O(n³)</td>
+                <td><strong>右不变 SEₖ(3) InEKF</strong></td>
+                <td>矩阵李群动力学</td>
+                <td>极低（<code>200–1000 Hz</code>）</td>
+                <td>常系数雅可比，零虚假可观性</td>
+                <td>单峰（配 <code>χ²</code> 门控抗打滑）</td>
+                <td>四足与人形机器人盲走本体惯性-接触里程计主力框架</td>
               </tr>
               <tr>
-                <td><strong>SIR Particle Filter</strong></td>
-                <td>任意非参数非线性转移与非高斯似然</td>
-                <td>粒子群直接驻留流形，高维受维数灾难限制</td>
-                <td class="num best">原生支持</td>
-                <td class="num">零似然赋权截断</td>
-                <td class="num">O(M · n)</td>
+                <td><strong>流形 IEKF / 滑窗 MHE</strong></td>
+                <td>非线性离散状态</td>
+                <td>极低 / 滑窗微延迟</td>
+                <td><code>Gauss-Newton</code> 多次重线性化</td>
+                <td><code>MHE</code> 原生支持硬不等式 QP</td>
+                <td><code>FAST-LIO2</code> 激光里程计（<code>IEKF</code>）；带摩擦锥与地形边界的接触力估计（<code>MHE</code>）</td>
               </tr>
               <tr>
-                <td><strong>Sliding-Window MHE</strong></td>
-                <td>N 步滑窗非线性动力学 + 有界干扰</td>
-                <td>依赖滑窗内重复线性化，保留历史跨步耦合</td>
-                <td class="num">局部多极值</td>
-                <td class="num best">原生 QP 不等式</td>
-                <td class="num">O(N · n³)</td>
+                <td><strong>SIR 粒子滤波（AMCL）</strong></td>
+                <td>任意采样转移模型</td>
+                <td>中（<code>10–50 Hz</code>）</td>
+                <td>粒子数足够时逼近任意真分布</td>
+                <td>原生支持多峰非高斯</td>
+                <td>对称走廊开机全局重定位、“机器人绑架”恢复与非高斯地形匹配</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <h3>6.2 真机部署高频故障核查清单</h3>
-        <div class="callout callout-red">
-          <div class="callout-title">生产环境上线前必检的四项数值与时序故障源</div>
+        <div class="callout callout-amber">
+          <div class="callout-title">真机上线前必查的四项高频翻车点</div>
           <ul>
-            <li><strong>ADC 抗混叠与数字陷波采样率违背奈奎斯特边界</strong>：若电机 PWM 载波谐波或碳管高频模态位于 <code>650 Hz</code>，在无模拟 RC 抗混叠低通的情况下直接以 <code>1 kHz</code> 采样，<code>650 Hz</code> 分量将折叠混叠至 <code>|650 − 1000| = 350 Hz</code> 甚至进入控制通带；此时数字滤波器无法将其与真实运动区分。前端过采样率应至少高于最高显著机械谐振频率 <code>5 ~ 8</code> 倍（例如以 <code>4 ~ 8 kHz</code> 采样执行 Biquad 后再抽取至 <code>1 kHz</code> 控制环）。</li>
-            <li><strong>连续静止期零速伪观测引发协方差病态失锁</strong>：足式机器人站立待机数十分钟期间持续注入小方差零速/零位移观测，若过程噪声矩阵 <code>Q</code> 缺少陀螺与加速度计零偏随机游走底噪下界（Floor），<code>P<sub>k</sub></code> 条件数将越过 <code>10<sup>9</sup></code>，在简化减法更新下出现负对角元；须同时启用 Joseph 对称平方和更新并为所有随机游走状态设置物理非零 <code>Q<sub>min</sub></code>。</li>
-            <li><strong>异构传感器硬件时间戳未对齐直接融合</strong>：USB 相机或串口激光雷达打上的主机接收时间戳含操作系统调度抖动（<code>5 ~ 30 ms</code>），直接送入 <code>200 ~ 1000 Hz</code> InEKF 会产生周期性新息脉冲；须以硬件 PPS/GPIO 触发沿统一时间基准，并配合 §2.3 的环形状态缓冲区做 OOSM 回滚重积分。</li>
-            <li><strong>凭主观经验凑调 Q / R 导致滤波器过自信或迟钝</strong>：上线前应先采集 <code>2 ~ 4</code> 小时静态温漂数据绘制 <strong>Allan 方差双对数曲线</strong>，读取斜率 <code>−1/2</code> 段定量标定角度/速度随机游走密度（对应 <code>Q</code> 阵对角线），读取斜率 <code>+1/2</code> 段标定零偏不稳定性；闭环运行中实时统计新息马氏平方均值 <code>𝔼[ỹ<sub>k</sub><sup>T</sup> S<sub>k</sub><sup>−1</sup> ỹ<sub>k</sub>]</code> 是否稳定落在观测自由度 <code>m</code> 附近（若长期远大于 <code>m</code> 说明 <code>Q</code> 或 <code>R</code> 标定偏小，若长期远小于 <code>m</code> 说明噪声方差设定过于保守）。</li>
+            <li><strong>先在最高采样率做抗混叠，再降采样进估计器</strong>：若电机 PWM 或机架在 <code>450 Hz</code> 有振动，而状态估计线程在 <code>200 Hz</code> 直接读取未滤波的原始 IMU，高于奈奎斯特频率（<code>100 Hz</code>）的能量会混叠折叠成无法滤除的假低频漂移；必须在 <code>1–4 kHz</code> 底层驱动中断内先过硬件 RC 与数字 Biquad，再抽取送入 <code>InEKF</code>。</li>
+            <li><strong>严禁调小过程噪声 Q 追求“看起来平滑”的波形</strong>：把 <code>Q</code> 设得远小于真实传感器随机游走会导致协方差 <code>P<sub>k</sub> → 0</code>、增益 <code>K<sub>k</sub> → 0</code>（滤波器闭目塞听拒绝观测修正）；应基于静态 Allan 方差标定白噪声与零偏游走，并检查归一化新息平方（NIS）均值是否落在理论观测维数附近。</li>
+            <li><strong>协方差保对称正定与单精度防护</strong>：长时间运行务必使用 Joseph 平方和更新或每次更新后执行 <code>P ← 0.5 (P + P<sup>T</sup>)</code> 对称化，防止单精度舍入误差积累出负特征值引发崩溃。</li>
+            <li><strong>跨传感器硬件时间戳对齐</strong>：相机或激光雷达延迟 <code>20–50 ms</code> 到达时，切勿直接与当前最新 IMU 状态做差更新，否则会在高速旋转时产生锯齿状姿态拉扯；必须基于硬件触发时间戳在环形历史状态缓冲区中回溯融合并重放中间 IMU 队列。</li>
           </ul>
         </div>
 
         <details class="fold">
-          <summary>参考文献与技术溯源（Archival References）</summary>
+          <summary>参考文献与开源基准索引（References &amp; Open-Source Implementations）</summary>
           <ul>
-            <li><strong>数字信号处理与旋转群互补滤波</strong>：① S. Butterworth, <em>On the Theory of Filter Amplifiers</em>, Experimental Wireless &amp; the Wireless Engineer, vol. 7, pp. 536–541, 1930. ② A. V. Oppenheim and R. W. Schafer, <em>Discrete-Time Signal Processing</em>, 3rd ed., Prentice Hall, 2009（第 7 章双线性变换频率畸变与转置二阶节结构）. ③ R. Mahony, T. Hamel, and J.-M. Pflimlin, <em>Nonlinear Complementary Filters on the Special Orthogonal Group</em>, IEEE Transactions on Automatic Control, vol. 53, no. 5, pp. 1203–1218, 2008.</li>
-            <li><strong>线性状态空间滤波、非线性无迹变换与流形迭代卡尔曼</strong>：① R. E. Kalman, <em>A New Approach to Linear Filtering and Prediction Problems</em>, ASME Journal of Basic Engineering, vol. 82, no. 1, pp. 35–45, 1960. ② H. E. Rauch, F. Tung, and C. T. Striebel, <em>Maximum Likelihood Estimates of Linear Dynamic Systems</em>, AIAA Journal, vol. 3, no. 8, pp. 1445–1450, 1965. ③ S. J. Julier and J. K. Uhlmann, <em>Unscented Filtering and Nonlinear Estimation</em>, Proceedings of the IEEE, vol. 92, no. 3, pp. 401–422, 2004. ④ J. Solà, <em>Quaternion Kinematics for the Error-State Kalman Filter</em>, arXiv:1711.02508, 2017. ⑤ W. Xu, Y. Cai, D. He, J. Lin, and F. Zhang, <em>FAST-LIO2: Fast Direct LiDAR-Inertial Odometry</em>, IEEE Transactions on Robotics, vol. 38, no. 4, pp. 2053–2073, 2022.</li>
-            <li><strong>李群不变扩展卡尔曼滤波与滚动时域估计</strong>：① A. Barrau and S. Bonnabel, <em>The Invariant Extended Kalman Filter as a Stable Observer</em>, IEEE Transactions on Automatic Control, vol. 62, no. 4, pp. 1797–1812, 2017. ② R. Hartley, M. Ghaffari, R. M. Eustice, and J. W. Grizzle, <em>Contact-Aided Invariant Extended Kalman Filtering for Robot State Estimation</em>, The International Journal of Robotics Research (IJRR), vol. 39, no. 4, pp. 402–430, 2020. ③ J. B. Rawlings, D. Q. Mayne, and M. Diehl, <em>Model Predictive Control: Theory, Computation, and Design</em>, 2nd ed., Nob Hill Publishing, 2017（第 4 章 Moving Horizon Estimation）.</li>
+            <li><strong>卡尔曼滤波与线性最优估计奠基</strong>：R. E. Kalman, <em>A New Approach to Linear Filtering and Prediction Problems</em>, ASME Journal of Basic Engineering, 1960; B. D. O. Anderson &amp; J. B. Moore, <em>Optimal Filtering</em>, Prentice-Hall, 1979.</li>
+            <li><strong>数字信号处理与预畸变双线性设计</strong>：A. V. Oppenheim &amp; R. W. Schafer, <em>Discrete-Time Signal Processing</em> (3rd ed.), Pearson, 2009; R. Bristow-Johnson, <em>Cookbook Formulae for Audio EQ Biquad Filter Coefficients</em>.</li>
+            <li><strong>三维旋转互补滤波与无迹变换</strong>：R. Mahony, T. Hamel, J.-M. Pflimlin, <em>Nonlinear Complementary Filters on the Special Orthogonal Group</em>, IEEE TAC, 2008; S. J. Julier &amp; J. K. Uhlmann, <em>Unscented Filtering and Nonlinear Estimation</em>, Proc. IEEE, 2004.</li>
+            <li><strong>矩阵李群不变卡尔曼滤波与足式接触里程计</strong>：A. Barrau &amp; S. Bonnabel, <em>The Invariant Extended Kalman Filter as a Stable Observer</em>, IEEE TAC, 2017; R. Hartley, M. Ghaffari, R. M. Eustice, J. W. Grizzle, <em>Contact-Aided Invariant Extended Kalman Filtering for Robot State Estimation</em>, IJRR, 2020（开源 C++ 实现：<code>RossHartley/invariant-ekf</code>）; W. Xu et al., <em>FAST-LIO2: Fast Direct LiDAR-Inertial Odometry</em>, IEEE TRO, 2022.</li>
           </ul>
         </details>
       </section>
     </article>
   </div>
 
-  <script src="../../assets/note.js" defer></script>
+  <script src="../../assets/note.js"></script>
 </body>
 </html>

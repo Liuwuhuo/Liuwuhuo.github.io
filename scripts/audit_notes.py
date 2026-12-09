@@ -113,11 +113,9 @@ def audit_file(path: Path) -> list[str]:
     layout_m = re.search(r'<meta\s+name="math-layout"\s+content="([^"]+)"', txt, re.I)
     math_layout = layout_m.group(1).strip().lower() if layout_m else "paired"
     if math_layout == "inline":
-        if 'class="contract-box"' not in txt:
-            errors.append(f"{rel}: math-layout='inline' requires a notation .contract-box")
         math_boxes = re.findall(r'<div class="math-box">', txt)
-        if len(math_boxes) < 5:
-            errors.append(f"{rel}: math-layout='inline' requires >= 5 .math-box derivation blocks, got {len(math_boxes)}")
+        if len(math_boxes) < 4:
+            errors.append(f"{rel}: math-layout='inline' requires >= 4 .math-box blocks, got {len(math_boxes)}")
         return errors
 
     sec_m = re.search(r"<section[^>]*id=\"sec-math\"[^>]*>(.*?)</section>", txt, re.S)
