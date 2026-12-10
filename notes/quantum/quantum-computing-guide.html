@@ -3,26 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>专题精讲：从零读懂量子计算——从叠加干涉手算算例到表面码纠错与容错硬件全景</title>
-  <meta name="note-title" content="专题精讲：从零读懂量子计算——从叠加干涉手算算例到表面码纠错与容错硬件全景" />
-  <meta name="description" content="面向跨方向工程师的量子计算自包含深度专题：破除“同时试遍所有密码”的头号科普误区，用硬币与二维旋转手算量子干涉、贝尔纠缠与 Grover 搜索，打通 Shor 周期分解、表面码容错阈值定律（Google Willow Λ=2.14）与五大硬件路线真实能力边界。" />
+  <title>量子计算（Quantum Computing）：复数概率幅干涉、算法边界与表面码容错架构</title>
+  <meta name="note-title" content="量子计算（Quantum Computing）：复数概率幅干涉、算法边界与表面码容错架构" />
+  <meta name="description" content="面向工科与 AI 工程师的量子计算技术专题：从玻恩测量定则与复数概率幅干涉切入，梳理布洛赫球、纠缠不可因式分解、Grover 振幅放大与 Shor 周期分解方程，剖析表面码容错阈值定律（Google Willow Λ=2.14）、五大物理硬件路线与 Qiskit/Stim 实操。" />
   <meta name="category" content="quantum" />
   <meta name="archetype" content="monograph" />
+  <meta name="math-layout" content="progressive" />
   <meta name="tags" content="Quantum Computing, Qubit, Entanglement, Grover, Shor, Surface Code, Willow, Fault-Tolerant" />
-  <meta name="date" content="2026-12-05" />
+  <meta name="date" content="2026-12-10" />
   <meta name="arxiv" content="none" />
-  <meta name="venue" content="全景通识专题 · 跨方向直达容错前沿" />
+  <meta name="venue" content="Technical Monograph · 量子算法与容错硬件架构" />
   <script>
     (function () {
       var s = localStorage.getItem("theme");
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
 </head>
-<body>
+<body class="tech-doc">
   <nav class="topbar">
     <div class="topbar-inner">
       <a class="back-link" href="../../index.html">← 返回精读库主页</a>
@@ -37,97 +39,64 @@
 
   <div class="layout">
     <aside class="toc">
-      <div class="toc-title">专题目录</div>
+      <div class="toc-title">Contents</div>
       <ul>
-        <li><a href="#sec-prereq">0. 破除并行误区与波的干涉</a></li>
-        <li><a href="#sec-bloch">1. 布洛赫球、维度与纠缠</a></li>
-        <li><a href="#sec-arch">2. 五层容错全栈闭环架构</a></li>
-        <li><a href="#sec-math">3. 狄拉克字典与四大公式</a></li>
-        <li><a href="#sec-algos">4. 量子算法实力榜与防坑</a></li>
-        <li><a href="#sec-hardware">5. 五大硬件流派与里程碑</a></li>
-        <li><a href="#sec-hands-on">6. 零成本开源工具与书单</a></li>
-        <li><a href="#sec-redteam">7. 防忽悠铁律与证据边界</a></li>
+        <li><a href="#sec-prereq">1. 复数概率幅与量子干涉本质</a></li>
+        <li><a href="#sec-bloch">2. 布洛赫球、状态空间与纠缠</a></li>
+        <li><a href="#sec-arch">3. 容错量子计算机五层架构</a></li>
+        <li><a href="#sec-math">4. 狄拉克符号与四大核心方程</a></li>
+        <li><a href="#sec-algos">5. 量子算法加速边界与局限</a></li>
+        <li><a href="#sec-hardware">6. 五大物理硬件路线实测对比</a></li>
+        <li><a href="#sec-hands-on">7. 本地量子电路与 QEC 模拟</a></li>
+        <li><a href="#sec-redteam">8. 工程边界审视与证据溯源</a></li>
       </ul>
     </aside>
 
     <article>
       <header class="hero">
-        <div class="hero-badges">
-          <span class="badge badge-blue">全景通识旗舰专题</span>
-          <span class="badge badge-green">零量子物理基础可读 · 全程手算算例</span>
-          <span class="badge badge-muted">Grover · Shor · 表面码 QEC</span>
-          <span class="badge badge-muted">2025–2026 容错工业前沿</span>
-        </div>
-        <h1>专题精讲：从零读懂量子计算——从叠加干涉手算算例到表面码纠错与容错硬件全景</h1>
-        <p class="subtitle">这是一份写给任何具备高中代数直觉、想真正弄明白量子计算机底层逻辑的工程师与研究者的自包含指南。我们将彻底拆穿“同时试遍所有密码”的地摊科普谎言，用一枚量子硬币与四个抽屉的加减法带你亲手算出<strong>复数概率幅干涉、贝尔纠缠、Grover 振幅放大与 Shor 周期分解</strong>，再一路贯通 <strong>Google Willow 跨阈值表面码（<code>Λ = 2.14</code>）、IBM Gross qLDPC、魔态培育（<code>&lt; 1M</code> 物理比特破译 RSA-2048）与五大物理硬件路线</strong>的真实能力边界。</p>
-
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-val">ℂ^(2ⁿ) 干涉</div>
-            <div class="kpi-lbl">算力真源：正负/复相位抵消错误路径、同相放大正确路径，绝非无脑并行枚举</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-val">Λ = 2.14 &gt; 1</div>
-            <div class="kpi-lbl">Google Willow 表面码里程碑：码距每 +2，每轮逻辑错误率折半（d=7 降至 0.143%）</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-val">20M → &lt;1M</div>
-            <div class="kpi-lbl">破译 RSA-2048 物理比特预算演进（Gidney '25 魔态培育），距当前千比特芯片仍差 ~10³×</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-val">&lt; 1 μs 闭环</div>
-            <div class="kpi-lbl">超导容错生死线：每秒 GB 级稳定子伴随式流必须微秒内实时解码，否则积压崩溃</div>
-          </div>
-        </div>
+        <div class="doc-eyebrow">QUANTUM COMPUTING MONOGRAPH · INTERFERENCE, ALGORITHMS &amp; FAULT-TOLERANT HARDWARE</div>
+        <h1>量子计算（Quantum Computing）：复数概率幅干涉、算法边界与表面码容错架构</h1>
+        <p class="doc-abstract">量子计算常被误解为“依靠叠加态同时枚举全部密码的超级并行机”。在玻恩测量定则约束下，任何直接测量都会将 <code>2ⁿ</code> 维叠加态坍缩为唯一经典比特串，单纯并行枚举毫无加速意义。量子算力的真正来源是复数概率幅的相长与相消干涉。本文面向具备线性代数与工程背景的读者，从 <code>H → H</code> 干涉算例、布洛赫球与贝尔态纠缠出发，系统推导 Grover 振幅放大、Shor 周期分解与表面码阈值定律（Google Willow <code>Λ = 2.14</code>），并对照五大硬件路线的真实工程指标与本地 Qiskit/Stim 模拟代码。</p>
       </header>
 
-      <!-- SECTION 0 -->
+      <!-- SECTION 1 -->
       <section class="card" id="sec-prereq">
-        <div class="sec-head">
-          <h2>0. 破除头号科普误区：量子计算机为什么不是“同时试遍所有答案的并行机”？</h2>
-          <span class="badge badge-muted">玻恩定则 · 复数概率幅 · 波的相长与相消干涉</span>
+        <h2>1. 复数概率幅与量子干涉：为什么量子计算不是“并行枚举机”</h2>
+
+        <p>在通俗读物中，量子计算最常见的误解是：“<code>n</code> 个量子比特同时处于 <code>2ⁿ</code> 种状态的叠加，因此可以瞬间把所有候选密码全部算完”。这种说法忽略了量子力学中决定信息读取上限的<strong>玻恩测量定则（Born Rule）</strong>。</p>
+
+        <div class="trace-box">
+          <div class="trace-title">测量瓶颈 · 为什么 2ⁿ 路均匀叠加无法直接输出正确答案</div>
+          <p style="margin:0 0 6px;">在未观测的幺正演化阶段，<code>n</code> 比特寄存器确实处于 <code>ℂ^(2ⁿ)</code> 希尔伯特空间中的线性叠加态。但一旦执行投影测量，状态会以概率 <code>|α<sub>x</sub>|²</code> 坍缩到单一基态 <code>|x⟩</code>，其余 <code>2ⁿ − 1</code> 个分支的信息随即不可逆消失。</p>
+          <p style="margin:0;">若在 <code>2¹⁰⁰</code> 个候选解上仅做均匀叠加并各自验证，每个结果的采样概率依然是 <code>1 / 2¹⁰⁰</code>，与经典随机抽样等价。量子算法的真正核心在于通过幺正门编排复数概率幅相位，使错误路径彼此相消（<code>+α − α = 0</code>）、正确路径同相叠加（<code>P = |∑ α|² → 1</code>）。</p>
         </div>
 
-        <p>如果你读过市面上 90% 的量子计算科普文章，一定听过这套标准说辞：<em>“普通比特非 0 即 1，而量子比特同时处于 0 和 1 的叠加态；因此 <code>n</code> 个量子比特能同时表示 <code>2ⁿ</code> 个数字，把所有可能的密码在同一瞬间算一遍，一秒钟就能破解银行密码！”</em></p>
-
-        <div class="intuition-box">
-          <div class="intuition-title">头号误区拆解：这句流行科普只讲对了前一半，后一半大错特错！</div>
-          <p style="margin:0 0 6px;">前一半是真的：在芯片内部未受干扰的演化过程中，<code>n</code> 个量子比特确实可以同时携带 <code>2ⁿ</code> 种状态的叠加信息。但<strong>致命的陷阱在“读取答案（测量）”那一刻</strong>：</p>
-          <ul style="margin:4px 0 0;">
-            <li>根据量子力学最核心的<strong>玻恩测量定则（Born Rule）</strong>，你永远无法把 <code>2ⁿ</code> 个并行分支的计算结果一次性打印出来。只要你的探测器看一眼量子寄存器，庞大的叠加态就会在瞬间<strong>随机坍缩成唯一 1 个经典比特串</strong>，其余 <code>2ⁿ − 1</code> 个分支瞬间烟消云散！</li>
-            <li>假设你在 <code>2¹⁰⁰</code> 个候选密码上做了均匀叠加并各自验证了对错，但每个密码被测出来的概率依然是均等的 <code>1 / 2¹⁰⁰</code>。你按下测量键，99.999999…% 的概率只会抽中一个毫无用处的错误乱码——<strong>这跟用一台普通笔记本电脑掷硬币瞎猜密码没有任何区别！</strong></li>
-          </ul>
-        </div>
-
-        <h3>0.1 真正的魔法到底在哪？从“非负概率”升级到“可正可负的概率幅”</h3>
+        <h3>1.1 从非负经典概率到复数概率幅干涉</h3>
         <p>既然一测量就只能抽出一个结果，量子计算机凭什么能比经典计算机快？答案只有四个字：<strong>波的干涉（Wave Interference）</strong>。</p>
         <ul>
           <li><strong>经典随机世界（概率永远 <code>≥ 0</code>，只能相加不能相消）</strong>：假设通往某个错误答案有两条路径，每条路径的概率是 <code>0.5</code>，那么总概率只能是 <code>0.5 + 0.5 = 1.0</code>。在经典概率论里，没有“负 50% 的概率”，多走一条路永远不会让坏结果的概率归零。</li>
-          <li><strong>量子力学世界（先算复数“概率幅 <code>α</code>”，最后取模平方 <code>|α|²</code> 才是测量概率）</strong>：量子态携带的权重不叫概率，而叫<strong>概率幅（Probability Amplitude）</strong>，它可以是正数、负数乃至复数（<code>a + bi</code>）。测量看到某个状态的概率等于它所有路径概率幅<strong>先求和、再平方</strong>：<code>P = |α₁ + α₂|²</code>！</li>
-          <li><strong>量子算法的唯一核心使命</strong>：在测量按下快门之前，巧妙编排一连串量子逻辑门（如阿达玛门、受控相位门、量子傅里叶变换），让<strong>通往错误答案的不同路径携带一正一负相反的符号（如 <code>+α</code> 与 <code>−α</code>），加在一起等于 <code>0</code>（相消干涉 Destructive Interference）</strong>；同时让<strong>通往正确答案的路径全部同号对齐（<code>+α + α</code>），概率平方后暴涨并逼近 <code>100%</code>（相长干涉 Constructive Interference）</strong>。等你最后看那唯一一眼时，留在台面上的几乎必然就是正确答案！</li>
+          <li><strong>量子力学世界（先算复数“概率幅 <code>α</code>”，最后取模平方 <code>|α|²</code> 才是测量概率）</strong>：量子态携带的权重不叫概率，而叫<strong>概率幅（Probability Amplitude）</strong>，它可以是正数、负数乃至复数（<code>a + bi</code>）。测量看到某个状态的概率等于它所有路径概率幅<strong>先求和、再平方</strong>：<code>P = |α₁ + α₂|²</code>。</li>
+          <li><strong>量子算法的唯一核心使命</strong>：在测量按下快门之前，巧妙编排一连串量子逻辑门（如阿达玛门、受控相位门、量子傅里叶变换），让<strong>通往错误答案的不同路径携带一正一负相反的符号（如 <code>+α</code> 与 <code>−α</code>），加在一起等于 <code>0</code>（相消干涉 Destructive Interference）</strong>；同时让<strong>通往正确答案的路径全部同号对齐（<code>+α + α</code>），概率平方后暴涨并逼近 <code>100%</code>（相长干涉 Constructive Interference）</strong>。等你最后看那唯一一眼时，留在台面上的几乎必然就是正确答案。</li>
         </ul>
 
         <div class="worked-box">
-          <div class="worked-title">手算玩具算例 1 · 一枚“量子硬币”连续抛两次（H → H），为什么第 2 次必定 100% 正面朝上？</div>
-          <p style="margin:0 0 6px;">让我们扔掉一切高深物理名词，只用初中根号加减法亲手算人生第一个量子电路。记硬币正面为 <code>|0⟩</code>，反面为 <code>|1⟩</code>。量子世界里最常用的“抛硬币机器”叫<strong>阿达玛门（Hadamard Gate，记作 <code>H</code>）</strong>，它的转换规则只有两行，极其简单：</p>
+          <div class="worked-title">数值算例 1 · 连续两次 Hadamard 变换（H → H）：相位相消如何将概率锁定在 100%</div>
+          <p style="margin:0 0 6px;">让我们扔掉一切繁复符号，只用基础线性代数亲手算人生第一个量子电路。记硬币正面为 <code>|0⟩</code>，反面为 <code>|1⟩</code>。量子世界里最常用的“抛硬币机器”叫<strong>阿达玛门（Hadamard Gate，记作 <code>H</code>）</strong>，它的转换规则只有两行，极其简单：</p>
           <ul style="margin:4px 0 8px;">
             <li>如果输入正面 <code>|0⟩</code>，<code>H</code> 把它变成正反均匀相加：<code>H|0⟩ = (|0⟩ + |1⟩) / √2</code>（正反概率幅各为 <code>+1/√2</code>，平方后概率各为 <code>(1/√2)² = 1/2 = 50%</code>）。</li>
-            <li>如果输入反面 <code>|1⟩</code>，<code>H</code> 把它变成<strong>正减反</strong>：<code>H|1⟩ = (|0⟩ − |1⟩) / √2</code>（注意反面 <code>|1⟩</code> 前面多了一个<strong>负号</strong>！但单独测量时 <code>(−1/√2)² = 1/2</code>，依然是正反各 <code>50%</code>，肉眼根本看不出这个负号）。</li>
+            <li>如果输入反面 <code>|1⟩</code>，<code>H</code> 把它变成<strong>正减反</strong>：<code>H|1⟩ = (|0⟩ − |1⟩) / √2</code>（注意反面 <code>|1⟩</code> 前面多了一个<strong>负号</strong>。但单独测量时 <code>(−1/√2)² = 1/2</code>，依然是正反各 <code>50%</code>，肉眼根本看不出这个负号）。</li>
           </ul>
           <p style="margin:0 0 6px;"><span class="step-badge">实验对比 A · 中途偷看</span>把正面 <code>|0⟩</code> 送进第 1 个 <code>H</code> 门，出来是 <code>(|0⟩ + |1⟩)/√2</code>。如果你此时<strong>偷看一眼（测量）</strong>，它以 <code>50%</code> 概率坍缩成纯 <code>|0⟩</code> 或纯 <code>|1⟩</code>，原本的叠加关系被彻底破坏；再送进第 2 个 <code>H</code> 门，最后测出来依然是<strong>正反各 <code>50%</code></strong>（和经典连抛两次硬币完全一样）。</p>
           <p style="margin:0;"><span class="step-badge">实验对比 B · 不偷看直接连过两次 H</span>把 <code>(|0⟩ + |1⟩)/√2</code> 原封不动送进第 2 个 <code>H</code> 门。因为量子门满足线性分配律，我们把两项分别代入规则再相加：<br />
-          <code>H [ (|0⟩ + |1⟩)/√2 ] = ( H|0⟩ + H|1⟩ ) / √2 = [ (|0⟩ + |1⟩)/√2 + (|0⟩ − |1⟩)/√2 ] / √2 = [ 2|0⟩ + (1 − 1)|1⟩ ] / 2 = 1·|0⟩ + 0·|1⟩ = |0⟩</code>！<br />
-          <strong>奇迹发生了</strong>：通往反面 <code>|1⟩</code> 的两条分支一条是 <code>+1/2</code>、另一条是 <code>−1/2</code>，正负抵消归零（<code>0%</code>）；通往正面 <code>|0⟩</code> 的两条分支都是 <code>+1/2</code>，同号相加变成 <code>1</code>（平方概率 <code>100%</code>）！一枚每一步单看都是 50/50 随机的硬币，连抛两次居然 <strong>100% 回到正面</strong>——这就是一切量子算法算力之源的缩影。
+          <code>H [ (|0⟩ + |1⟩)/√2 ] = ( H|0⟩ + H|1⟩ ) / √2 = [ (|0⟩ + |1⟩)/√2 + (|0⟩ − |1⟩)/√2 ] / √2 = [ 2|0⟩ + (1 − 1)|1⟩ ] / 2 = 1·|0⟩ + 0·|1⟩ = |0⟩</code>。<br />
+          <strong>干涉抵消的结果随之显现</strong>：通往反面 <code>|1⟩</code> 的两条分支一条是 <code>+1/2</code>、另一条是 <code>−1/2</code>，正负抵消归零（<code>0%</code>）；通往正面 <code>|0⟩</code> 的两条分支都是 <code>+1/2</code>，同号相加变成 <code>1</code>（平方概率 <code>100%</code>）。一枚每一步单看都是 50/50 随机的硬币，连抛两次居然 <strong>100% 回到正面</strong>——这就是一切量子算法算力之源的缩影。
           </p>
         </div>
       </section>
 
-      <!-- SECTION 1 -->
+      <!-- SECTION 2 -->
       <section class="card" id="sec-bloch">
-        <div class="sec-head">
-          <h2>1. 量子比特的几何长相、指数状态空间与“量子纠缠”到底是什么？</h2>
-          <span class="badge badge-muted">布洛赫球 · 2ⁿ 维希尔伯特空间 · 贝尔态与不可因式分解</span>
-        </div>
+        <h2>2. 量子比特的几何表示、指数希尔伯特空间与纠缠不可分解性</h2>
 
         <p>理解了单枚量子硬币的正负号干涉，下一步我们要看清完整的通用量子比特长什么样，以及当多个量子比特连在一起时，为什么会产生让爱因斯坦都称之为“鬼魅般超距作用”的<strong>量子纠缠（Quantum Entanglement）</strong>。</p>
 
@@ -260,7 +229,7 @@
         <p>如<strong>图 1A</strong> 所示，去掉对观测毫无影响的全局公共相位后，任何一个单量子比特纯态 <code>|ψ⟩ = cos(θ/2)|0⟩ + e^(iφ) sin(θ/2)|1⟩</code> 都唯一对应单位三维球面（<strong>布洛赫球 Bloch Sphere</strong>）上的一个点：</p>
         <ul>
           <li><strong>纬度极角 <code>θ ∈ [0, π]</code></strong>：控制南北极权重。北极 <code>θ = 0</code> 是纯 <code>|0⟩</code>，南极 <code>θ = π</code> 是纯 <code>|1⟩</code>，赤道 <code>θ = π/2</code> 上的每一点直接沿 Z 轴测量时，坍缩成 <code>0</code> 或 <code>1</code> 的概率永远各占 <code>cos²(π/4) = 50%</code>。</li>
-          <li><strong>赤道经度角 <code>φ ∈ [0, 2π)</code>（相对相位 Relative Phase）</strong>：赤道东侧 <code>φ = 0</code> 是 <code>|+⟩ = (|0⟩ + |1⟩)/√2</code>，赤道西侧 <code>φ = π</code>（因为欧拉公式 <code>e^(iπ) = −1</code>）就是 <code>|−⟩ = (|0⟩ − |1⟩)/√2</code>。单次直接测量 Z 轴时 <code>φ</code> 完全隐身，但一旦再经过一个 <code>H</code> 门把赤道转回南北极，<code>|+⟩</code> 就会 100% 变成 <code>|0⟩</code>，而 <code>|−⟩</code> 会 100% 变成 <code>|1⟩</code>！<strong>所有的单量子比特门，几何上都只是绕布洛赫球某根轴做刚体旋转。</strong></li>
+          <li><strong>赤道经度角 <code>φ ∈ [0, 2π)</code>（相对相位 Relative Phase）</strong>：赤道东侧 <code>φ = 0</code> 是 <code>|+⟩ = (|0⟩ + |1⟩)/√2</code>，赤道西侧 <code>φ = π</code>（因为欧拉公式 <code>e^(iπ) = −1</code>）就是 <code>|−⟩ = (|0⟩ − |1⟩)/√2</code>。单次直接测量 Z 轴时 <code>φ</code> 完全隐身，但一旦再经过一个 <code>H</code> 门把赤道转回南北极，<code>|+⟩</code> 就会 100% 变成 <code>|0⟩</code>，而 <code>|−⟩</code> 会 100% 变成 <code>|1⟩</code>。<strong>所有的单量子比特门，几何上都只是绕布洛赫球某根轴做刚体旋转。</strong></li>
         </ul>
 
         <h3>1.2 指数爆炸的状态空间账本：为什么超级计算机连 60 个量子比特都模拟不动？</h3>
@@ -281,34 +250,31 @@
           </div>
           <div class="mem-seg">
             <div class="mem-seg-k">n = 50 Qubits</div>
-            <div class="mem-seg-v"><code>2⁵⁰ ≈ 1.13×10¹⁵</code> 复数（<code>16 PB</code>）· 逼近美国超算 Frontier 整机内存极限！</div>
+            <div class="mem-seg-v"><code>2⁵⁰ ≈ 1.13×10¹⁵</code> 复数（<code>16 PB</code>）· 逼近美国超算 Frontier 整机内存极限。</div>
           </div>
           <div class="mem-seg">
             <div class="mem-seg-k">n = 300 Qubits</div>
-            <div class="mem-seg-v"><code>2³⁰⁰ ≈ 2.04×10⁹⁰</code> 复数 · 远超可观测宇宙原子总数（<code>~10⁸⁰</code>）！</div>
+            <div class="mem-seg-v"><code>2³⁰⁰ ≈ 2.04×10⁹⁰</code> 复数 · 远超可观测宇宙原子总数（<code>~10⁸⁰</code>）。</div>
           </div>
         </div>
         <p>这就是物理学家费曼（Richard Feynman）在 1981 年提出建造量子计算机的原始动机：<strong>经典计算机模拟量子分子（如固氮酶催化、高温超导电子强关联）之所以算不动，正是因为每多加 1 个自旋电子，内存需求就要翻倍；唯有“用受控的量子系统直接模拟量子系统”，才能天然驾驭这个指数级希尔伯特空间。</strong></p>
 
         <div class="intuition-box">
-          <div class="intuition-title">3 行初中多项式乘法彻底看懂：到底什么叫“量子纠缠”？为什么绝不能用来超光速发微信？</div>
-          <p style="margin:0 0 6px;">很多人以为“两个粒子处于叠加态就是纠缠”——错！请对比下面两个看似长得很像的双比特状态：</p>
+          <div class="intuition-title">代数验算 · 量子纠缠的本质（张量积不可因式分解）与无超光速通信定理</div>
+          <p style="margin:0 0 6px;">很多人以为“两个粒子处于叠加态就是纠缠”——错。请对比下面两个看似长得很像的双比特状态：</p>
           <ul style="margin:4px 0 6px;">
-            <li><strong>假纠缠（可分解积态 Product State）</strong>：看<strong>图 1B</strong> 第 ② 步的状态 <code>(|00⟩ + |10⟩)/√2</code>。我们可以直接提取公因式，把它拆成 <code>[ (|0⟩ + |1⟩)/√2 ] ⊗ |0⟩</code>！这意味着第 2 个比特自始至终稳稳躺在 <code>|0⟩</code>，跟第 1 个比特测出什么毫无关系，两个粒子各自拥有独立的布洛赫球坐标。</li>
+            <li><strong>假纠缠（可分解积态 Product State）</strong>：看<strong>图 1B</strong> 第 ② 步的状态 <code>(|00⟩ + |10⟩)/√2</code>。我们可以直接提取公因式，把它拆成 <code>[ (|0⟩ + |1⟩)/√2 ] ⊗ |0⟩</code>。这意味着第 2 个比特自始至终稳稳躺在 <code>|0⟩</code>，跟第 1 个比特测出什么毫无关系，两个粒子各自拥有独立的布洛赫球坐标。</li>
             <li><strong>真纠缠（贝尔态 Bell State）</strong>：再看经过<strong>受控非门 <code>CNOT</code></strong>（规则：当控制位 <code>q₀ = 1</code> 时把目标位 <code>q₁</code> 从 <code>0</code> 翻成 <code>1</code>；当 <code>q₀ = 0</code> 时不动）后的第 ③ 步状态 <code>|Φ⁺⟩ = (|00⟩ + |11⟩)/√2</code>。<strong>它能不能拆成两个独立比特 <code>(a|0⟩ + b|1⟩) ⊗ (c|0⟩ + d|1⟩)</code> 的乘积？</strong>我们直接展开括号：<br />
             <code>(a|0⟩ + b|1⟩)(c|0⟩ + d|1⟩) = ac|00⟩ + ad|01⟩ + bc|10⟩ + bd|11⟩</code>。<br />
-            对照 <code>(|00⟩ + |11⟩)/√2</code>，中间没有 <code>|01⟩</code> 也没有 <code>|10⟩</code>，所以必须满足 <code>ad = 0</code> 且 <code>bc = 0</code>。但只要 <code>a, d</code> 里有一个为 <code>0</code>，或者 <code>b, c</code> 里有一个为 <code>0</code>，首尾两项 <code>ac</code> 与 <code>bd</code> 里<strong>至少有一个必定等于 <code>0</code></strong>，绝无可能同时等于 <code>1/√2</code>！</li>
+            对照 <code>(|00⟩ + |11⟩)/√2</code>，中间没有 <code>|01⟩</code> 也没有 <code>|10⟩</code>，所以必须满足 <code>ad = 0</code> 且 <code>bc = 0</code>。但只要 <code>a, d</code> 里有一个为 <code>0</code>，或者 <code>b, c</code> 里有一个为 <code>0</code>，首尾两项 <code>ac</code> 与 <code>bd</code> 里<strong>至少有一个必定等于 <code>0</code></strong>，绝无可能同时等于 <code>1/√2</code>。</li>
           </ul>
-          <p style="margin:0;"><strong>一句话看透本质</strong>：<strong>所谓量子纠缠，在数学上不多不少就是“多粒子联合向量无法因式分解为单个粒子向量的张量积”！</strong>此时单个粒子不再有自己独立的纯态坐标，只有双粒子整体共享一个联合状态。但请注意<strong>无通讯定理（No-Communication Theorem）</strong>：哪怕把 <code>q₀</code> 送到火星、<code>q₁</code> 留在地球，地球人无论对自己的粒子做什么操作或测量，火星人单看手里粒子的测量结果永远是 <strong>50% 概率 0、50% 概率 1 的纯白噪声</strong>；只有双方事后通过光速以内的普通无线电核对账本，才会发现两串随机数竟然 100% 同步（且在倾斜测量基下违背经典贝尔不等式 CHSH 上限 <code>2</code>，达到量子上限 <code>2√2 ≈ 2.828</code>）。因此，<strong>任何宣称“利用量子纠缠实现零延迟超光速通信”的商业项目 100% 是伪科学骗局。</strong></p>
+          <p style="margin:0;"><strong>一句话看透本质</strong>：<strong>所谓量子纠缠，在数学上不多不少就是“多粒子联合向量无法因式分解为单个粒子向量的张量积”。</strong>此时单个粒子不再有自己独立的纯态坐标，只有双粒子整体共享一个联合状态。但请注意<strong>无通讯定理（No-Communication Theorem）</strong>：哪怕把 <code>q₀</code> 送到火星、<code>q₁</code> 留在地球，地球人无论对自己的粒子做什么操作或测量，火星人单看手里粒子的测量结果永远是 <strong>50% 概率 0、50% 概率 1 的纯白噪声</strong>；只有双方事后通过光速以内的普通无线电核对账本，才会发现两串随机数竟然 100% 同步（且在倾斜测量基下违背经典贝尔不等式 CHSH 上限 <code>2</code>，达到量子上限 <code>2√2 ≈ 2.828</code>）。因此，<strong>任何宣称“利用量子纠缠实现零延迟超光速通信”的商业项目 100% 是伪科学骗局。</strong></p>
         </div>
       </section>
 
-      <!-- SECTION 2 -->
+      <!-- SECTION 3 -->
       <section class="card" id="sec-arch">
-        <div class="sec-head">
-          <h2>2. 一台真实的容错量子计算机是怎么工作的？（5 层全栈闭环）</h2>
-          <span class="badge badge-muted">晶格手术 · 表面码奇偶校验 · &lt;1 μs 解码器 · 极低温测控</span>
-        </div>
+        <h2>3. 容错量子计算机的五层全栈闭环架构</h2>
 
         <p>既然量子叠加态如此强大，为什么造一台实用的量子计算机这么难？因为<strong>“成也干涉，败也退相干（Decoherence）”</strong>：哪怕芯片周围飘过一粒宇宙射线、极微小的热电磁涨落，就相当于环境“偷看”了量子比特一眼，导致精心维护的相对相位 <code>φ</code> 在几十到几百微秒内泄漏殆尽。物理双比特门的错误率即便做到顶尖的 <code>0.1%</code>（<code>10⁻³</code>），跑一个需要十亿次门操作的工业算法也会必死无疑。</p>
         <p>因此，现代工业界公认的唯一出路是<strong>容错量子计算（Fault-Tolerant Quantum Computing, FTQC）</strong>：把成百上千个脆弱的“物理量子比特”编织成一个受拓扑保护的“逻辑量子比特”，通过经典高速芯片与极低温量子芯片的微秒级实时闭环，边运行边排错。</p>
@@ -409,26 +375,23 @@
         </div>
 
         <h3>2.1 破解最大悖论：既然一测量叠加态就坍缩，量子纠错怎么做到“只查错、不偷看”？</h3>
-        <p>初学者看到这里一定会问一个极尖锐的问题：经典内存用“三模冗余（把 <code>0</code> 存成 <code>000</code>，错成 <code>010</code> 就少数服从多数改回 <code>000</code>）”就能纠错；但在量子力学里，首先<strong>不可克隆定理（No-Cloning Theorem）</strong>禁止复制任意未知叠加态 <code>α|0⟩ + β|1⟩</code>（只能把状态纠缠展开成 <code>α|000⟩ + β|111⟩</code>），其次如果你直接去测这三个数据比特，叠加态当场坍缩成纯 <code>000</code> 或纯 <code>111</code>，辛辛苦苦算出来的概率幅 <code>α, β</code> 当场报废！那还怎么纠错？</p>
+        <p>初学者看到这里一定会问一个极尖锐的问题：经典内存用“三模冗余（把 <code>0</code> 存成 <code>000</code>，错成 <code>010</code> 就少数服从多数改回 <code>000</code>）”就能纠错；但在量子力学里，首先<strong>不可克隆定理（No-Cloning Theorem）</strong>禁止复制任意未知叠加态 <code>α|0⟩ + β|1⟩</code>（只能把状态纠缠展开成 <code>α|000⟩ + β|111⟩</code>），其次如果你直接去测这三个数据比特，叠加态当场坍缩成纯 <code>000</code> 或纯 <code>111</code>，辛辛苦苦算出来的概率幅 <code>α, β</code> 当场报废。那还怎么纠错？</p>
 
         <div class="intuition-box">
-          <div class="intuition-title">精妙绝伦的破局之道：不问“你们各自存的是几”，只派哨兵问“你们俩是否一样”（奇偶校验子 Syndrome）！</div>
+          <div class="intuition-title">稳定子校验机制：只测相邻比特奇偶性（Syndrome），不坍缩逻辑态本身</div>
           <p style="margin:0 0 6px;">想象房间里坐着甲、乙两个神秘人，规定正常状态下两人要么同为 0 岁、要么同为 1 岁（处于 <code>α|00⟩ + β|11⟩</code> 叠加态）。你想知道有没有人被外面的噪声偷偷篡改了年龄，但绝对不能打听他们到底是 0 还是 1。于是你派一个初始清零的<strong>辅助哨兵比特（Ancilla Qubit）</strong>进屋，只问一句话：<strong>“甲和乙的奇偶性相同吗？（相同写 0，不同写 1）”</strong>：</p>
           <ul style="margin:4px 0 0;">
-            <li><span class="step-badge">STEP 1 · 提取伴随式</span>让甲和乙先后对哨兵做一次 <code>CNOT</code> 受控翻转，然后<strong>只测量哨兵比特</strong>！如果没人出错，无论屋里是 <code>|00⟩</code>（哨兵翻转 0 次 → <code>0</code>）还是 <code>|11⟩</code>（哨兵连翻 2 次 <code>0 → 1 → 0</code>），哨兵测出来永远是 <code>0</code>！因为 <code>|00⟩</code> 和 <code>|11⟩</code> 给出了一模一样的哨兵读数，宇宙根本区分不出这两条分支，所以屋里的叠加权重 <code>α</code> 与 <code>β</code> <strong>毫发无损地保留了下来</strong>！</li>
-            <li><span class="step-badge">STEP 2 · 捕捉翻转错误</span>万一第 1 个比特遭遇噪声发生比特翻转（<code>X</code> 错误），屋里状态变成了破损的 <code>α|10⟩ + β|01⟩</code>。此时无论左项 <code>10</code> 还是右项 <code>01</code>，甲乙奇偶都不同，哨兵测出来必定亮起红灯 <code>1</code>！它精准报警“1 号和 2 号之间出了差错”，却依然对 <code>α</code> 和 <code>β</code> 的数值守口如瓶！</li>
-            <li><span class="step-badge">STEP 3 · 二维棋盘同时抓两类错</span>量子错误不仅有比特翻转 <code>X</code>（<code>0 ↔ 1</code>），还有相位翻转 <code>Z</code>（<code>+ ↔ −</code>）；神奇的是，任何连续角度的微小偏差在测量哨兵那一刻，都会被自动离散化坍缩成有限的泡利错误组合 <code>{I, X, Z, XZ}</code>！在二维 <code>d×d</code> 棋盘（<strong>表面码 Surface Code</strong>）上交错摆放检测比特翻转的 <code>Z</code> 哨兵和检测相位翻转的 <code>X</code> 哨兵，就能在平面最近邻连线下同时锁定两种错误。</li>
-            <li><span class="step-badge">STEP 4 · 微秒级解码与“泡利帧”零延迟记账</span>哨兵每 <code>~1 μs</code> 上报一帧报警地图（Syndrome）。L4 层的经典 FPGA/ASIC 解码器必须在 <strong><code>&lt; 1 μs</code></strong> 内解出最可能的错误轨迹；更妙的是，我们甚至不需要冒着引入新噪声的风险去给芯片补发物理纠错脉冲，只需在经典电脑的小账本（<strong>泡利帧 Pauli Frame</strong>）上记一笔“第 7 号比特当前反相”，等直到遇到非 Clifford 的 <code>T</code> 门或最终读出时再调整分支方向即可——假如解码器算慢了，待决状态就会像雪崩一样堵死整个非 Clifford 门流水线（即著名的 <strong>Terhal 解码积压定理 Backlog Problem</strong>）！</li>
+            <li><span class="step-badge">STEP 1 · 提取伴随式</span>让甲和乙先后对哨兵做一次 <code>CNOT</code> 受控翻转，然后<strong>只测量哨兵比特</strong>。如果没人出错，无论屋里是 <code>|00⟩</code>（哨兵翻转 0 次 → <code>0</code>）还是 <code>|11⟩</code>（哨兵连翻 2 次 <code>0 → 1 → 0</code>），哨兵测出来永远是 <code>0</code>。因为 <code>|00⟩</code> 和 <code>|11⟩</code> 给出了一模一样的哨兵读数，宇宙根本区分不出这两条分支，所以屋里的叠加权重 <code>α</code> 与 <code>β</code> <strong>毫发无损地保留了下来</strong>。</li>
+            <li><span class="step-badge">STEP 2 · 捕捉翻转错误</span>万一第 1 个比特遭遇噪声发生比特翻转（<code>X</code> 错误），屋里状态变成了破损的 <code>α|10⟩ + β|01⟩</code>。此时无论左项 <code>10</code> 还是右项 <code>01</code>，甲乙奇偶都不同，哨兵测出来必定亮起红灯 <code>1</code>。它精准报警“1 号和 2 号之间出了差错”，却依然对 <code>α</code> 和 <code>β</code> 的数值守口如瓶。</li>
+            <li><span class="step-badge">STEP 3 · 二维棋盘同时抓两类错</span>量子错误不仅有比特翻转 <code>X</code>（<code>0 ↔ 1</code>），还有相位翻转 <code>Z</code>（<code>+ ↔ −</code>）；神奇的是，任何连续角度的微小偏差在测量哨兵那一刻，都会被自动离散化坍缩成有限的泡利错误组合 <code>{I, X, Z, XZ}</code>。在二维 <code>d×d</code> 棋盘（<strong>表面码 Surface Code</strong>）上交错摆放检测比特翻转的 <code>Z</code> 哨兵和检测相位翻转的 <code>X</code> 哨兵，就能在平面最近邻连线下同时锁定两种错误。</li>
+            <li><span class="step-badge">STEP 4 · 微秒级解码与“泡利帧”零延迟记账</span>哨兵每 <code>~1 μs</code> 上报一帧报警地图（Syndrome）。L4 层的经典 FPGA/ASIC 解码器必须在 <strong><code>&lt; 1 μs</code></strong> 内解出最可能的错误轨迹；更妙的是，我们甚至不需要冒着引入新噪声的风险去给芯片补发物理纠错脉冲，只需在经典电脑的小账本（<strong>泡利帧 Pauli Frame</strong>）上记一笔“第 7 号比特当前反相”，等直到遇到非 Clifford 的 <code>T</code> 门或最终读出时再调整分支方向即可——假如解码器算慢了，待决状态就会像雪崩一样堵死整个非 Clifford 门流水线（即著名的 <strong>Terhal 解码积压定理 Backlog Problem</strong>）。</li>
           </ul>
         </div>
       </section>
 
-      <!-- SECTION 3 -->
+      <!-- SECTION 4 -->
       <section class="card" id="sec-math">
-        <div class="sec-head">
-          <h2>3. 跨方向狄拉克符号字典、四大基石公式与手算算例</h2>
-          <span class="badge badge-muted">Bra-Ket 线性代数 · Grover 镜面翻转 · Shor 傅里叶筛周期 · 表面码阈值定律</span>
-        </div>
+        <h2>4. 狄拉克线性代数记号、四大核心方程与数值验算</h2>
 
         <p>许多跨界读者一翻开量子论文就被满纸的竖线尖括号 <code>|ψ⟩</code> 劝退。其实保罗·狄拉克（Paul Dirac）发明这套符号，只是给<strong>高中/大一的列向量与矩阵乘法</strong>穿了一件极其顺手的外套。先花 3 分钟扫一眼下面这张对照卡，接下来四组支撑整个量子计算大厦的核心方程就能一气呵成读到底：</p>
 
@@ -443,7 +406,7 @@
             <div class="contract-item"><strong>内积 Bra-Ket <code>⟨ϕ|ψ⟩ ∈ ℂ</code>（标量重叠度）</strong>：左矢右矢拼成完整括号 <code>⟨ϕ|ψ⟩</code>（Bracket），即“行向量 × 列向量 = 1 个复数”。正交状态满足 <code>⟨0|1⟩ = 0</code>，归一化自身内积 <code>⟨ψ|ψ⟩ = |α|² + |β|² = 1</code>。</div>
             <div class="contract-item"><strong>外积 Ket-Bra <code>|ψ⟩⟨ϕ| ∈ ℂ^(2ⁿ×2ⁿ)</code>（投影/算符矩阵）</strong>：背靠背写就是“列向量 × 行向量 = 方阵”。例如 <code>|s⟩⟨s|</code> 把任意输入向量投影到方向 <code>|s⟩</code> 上，正是 Grover 扩散算子的核心积木。</div>
             <div class="contract-item"><strong>张量积 <code>|a⟩ ⊗ |b⟩ = |ab⟩</code>（多比特组合）</strong>：两个单比特拼成 <code>4</code> 维双比特列向量，分块相乘：<code>[a₀, a₁]ᵀ ⊗ [b₀, b₁]ᵀ = [a₀b₀, a₀b₁, a₁b₀, a₁b₁]ᵀ</code>。</div>
-            <div class="contract-item"><strong>幺正演化契约 <code>U†U = I</code>（可逆保长铁律）</strong>：一切不测量的量子逻辑门矩阵 <code>U</code> 都必须满足共轭转置等于逆矩阵，从而保证演化前后总概率恒为 <code>100%</code>，且所有量子门天然可逆！</div>
+            <div class="contract-item"><strong>幺正演化契约 <code>U†U = I</code>（可逆保长铁律）</strong>：一切不测量的量子逻辑门矩阵 <code>U</code> 都必须满足共轭转置等于逆矩阵，从而保证演化前后总概率恒为 <code>100%</code>，且所有量子门天然可逆。</div>
           </div>
         </div>
 
@@ -491,7 +454,7 @@
               </mrow>
             </math>
           </div>
-          <div class="eq-note">重要硬件分水岭：仅由 <code>{H, S = T², CNOT, X, Z}</code> 组成的电路称为 <strong>Clifford 电路</strong>——根据 <strong>Gottesman-Knill 定理</strong>，无论它包含多少纠缠，普通笔记本电脑都能在多项式时间内轻松模拟！唯有掺入 <code>π/4</code> 相位门 <code>T</code>（非 Clifford 门），量子计算机才能跳出经典可高效模拟的子空间，而容错实现 <code>T</code> 门也恰恰消耗了全机 80% 以上的辅助资源。</div>
+          <div class="eq-note">重要硬件分水岭：仅由 <code>{H, S = T², CNOT, X, Z}</code> 组成的电路称为 <strong>Clifford 电路</strong>——根据 <strong>Gottesman-Knill 定理</strong>，无论它包含多少纠缠，普通笔记本电脑都能在多项式时间内轻松模拟。唯有掺入 <code>π/4</code> 相位门 <code>T</code>（非 Clifford 门），量子计算机才能跳出经典可高效模拟的子空间，而容错实现 <code>T</code> 门也恰恰消耗了全机 80% 以上的辅助资源。</div>
         </div>
 
         <div class="table-wrap">
@@ -539,7 +502,7 @@
         </div>
 
         <h3>3.2 公式组二：Grover 无结构量子搜索与振幅放大二维旋转几何</h3>
-        <p class="eq-bridge">在完全杂乱无章的 <code>N = 2ⁿ</code> 个抽屉里找唯一一个装有宝藏的抽屉 <code>x*</code>（满足黑盒判别函数 <code>f(x*) = 1</code>，其余 <code>f(x) = 0</code>），经典算法哪怕动用超级计算机也平均要开 <code>N/2</code> 次抽屉（<code>O(N)</code>）。Lov Grover 在 1996 年发现：交替执行“给答案挂负号”和“关于全体平均值做镜面翻转”，每次迭代都会把状态向量在由均匀态与目标态张成的二维平面内精确朝目标旋转 <code>2θ_G</code> 角，只需 <code>O(√N)</code> 步就能直抵靶心！</p>
+        <p class="eq-bridge">在完全杂乱无章的 <code>N = 2ⁿ</code> 个抽屉里找唯一一个装有宝藏的抽屉 <code>x*</code>（满足黑盒判别函数 <code>f(x*) = 1</code>，其余 <code>f(x) = 0</code>），经典算法哪怕动用超级计算机也平均要开 <code>N/2</code> 次抽屉（<code>O(N)</code>）。Lov Grover 在 1996 年发现：交替执行“给答案挂负号”和“关于全体平均值做镜面翻转”，每次迭代都会把状态向量在由均匀态与目标态张成的二维平面内精确朝目标旋转 <code>2θ_G</code> 角，只需 <code>O(√N)</code> 步就能直抵靶心。</p>
 
         <div class="math-box">
           <div class="eq-label"><span>公式组 2 · Grover 迭代算子、旋转步角与最优查询步数</span><span>无结构搜索严格最优界</span></div>
@@ -585,8 +548,9 @@
               </mrow>
             </math>
           </div>
-          <div class="eq-note">注意量子搜索也会“转过头（Over-cooking）”：因为 <code>G</code> 是刚体平面旋转，迭代到 <code>K_opt</code> 步时状态刚好转到竖直靶心（成功概率 <code>≈ 1</code>）；如果贪心多转一倍步数，向量会越过靶心转回水平轴，成功概率反而重新跌回 <code>0</code>！此外 BBBV 定理已严格证明：对纯黑盒无结构搜索，<code>Ω(√N)</code> 是宇宙间任何量子计算机不可逾越的绝对下界（不存在指数加速）。</div>
+          <div class="eq-note">注意量子搜索也会“转过头（Over-cooking）”：因为 <code>G</code> 是刚体平面旋转，迭代到 <code>K_opt</code> 步时状态刚好转到竖直靶心（成功概率 <code>≈ 1</code>）；如果贪心多转一倍步数，向量会越过靶心转回水平轴，成功概率反而重新跌回 <code>0</code>。此外 BBBV 定理已严格证明：对纯黑盒无结构搜索，<code>Ω(√N)</code> 是宇宙间任何量子计算机不可逾越的绝对下界（不存在指数加速）。</div>
         </div>
+        <p class="where-line"><strong>核心参数：</strong><code>K<sub>opt</sub> ≈ ⌊(π/4)√N⌋</code> 为最优查询次数（下标 <code>opt</code> 表最优步数），每步在 <code>(|s⟩, |w⟩)</code> 平面旋转 <code>2θ<sub>G</sub></code>。</p>
 
         <div class="table-wrap">
           <table>
@@ -633,24 +597,24 @@
         </div>
 
         <div class="worked-box">
-          <div class="worked-title">手算算例 2 · 四个抽屉找宝藏（N = 4，目标 |11⟩）：亲手算通为什么 Grover 只查 1 次就 100% 抓中！</div>
-          <p style="margin:0 0 6px;">设有 4 个编号为 <code>00, 01, 10, 11</code> 的抽屉（<code>n = 2</code> 个量子比特，<code>N = 4</code>），宝藏藏在最后一个抽屉 <code>11</code> 里。如果是经典侦探一个个开抽屉，最坏要开 <code>3</code> 次才能确定位置（平均开 <code>2.25</code> 次）。现在看量子侦探怎么<strong>只调 1 次黑盒就 100% 必中</strong>（先验算旋转角：<code>sin θ_G = 1/√4 = 1/2 ⇒ θ_G = 30°</code>，转 1 步后角度变成 <code>(2×1 + 1)×30° = 90°</code>，<code>sin² 90° = 100%</code>！）：</p>
+          <div class="worked-title">数值算例 2 · N = 4 无结构搜索（目标 |11⟩）：单步 Grover 旋转精确命中 100%</div>
+          <p style="margin:0 0 6px;">设有 4 个编号为 <code>00, 01, 10, 11</code> 的抽屉（<code>n = 2</code> 个量子比特，<code>N = 4</code>），宝藏藏在最后一个抽屉 <code>11</code> 里。如果是经典侦探一个个开抽屉，最坏要开 <code>3</code> 次才能确定位置（平均开 <code>2.25</code> 次）。现在看量子侦探怎么<strong>只调 1 次黑盒就 100% 必中</strong>（先验算旋转角：<code>sin θ_G = 1/√4 = 1/2 ⇒ θ_G = 30°</code>，转 1 步后角度变成 <code>(2×1 + 1)×30° = 90°</code>，<code>sin² 90° = 100%</code>）：</p>
           <ul style="margin:4px 0 0;">
             <li><span class="step-badge">第 0 步 · 铺开均匀叠加态 |s⟩</span>对两个 <code>|0⟩</code> 分别加 <code>H</code> 门，4 个抽屉的概率幅列向量完全均等：<br />
             <code>[ α_00, α_01, α_10, α_11 ] = [ +0.5, +0.5, +0.5, +0.5 ]</code>（检查总概率：<code>0.5² × 4 = 0.25 × 4 = 1.0</code>）。</li>
             <li><span class="step-badge">第 1 步 · 调 1 次相位预言机 O_f（把答案翻成负数）</span>黑盒识别出 <code>11</code> 是宝藏，给它的振幅乘上 <code>−1</code>，其余三个不动：<br />
             <code>[ +0.5, +0.5, +0.5, −0.5 ]</code>。<br />
-            注意：如果此刻急着测量，<code>(−0.5)² = 0.25</code>，四个抽屉概率依然各 25%！别急，先算此刻四个振幅的<strong>算术平均值 <code>μ</code></strong>：<br />
-            <code>μ = ( 0.5 + 0.5 + 0.5 − 0.5 ) / 4 = 1.0 / 4 = +0.25</code>！因为正确答案翻成了负数，把全场平均水位从 <code>0.5</code> 拽低到了 <code>0.25</code>。</li>
-            <li><span class="step-badge">第 2 步 · 扩散算子 2|s⟩⟨s| − I（关于平均值 μ = 0.25 做镜面对称：新值 = 2μ − 旧值！）</span>你可以验算矩阵乘法：因为 <code>⟨s|ψ⟩ = √N · μ</code>，所以 <code>(2|s⟩⟨s| − I)|ψ⟩</code> 在每一维上的精确算术动作就是<strong>“以平均值 <code>μ</code> 为镜面，把高的压下去、把低的弹上来”</strong>！我们逐项代入口算：<br />
-            • 错误抽屉 <code>00, 01, 10</code>（旧值 <code>+0.5</code> 高于均值 <code>0.25</code>）：<code>新值 = 2 × 0.25 − 0.5 = 0.5 − 0.5 = 0</code>！（全部相消清零！）<br />
-            • 宝藏抽屉 <code>11</code>（旧值 <code>−0.5</code> 远低于均值 <code>0.25</code>）：<code>新值 = 2 × 0.25 − (−0.5) = 0.5 + 0.5 = +1.0</code>！（相长翻倍封顶！）</li>
-            <li><span class="step-badge">第 3 步 · 按下测量键</span>终态向量变成干干净净的 <code>[ 0, 0, 0, 1.0 ] = |11⟩</code>，测量命中率 <strong><code>1.0² = 100%</code></strong>！这个“负号拽低均值 + 关于均值镜面对称”的四则运算，就是整个量子搜索大厦最透彻的物理图景。</li>
+            注意：如果此刻急着测量，<code>(−0.5)² = 0.25</code>，四个抽屉概率依然各 25%。别急，先算此刻四个振幅的<strong>算术平均值 <code>μ</code></strong>：<br />
+            <code>μ = ( 0.5 + 0.5 + 0.5 − 0.5 ) / 4 = 1.0 / 4 = +0.25</code>。因为正确答案翻成了负数，把全场平均水位从 <code>0.5</code> 拽低到了 <code>0.25</code>。</li>
+            <li><span class="step-badge">第 2 步 · 扩散算子 2|s⟩⟨s| − I（关于平均值 μ = 0.25 做镜面对称：新值 = 2μ − 旧值）</span>你可以验算矩阵乘法：因为 <code>⟨s|ψ⟩ = √N · μ</code>，所以 <code>(2|s⟩⟨s| − I)|ψ⟩</code> 在每一维上的精确算术动作就是<strong>“以平均值 <code>μ</code> 为镜面，把高的压下去、把低的弹上来”</strong>。我们逐项代入口算：<br />
+            • 错误抽屉 <code>00, 01, 10</code>（旧值 <code>+0.5</code> 高于均值 <code>0.25</code>）：<code>新值 = 2 × 0.25 − 0.5 = 0.5 − 0.5 = 0</code>。（全部相消清零）<br />
+            • 宝藏抽屉 <code>11</code>（旧值 <code>−0.5</code> 远低于均值 <code>0.25</code>）：<code>新值 = 2 × 0.25 − (−0.5) = 0.5 + 0.5 = +1.0</code>。（相长翻倍封顶）</li>
+            <li><span class="step-badge">第 3 步 · 按下测量键</span>终态向量变成干干净净的 <code>[ 0, 0, 0, 1.0 ] = |11⟩</code>，测量命中率 <strong><code>1.0² = 100%</code></strong>。这个“负号拽低均值 + 关于均值镜面对称”的四则运算，就是整个量子搜索大厦最透彻的物理图景。</li>
           </ul>
         </div>
 
         <h3>3.3 公式组三：量子傅里叶变换（QFT）与 Shor 大整数质因数分解核心方程</h3>
-        <p class="eq-bridge">现代互联网 HTTPS、网银数字签名与加密货币广泛依赖 RSA 与椭圆曲线公钥密码：把两个千位大质数相乘 <code>N = p × q</code> 只需一眨眼，但已知合数 <code>N</code> 反推质因子，目前最强的经典普通数域筛法（GNFS）需要亚指数时间（对 2048 位大数需超算跑上万年）。Peter Shor 在 1994 年投下震撼弹：数论早已证明<strong>“分解合数等价于找模幂函数 <code>f(x) = aˣ mod N</code> 的最小正周期 <code>r</code>”</strong>，而<strong>量子傅里叶变换（QFT）</strong>恰恰是一台用复单位根干涉把隐藏周期 <code>r</code> 瞬间筛成尖峰频率的多项式时间（<code>O((log N)³)</code>）显微镜！</p>
+        <p class="eq-bridge">现代互联网 HTTPS、网银数字签名与加密货币广泛依赖 RSA 与椭圆曲线公钥密码：把两个千位大质数相乘 <code>N = p × q</code> 只需一眨眼，但已知合数 <code>N</code> 反推质因子，目前最强的经典普通数域筛法（GNFS）需要亚指数时间（对 2048 位大数需超算跑上万年）。Peter Shor 在 1994 年投下震撼弹：数论早已证明<strong>“分解合数等价于找模幂函数 <code>f(x) = aˣ mod N</code> 的最小正周期 <code>r</code>”</strong>，而<strong>量子傅里叶变换（QFT）</strong>恰恰是一台用复单位根干涉把隐藏周期 <code>r</code> 瞬间筛成尖峰频率的多项式时间（<code>O((log N)³)</code>）显微镜。</p>
 
         <div class="math-box">
           <div class="eq-label"><span>公式组 3 · 模幂周期函数、量子傅里叶变换（QFT）与最大公约数破译</span><span>RSA / ECC 密码克星</span></div>
@@ -690,7 +654,7 @@
               </mrow>
             </math>
           </div>
-          <div class="eq-note">为什么 QFT 能揪出周期 <code>r</code>？当输入寄存器处于等间距晶格叠加态 <code>|x₀⟩ + |x₀ + r⟩ + |x₀ + 2r⟩ + …</code> 时，经过 QFT 后每个输出频点 <code>|y⟩</code> 的求和公比是复平面旋转指针 <code>e^(2π i r y / Q)</code>：对于绝大多数不满足 <code>r y ≈ 整数 × Q</code> 的乱码 <code>y</code>，复指针在圆周上均匀转圈、首尾相接抵消成 <code>0</code>；唯独在 <code>y ≈ k · (Q / r)</code> 的谐波频率点上，所有指针全部指向正实轴 <code>+1</code> 同相暴涨！测量拿到比值 <code>y / Q</code> 后用经典连分数展开即可瞬间还原周期 <code>r</code>。</div>
+          <div class="eq-note">为什么 QFT 能揪出周期 <code>r</code>？当输入寄存器处于等间距晶格叠加态 <code>|x₀⟩ + |x₀ + r⟩ + |x₀ + 2r⟩ + …</code> 时，经过 QFT 后每个输出频点 <code>|y⟩</code> 的求和公比是复平面旋转指针 <code>e^(2π i r y / Q)</code>：对于绝大多数不满足 <code>r y ≈ 整数 × Q</code> 的乱码 <code>y</code>，复指针在圆周上均匀转圈、首尾相接抵消成 <code>0</code>；唯独在 <code>y ≈ k · (Q / r)</code> 的谐波频率点上，所有指针全部指向正实轴 <code>+1</code> 同相暴涨。测量拿到比值 <code>y / Q</code> 后用经典连分数展开即可瞬间还原周期 <code>r</code>。</div>
         </div>
 
         <div class="table-wrap">
@@ -728,15 +692,15 @@
         </div>
 
         <div class="worked-box">
-          <div class="worked-title">手算算例 3 · 用 N = 15、底数 a = 7 走完 Shor 算法全流程：周期 r 怎么变魔术般吐出 3 × 5？</div>
+          <div class="worked-title">数值算例 3 · N = 15, a = 7 的 Shor 算法全流程：从模幂周期 r 到质因数 3 × 5</div>
           <p style="margin:0 0 6px;">假设我们要分解合数 <code>N = 15</code>，随机挑一个与 15 互质的数 <code>a = 7</code>：</p>
           <ul style="margin:4px 0 0;">
             <li><span class="step-badge">STEP 1 · 量子并行制备周期纹波</span>在量子电路中计算 <code>f(x) = 7ˣ mod 15</code>（<code>x = 0, 1, 2, 3, 4, 5, …</code>），序列依次为：<br />
-            <code>7⁰ = 1,  7¹ = 7,  7² = 49 ≡ 4,  7³ = 28 ≡ 13,  7⁴ = 91 ≡ 1,  7⁵ ≡ 7 …</code>！<br />
-            看出规律了吗？每隔 <strong><code>r = 4</code></strong> 步，函数值 <code>{1, 7, 4, 13}</code> 就严丝合缝循环一次！假设第二寄存器坍缩到了余数 <code>4</code>，第一寄存器就自动留下一串步长为 <code>4</code> 的等距梳状波 <code>(|2⟩ + |6⟩ + |10⟩ + |14⟩ + …)</code>。</li>
-            <li><span class="step-badge">STEP 2 · QFT 相消筛出频率峰值</span>若取寄存器大小 <code>Q = 16</code>，施加 QFT 后，所有不是 <code>Q / r = 16 / 4 = 4</code> 整数倍的频点全部相消归零，测量只会以等概率吐出 <code>y ∈ {0, 4, 8, 12}</code>。比如测得 <code>y = 4</code>（或 <code>12</code>），计算比值 <code>y / Q = 4 / 16 = 1 / 4</code>，分母直接告诉我们周期 <strong><code>r = 4</code></strong>！</li>
-            <li><span class="step-badge">STEP 3 · 一行辗转相除拿下质因子</span>因为 <code>r = 4</code> 是偶数，且半周期幂 <code>a^(r/2) = 7² = 49</code>，满足 <code>49² − 1 = (49 − 1)(49 + 1) = 48 × 50</code> 必定被 <code>15</code> 整除！用中学最大公约数一算：<br />
-            <code>p₋ = gcd(49 − 1, 15) = gcd(48, 15) = 3</code>，<code>p₊ = gcd(49 + 1, 15) = gcd(50, 15) = 5</code> → <strong><code>15 = 3 × 5</code> 破译完成！</strong></li>
+            <code>7⁰ = 1,  7¹ = 7,  7² = 49 ≡ 4,  7³ = 28 ≡ 13,  7⁴ = 91 ≡ 1,  7⁵ ≡ 7 …</code>。<br />
+            看出规律了吗？每隔 <strong><code>r = 4</code></strong> 步，函数值 <code>{1, 7, 4, 13}</code> 就严丝合缝循环一次。假设第二寄存器坍缩到了余数 <code>4</code>，第一寄存器就自动留下一串步长为 <code>4</code> 的等距梳状波 <code>(|2⟩ + |6⟩ + |10⟩ + |14⟩ + …)</code>。</li>
+            <li><span class="step-badge">STEP 2 · QFT 相消筛出频率峰值</span>若取寄存器大小 <code>Q = 16</code>，施加 QFT 后，所有不是 <code>Q / r = 16 / 4 = 4</code> 整数倍的频点全部相消归零，测量只会以等概率吐出 <code>y ∈ {0, 4, 8, 12}</code>。比如测得 <code>y = 4</code>（或 <code>12</code>），计算比值 <code>y / Q = 4 / 16 = 1 / 4</code>，分母直接告诉我们周期 <strong><code>r = 4</code></strong>。</li>
+            <li><span class="step-badge">STEP 3 · 一行辗转相除拿下质因子</span>因为 <code>r = 4</code> 是偶数，且半周期幂 <code>a^(r/2) = 7² = 49</code>，满足 <code>49² − 1 = (49 − 1)(49 + 1) = 48 × 50</code> 必定被 <code>15</code> 整除。用中学最大公约数一算：<br />
+            <code>p₋ = gcd(49 − 1, 15) = gcd(48, 15) = 3</code>，<code>p₊ = gcd(49 + 1, 15) = gcd(50, 15) = 5</code> → <strong><code>15 = 3 × 5</code> 破译完成。</strong></li>
           </ul>
         </div>
 
@@ -785,8 +749,9 @@
               </mrow>
             </math>
           </div>
-          <div class="eq-note">生与死的分界线就在无量纲抑制因子 <code>Λ = p_th / p</code>：如果物理门太脏（<code>p &gt; p_th</code>，即 <code>Λ &lt; 1</code>），增大网格码距 <code>d</code> 会让逻辑错误率 <code>ε_L</code> 指数暴增（越纠越错！过去近三十年全人类芯片都困在这一侧）；一旦硬件工艺将物理错误率压到表面码阈值 <code>p_th ≈ 0.5%–1.0%</code> 以下实现 <strong><code>Λ &gt; 1</code></strong>，码距 <code>d</code> 每增加 <code>2</code>，每轮逻辑错误率就会乘以 <code>1 / Λ</code> 指数跳水！</div>
+          <div class="eq-note">生与死的分界线就在无量纲抑制因子 <code>Λ = p_th / p</code>：如果物理门太脏（<code>p &gt; p_th</code>，即 <code>Λ &lt; 1</code>），增大网格码距 <code>d</code> 会让逻辑错误率 <code>ε_L</code> 指数暴增（越纠越错）；一旦硬件工艺将物理错误率压到表面码阈值 <code>p_th ≈ 0.5%–1.0%</code> 以下实现 <strong><code>Λ &gt; 1</code></strong>，码距 <code>d</code> 每增加 <code>2</code>，每轮逻辑错误率就会乘以 <code>1 / Λ</code> 指数跳水。</div>
         </div>
+        <p class="where-line"><strong>核心参数：</strong><code>ε<sub>L</sub></code> 为每轮逻辑错误率（下标 <code>L</code> 表逻辑层），<code>n<sub>phys</sub> = 2d² − 1</code> 为单个旋转表面码块占用的物理比特数（下标 <code>phys</code> 表物理层）。</p>
 
         <div class="table-wrap">
           <table>
@@ -831,19 +796,16 @@
           <div class="worked-title">手算算例 4 · 代入 Google Willow（Nature 2024，Λ = 2.14）验算：离十亿门工业容错还差多少比特？</div>
           <p style="margin:0 0 6px;">2024 年底 Google 在 105 比特超导芯片 <strong>Willow</strong> 上首次实现全系统“阈值以下（Below-Threshold）”表面码存储。我们把论文实测参数 <code>Λ = 2.14</code> 直接代入公式组 4，亲手算清三件事：</p>
           <ul style="margin:4px 0 0;">
-            <li><span class="step-badge">1. 芯片实测三级跳</span>码距 <code>d = 3</code> 需 <code>2×3² − 1 = 17</code> 个物理比特（实测每轮逻辑错约 <code>0.62%</code>）；扩到 <code>d = 5</code> 需 <code>2×5² − 1 = 49</code> 个比特（除以 <code>2.14</code> 降至 <code>~0.29%</code>）；扩到 <strong><code>d = 7</code> 需 <code>2×7² − 1 = 101</code> 个物理比特</strong>，每轮逻辑错误率再砍半至 <strong><code>ε_L = 0.143%</code></strong>，逻辑比特等效寿命（<code>291 ± 6 μs</code>）历史性超越了芯片上最好的单个物理比特（<code>~85 μs</code>，提升 <code>2.4×</code>）！</li>
-            <li><span class="step-badge">2. 推演到工业实用级（ε_L ≈ 10⁻¹⁰）需要多大码距？</span>假设一个实用量子化学或密码算法需要连续运行 <code>10⁹</code> 轮而不出错，要求每轮 <code>ε_L ≤ 10⁻¹⁰</code>。从 <code>d = 7</code> 的 <code>1.43×10⁻³</code> 出发，还需把错误率再压低约 <code>1.43×10⁷</code> 倍。因为码距每加 2 就除以 <code>2.14</code>，需要增加 <code>Δk</code> 级满足 <code>2.14^(Δk) ≈ 1.43×10⁷ ⇒ Δk ≈ ln(1.43×10⁷) / ln(2.14) ≈ 16.48 / 0.761 ≈ 21.6</code>？慢着——注意指数是 <code>(d+1)/2</code>（每 +2 码距为 1 级）！若保持当前 <code>Λ = 2.14</code> 不变，约需升至 <code>d ≈ 45–49</code>（单逻辑比特耗费 <code>~4,000</code> 物理比特）；若把物理门保真度再提升一倍使 <code>Λ ≈ 4</code>，则只需 <strong><code>d = 27</code>（<code>n_phys = 2×27² − 1 = 1,457</code> 个物理比特 = 1 个工业级逻辑比特）</strong>即可直达 <code>~10⁻¹⁰</code> 错误率！</li>
+            <li><span class="step-badge">1. 芯片实测三级跳</span>码距 <code>d = 3</code> 需 <code>2×3² − 1 = 17</code> 个物理比特（实测每轮逻辑错约 <code>0.62%</code>）；扩到 <code>d = 5</code> 需 <code>2×5² − 1 = 49</code> 个比特（除以 <code>2.14</code> 降至 <code>~0.29%</code>）；扩到 <strong><code>d = 7</code> 需 <code>2×7² − 1 = 101</code> 个物理比特</strong>，每轮逻辑错误率再砍半至 <strong><code>ε_L = 0.143%</code></strong>，逻辑比特等效寿命（<code>291 ± 6 μs</code>）历史性超越了芯片上最好的单个物理比特（<code>~85 μs</code>，提升 <code>2.4×</code>）。</li>
+            <li><span class="step-badge">2. 推演到工业实用级（ε_L ≈ 10⁻¹⁰）需要多大码距？</span>假设一个实用量子化学或密码算法需要连续运行 <code>10⁹</code> 轮而不出错，要求每轮 <code>ε_L ≤ 10⁻¹⁰</code>。从 <code>d = 7</code> 的 <code>1.43×10⁻³</code> 出发，还需把错误率再压低约 <code>1.43×10⁷</code> 倍。因为码距每加 2 就除以 <code>2.14</code>，需要增加 <code>Δk</code> 级满足 <code>2.14^(Δk) ≈ 1.43×10⁷ ⇒ Δk ≈ ln(1.43×10⁷) / ln(2.14) ≈ 16.48 / 0.761 ≈ 21.6</code>？慢着——注意指数是 <code>(d+1)/2</code>（每 +2 码距为 1 级）。若保持当前 <code>Λ = 2.14</code> 不变，约需升至 <code>d ≈ 45–49</code>（单逻辑比特耗费 <code>~4,000</code> 物理比特）；若把物理门保真度再提升一倍使 <code>Λ ≈ 4</code>，则只需 <strong><code>d = 27</code>（<code>n_phys = 2×27² − 1 = 1,457</code> 个物理比特 = 1 个工业级逻辑比特）</strong>即可直达 <code>~10⁻¹⁰</code> 错误率。</li>
             <li><span class="step-badge">3. 这就是为什么“1000 物理比特 ≠ 1000 比特算力”</span>在表面码约 <code>1,000 : 1</code> 的冗余税率下，想凑齐 <code>1,000</code> 个真正能跑大算法的容错逻辑比特，底层芯片必须集成<strong>约 100 万（<code>10⁶</code>）个高保真物理比特</strong>（除非采用第 5 章即将介绍的高码率 qLDPC 编码将税率砍掉十倍）。</li>
           </ul>
         </div>
       </section>
 
-      <!-- SECTION 4 -->
+      <!-- SECTION 5 -->
       <section class="card" id="sec-algos">
-        <div class="sec-head">
-          <h2>4. 量子算法全景实力榜：哪些是真·指数核武器，哪些被严重夸大？</h2>
-          <span class="badge badge-muted">Shor · 量子哈密顿量模拟 · Grover · HHL 陷阱 · NISQ 贫瘠高原</span>
-        </div>
+        <h2>5. 量子算法加速谱系：严格指数加速、二次加速与常见误区</h2>
 
         <p>破除了“万能并行机”的幻想后，一个极其务实的工程问题摆在眼前：<strong>到底哪些具体问题值得造一台昂贵的容错量子计算机去算？哪些商业 PPT 里吹嘘的“量子加速”其实在数学上根本站不住脚？</strong>Scott Aaronson 等理论计算机科学家经过三十年筛查，得出了一个高度收敛的结论：<strong>只有在问题本身具备强代数周期结构或天然量子多体动力学结构时，量子计算才能给出确定性的指数级加速；面对毫无规律的通用组合搜索，量子最多只能开个根号（二次加速）。</strong></p>
 
@@ -874,13 +836,13 @@
                 <td><strong>无结构搜索与暴力碰撞</strong><br /><code>Grover (1996) / 振幅放大</code></td>
                 <td class="num">经典 <code>O(N)</code><br />→ 量子 <code>O(√N)</code></td>
                 <td><span class="badge badge-blue">严格二次加速（开根号）</span></td>
-                <td><strong>常被外行误传为“破译一切密码”——实则对对称加密伤害有限！</strong>对 AES-128 暴力搜索降至 <code>2⁶⁴</code>（偏危险），但<strong>只要把密钥长度翻倍升级到 AES-256 或哈希 SHA-384，量子计算机仍需跑 <code>2¹²⁸ ≈ 3.4×10³⁸</code> 次串行门操作</strong>（宇宙毁灭也算不完）！而且由于表面码每秒只能跑约 <code>10⁵–10⁶</code> 个逻辑门，小规模二次加速很容易被百万倍单步门速劣势彻底抵消。</td>
+                <td><strong>常被外行误传为“破译一切密码”——实则对对称加密伤害有限。</strong>对 AES-128 暴力搜索降至 <code>2⁶⁴</code>（偏危险），但<strong>只要把密钥长度翻倍升级到 AES-256 或哈希 SHA-384，量子计算机仍需跑 <code>2¹²⁸ ≈ 3.4×10³⁸</code> 次串行门操作</strong>（宇宙毁灭也算不完）。而且由于表面码每秒只能跑约 <code>10⁵–10⁶</code> 个逻辑门，小规模二次加速很容易被百万倍单步门速劣势彻底抵消。</td>
               </tr>
               <tr>
                 <td><strong>量子线性方程组与“量子机器学习”</strong><br /><code>HHL (2009) / QSVM</code></td>
                 <td class="num">经典共轭梯度 <code>O(N s κ)</code><br />→ 量子 <code>O(log(N) s² κ²)</code></td>
                 <td><span class="badge badge-muted">高度受限（4 道苛刻枷锁）</span></td>
-                <td><strong>商业融资重灾区！</strong>表面看是 <code>N → log N</code> 指数加速，实则绑着 4 条锁链：① 矩阵必须极度稀疏且条件数 <code>κ</code> 很小；② <strong>需要假想的量子随机存储器 QRAM</strong> 把经典大数据装进叠加态（硬件造价本身就是指数级，否则光读数据就退化回 <code>O(N)</code>）；③ <strong>读不出解向量 <code>x</code> 的全部坐标</strong>（一读又是 <code>O(N)</code>），只能测某个统计期望；④ Ewin Tang (2018) 证明许多低秩推荐系统量子算法可被经典随机采样算法“去量子化（Dequantized）”。</td>
+                <td><strong>商业融资重灾区。</strong>表面看是 <code>N → log N</code> 指数加速，实则绑着 4 条锁链：① 矩阵必须极度稀疏且条件数 <code>κ</code> 很小；② <strong>需要假想的量子随机存储器 QRAM</strong> 把经典大数据装进叠加态（硬件造价本身就是指数级，否则光读数据就退化回 <code>O(N)</code>）；③ <strong>读不出解向量 <code>x</code> 的全部坐标</strong>（一读又是 <code>O(N)</code>），只能测某个统计期望；④ Ewin Tang (2018) 证明许多低秩推荐系统量子算法可被经典随机采样算法“去量子化（Dequantized）”。</td>
               </tr>
               <tr>
                 <td><strong>近期含噪变分算法（NISQ）</strong><br /><code>VQE / QAOA / 量子神经网络</code></td>
@@ -893,17 +855,14 @@
         </div>
 
         <div class="callout callout-green">
-          <div class="callout-title">2025 最新突破补充：“可验证量子优势（Verifiable Quantum Advantage）”终于跨过随机采样！</div>
+          <div class="callout-title">2025 最新突破补充：“可验证量子优势（Verifiable Quantum Advantage）”终于跨过随机采样。</div>
           <p style="margin:0;">2019 年 Google Sycamore 与中国科大“九章/祖冲之号”实现的早期量子优越性均基于<strong>随机电路采样（RCS）或玻色采样</strong>——虽然经典超算算不动，但它输出的是一串毫无实用价值的随机比特，且比特数稍大就连验证对错都极其困难。2025 年底，Google Quantum AI 在 Willow 芯片上发布 <strong>Quantum Echoes（二阶时间反序关联函数 OTOC 干涉测量）</strong>：通过正向演化 → 单比特微扰 → 精确逆向时间回放提取量子回波，不仅比 Frontier 超算快约 <code>13,000×</code>，而且<strong>输出的是确定性的物理可观测量（另一台同级量子计算机或核磁共振 NMR 分子光谱实验可直接交叉核验结果真伪）</strong>，标志着人类正式迈向实用物理模拟优势的前夜。</p>
         </div>
       </section>
 
-      <!-- SECTION 5 -->
+      <!-- SECTION 6 -->
       <section class="card" id="sec-hardware">
-        <div class="sec-head">
-          <h2>5. 五大物理硬件流派大对决与 2024–2026 里程碑实测对比</h2>
-          <span class="badge badge-muted">超导电路 · 中性原子光镊 · 离子阱 · 光量子 · 硅自旋与拓扑路线</span>
-        </div>
+        <h2>6. 五大物理硬件路线对比与 2024–2026 里程碑指标</h2>
 
         <p>造量子计算机还没有像经典半导体“硅基 CMOS 一统天下”那样的终极定局。这是因为物理界存在一对天然的张力：<strong>要想逻辑门算得快，量子比特之间就必须强耦合；可一旦耦合强了，周围环境的电磁噪声也就顺着耦合通道疯狂涌入，导致相干寿命 <code>T₂</code> 变短。</strong>当前全球五大主流硬件流派，本质上是在“门速度 vs 相干寿命 vs 连接灵活度 vs 制造可扩展性”四个角上做出了不同的工程取舍：</p>
 
@@ -930,7 +889,7 @@
                 <td><strong>中性原子光镊阵列</strong><br /><code>QuEra·Harvard / Atom Computing / Pasqal</code></td>
                 <td>真空激光磁光阱捕获的 <code>⁸⁷Rb / ¹⁷¹Yb</code> 中性原子<br /><span class="num">室温腔体 + 激光微开尔文冷却</span></td>
                 <td class="num"><code>200–500 ns</code>（里德堡激发）<br /><code>99.5% – 99.7%</code></td>
-                <td class="num"><span class="best"><code>1 – 40 s</code>（秒级超长）</span><br /><span class="best">光镊动态拖拽任意重连！</span></td>
+                <td class="num"><span class="best"><code>1 – 40 s</code>（秒级超长）</span><br /><span class="best">光镊动态拖拽任意重连。</span></td>
                 <td><strong>里程碑</strong>：Harvard/QuEra (Bluvstein <em>Nature</em> '24) 在 280 铷原子上利用声光偏转器（AOD）把整排原子在空中物理搬运配对，一次性并行执行逻辑门，演示 <strong>48 个纠错逻辑比特</strong>；Caltech 捕获 6,100 原子阵列。<br /><strong>死穴</strong>：原子穿梭与荧光成像读出较慢（毫秒级周期，比超导慢约 <code>10³×</code>）、每次运行存在 <code>~0.5%</code> 原子丢失需实时补位。</td>
               </tr>
               <tr>
@@ -1005,11 +964,11 @@
               </div>
             </div>
 
-            <p style="margin:6px 0 0;font-size:11.5px;color:var(--muted);">一目了然的双重真相：① 算法与纠错架构师在 13 年间硬生生把硬件门槛从十亿比特砍到了<strong>不足 100 万比特</strong>（压缩超百倍！）；② 但即便按最新 <code>&lt;1M</code> 预算，今天千比特级芯片在线性刻度上仍只有肉眼难辨的一丝细缝（相差约 <code>900×</code>），现网 RSA 今天不会爆雷，但十年尺度的 PQC 迁移已刻不容缓。</p>
+            <p style="margin:6px 0 0;font-size:11.5px;color:var(--muted);">一目了然的双重真相：① 算法与纠错架构师在 13 年间硬生生把硬件门槛从十亿比特砍到了<strong>不足 100 万比特</strong>（压缩超百倍）；② 但即便按最新 <code>&lt;1M</code> 预算，今天千比特级芯片在线性刻度上仍只有肉眼难辨的一丝细缝（相差约 <code>900×</code>），现网 RSA 今天不会爆雷，但十年尺度的 PQC 迁移已刻不容缓。</p>
           </div>
 
           <div class="sub-panel">
-            <div class="sub-title">面板 B · 代表性硬件实测双比特门物理错误率 p_2Q 对比（满刻度 = 1.00% 表面码近似阈值线，进度条越短越干净！）</div>
+            <div class="sub-title">面板 B · 代表性硬件实测双比特门物理错误率 p_2Q 对比（满刻度 = 1.00% 表面码近似阈值线，进度条越短越干净）</div>
 
             <div class="bar-row">
               <div class="bar-head">
@@ -1066,14 +1025,11 @@
         </div>
       </section>
 
-      <!-- SECTION 6 -->
+      <!-- SECTION 7 -->
       <section class="card" id="sec-hands-on">
-        <div class="sec-head">
-          <h2>6. 零成本动手入门路线：今天在笔记本上跑通你的第一个量子电路与纠错模拟</h2>
-          <span class="badge badge-muted">Qiskit 1.x · Cirq + Stim 毫秒级千比特 QEC · PennyLane · 经典书单</span>
-        </div>
+        <h2>7. 本地量子电路与表面码纠错模拟实践</h2>
 
-        <p>学量子计算最忌讳“只看科普玄学不写代码”，也完全不需要等买得起稀释制冷机——因为 <code>20</code> 个量子比特以内的通用状态矢量模拟在任何普通笔记本 CPU 上只需几十毫秒；而针对<strong>量子纠错（Clifford 稳定子电路）</strong>，利用 Gottesman-Knill 定理编写的专用模拟器甚至能在你的轻薄本上<strong>几毫秒跑完上千个物理比特的表面码实验</strong>！</p>
+        <p>学量子计算最忌讳“只看科普玄学不写代码”，也完全不需要等买得起稀释制冷机——因为 <code>20</code> 个量子比特以内的通用状态矢量模拟在任何普通笔记本 CPU 上只需几十毫秒；而针对<strong>量子纠错（Clifford 稳定子电路）</strong>，利用 Gottesman-Knill 定理编写的专用模拟器甚至能在你的轻薄本上<strong>几毫秒跑完上千个物理比特的表面码实验</strong>。</p>
 
         <div class="table-wrap">
           <table>
@@ -1095,8 +1051,8 @@
               <tr>
                 <td><strong>Stim + PyMatching</strong></td>
                 <td>Google Quantum AI（Craig Gidney 开发）· <strong>容错量子纠错界事实标准神器</strong></td>
-                <td>想研究表面码、qLDPC 码、复现 Google Willow 阈值曲线的必学利器！利用反向泡利帧追踪，比通用模拟器快<strong>数百万倍</strong>，普通笔记本单核每秒可采样数万轮 <code>d=11</code>（241 比特）表面码伴随式！</td>
-                <td><code>pip install stim pymatching</code><br />内置标准旋转表面码生成器与 MWPM 最小权完美匹配解码器，15 行 Python 即可画出容错阈值交叉图！</td>
+                <td>想研究表面码、qLDPC 码、复现 Google Willow 阈值曲线的必学利器。利用反向泡利帧追踪，比通用模拟器快<strong>数百万倍</strong>，普通笔记本单核每秒可采样数万轮 <code>d=11</code>（241 比特）表面码伴随式。</td>
+                <td><code>pip install stim pymatching</code><br />内置标准旋转表面码生成器与 MWPM 最小权完美匹配解码器，15 行 Python 即可画出容错阈值交叉图。</td>
               </tr>
               <tr>
                 <td><strong>Google Cirq + Qualtran</strong></td>
@@ -1115,12 +1071,12 @@
         </div>
 
         <details class="fold">
-          <summary>点击展开：15 行 Python 极简实战代码（用 Qiskit 跑贝尔纠缠 + 用 Stim 1 秒采样 10 万轮 d=5 表面码纠错！）</summary>
+          <summary>点击展开：15 行 Python 极简实战代码（用 Qiskit 跑贝尔纠缠 + 用 Stim 1 秒采样 10 万轮 d=5 表面码纠错）</summary>
           <p style="margin:0 0 6px;font-size:12.2px;color:var(--muted);">① 用 <code>qiskit-aer</code> 验证第 1 章的贝尔纠缠态 <code>(|00⟩ + |11⟩)/√2</code>（1000 次测量绝不出现 <code>01</code> 或 <code>10</code>）：</p>
           <p style="margin:0 0 8px;"><code>python3 -c "from qiskit import QuantumCircuit; from qiskit_aer import AerSimulator; qc = QuantumCircuit(2); qc.h(0); qc.cx(0, 1); qc.measure_all(); print(AerSimulator().run(qc, shots=1000).result().get_counts())"</code></p>
-          <p style="margin:0 0 6px;font-size:12.2px;color:var(--muted);">② 用 Google <code>stim</code> + <code>pymatching</code> 在普通笔记本上模拟物理错误率 <code>p = 0.002</code> 下码距 <code>d = 3</code> vs <code>d = 5</code> 旋转表面码（亲眼见证跨过阈值后增大码距让逻辑错误率大幅下降！）：</p>
+          <p style="margin:0 0 6px;font-size:12.2px;color:var(--muted);">② 用 Google <code>stim</code> + <code>pymatching</code> 在普通笔记本上模拟物理错误率 <code>p = 0.002</code> 下码距 <code>d = 3</code> vs <code>d = 5</code> 旋转表面码（亲眼见证跨过阈值后增大码距让逻辑错误率大幅下降）：</p>
           <p style="margin:0;"><code>python3 -c "import stim, pymatching, numpy as np; [print(f'd={d}: logical_err={(pymatching.Matching.from_detector_error_model(c.detector_error_model(decompose_errors=True)).decode_batch(s[0]) != s[1]).any(axis=1).mean():.5f}') for d in (3, 5, 7) for c in [stim.Circuit.generated('surface_code:rotated_memory_z', rounds=d, distance=d, after_clifford_depolarization=0.002)] for s in [c.compile_detector_sampler().sample(50000, separate_observables=True)]]"</code><br />
-          <span style="font-size:11.5px;color:var(--muted);">（复制进终端不到 0.5 秒即可打印出：当物理错误率 <code>p = 0.002</code> 低于表面码阈值时，<code>d=3 → d=5 → d=7</code> 的逻辑错误率呈指数阶梯式跳水，在普通笔记本上亲手复现 Google Willow 的核心物理现象！）</span></p>
+          <span style="font-size:11.5px;color:var(--muted);">（复制进终端不到 0.5 秒即可打印出：当物理错误率 <code>p = 0.002</code> 低于表面码阈值时，<code>d=3 → d=5 → d=7</code> 的逻辑错误率呈指数阶梯式跳水，在普通笔记本上亲手复现 Google Willow 的核心物理现象）</span></p>
         </details>
 
         <h3>6.1 零弯路四阶经典学习路线（全部免费或经典权威，拒绝二手营销书）</h3>
@@ -1132,22 +1088,19 @@
         </ul>
       </section>
 
-      <!-- SECTION 7 -->
+      <!-- SECTION 8 -->
       <section class="card" id="sec-redteam">
-        <div class="sec-head">
-          <h2>7. 冷水审视与防忽悠指南：四条硬核判断铁律与证据边界</h2>
-          <span class="badge badge-muted">红队祛魅 · 拒绝比特数崇拜 · QPU 协处理器定位</span>
-        </div>
+        <h2>8. 工程边界审视：四条关键判据与证据溯源</h2>
 
         <p>每当新闻头条刷屏“某公司发布五千量子比特计算机，算力超越全球超算一亿亿倍”时，掌握了本文前六章底牌的你，只需掏出下面这<strong>四把量化卡尺</strong>，30 秒就能看穿任何发布会或商业白皮书的真实成色：</p>
 
         <div class="callout callout-amber">
-          <div class="callout-title">量子计算红队防忽悠四条硬核铁律</div>
+          <div class="callout-title">量子计算红队防忽悠四条关键铁律</div>
           <ul class="risk-list">
-            <li><strong>铁律一：脱离“双比特门保真度”与“纠错抑制因子 Λ &gt; 1”空谈物理比特数，一律视为无效数字游戏！</strong>如果双比特门错误率高于表面码阈值（如 <code>2%</code> 错误率），造 10,000 个脏比特不仅组不出 1 个可用的容错逻辑比特，反而越编码逻辑错误率越高，连 30 比特浅层电路都跑不完就会彻底退相干成热噪声。永远先问三个数字：<em>全片双比特门中位错误率是多少？单轮读出保真度是多少？扩增码距 <code>d</code> 时逻辑错误率是否实测下降（<code>Λ &gt; 1</code>）？</em></li>
-            <li><strong>铁律二：严格区分“专用量子退火机 / 相干伊辛机”与“通用门模型容错量子计算机”！</strong>像 D-Wave 这类拥有数千乃至上万比特的<strong>量子退火机（Quantum Annealer）</strong>，物理上只做一件事——寻找特定横向场伊辛自旋玻璃模型的低能态（启发式组合优化），它<strong>没有通用逻辑门 <code>H, CNOT, T</code>，跑不了 Shor 算法，跑不了通用量子纠错表面码，至今也未在工业界真实组合优化问题上证明对顶尖经典启发式求解器的普适渐近复杂度优势</strong>。把退火机的“5000 比特”直接跟超导/中性原子门模型芯片的“100 比特”比大小，好比拿一面算盘的珠子数去跟 CPU 晶体管比主频。</li>
-            <li><strong>铁律三：量子计算机永远不会装进你的手机，也不会取代数据中心里的 CPU 和 GPU！</strong>量子芯片单次逻辑门主频（kHz ~ MHz 级）比现代经典 GPU（GHz 级且十万核并行）<strong>慢上千到上百万倍</strong>，而且每次读取只吐出几个比特、输入输出极窄。日常操作系统分支逻辑、网页渲染、关系型数据库读写、乃至<strong>大语言模型（LLM）万亿参数稠密矩阵乘加与自回归 Token 生成，未来依然 100% 是经典硅基 GPU/ASIC 的天下</strong>。未来的超级计算中心必定是 <code>CPU + GPU + QPU</code> 异构协同：只有遇到小输入、小输出、中间态指数爆炸的量子化学哈密顿量或特定代数难题时，CPU 才会把核心子程序卸载给 QPU 协处理器求解。</li>
-            <li><strong>铁律四：凡是宣称“把海量金融/医疗/电商表格喂进量子计算机实现指数级 AI 训练加速”的，先追问它的 QRAM 在哪！</strong>经典硬盘里的 TB 级用户数据不会凭空变成 <code>∑ x_i |i⟩</code> 量子叠加态——用量子电路把 <code>N</code> 条经典记录逐条编码进去本身就要耗费至少 <code>O(N)</code> 个门操作，瞬间把所谓 <code>O(log N)</code> 矩阵运算的指数优势彻底抹平！真正天然免收“数据加载税”的领域，恰恰是<strong>输入只有寥寥几行原子坐标与电荷数（几十字节经典输入！）、复杂性完全在薛定谔方程内部指数生长的量子化学、材料与高能物理模拟</strong>。</li>
+            <li><strong>铁律一：脱离“双比特门保真度”与“纠错抑制因子 Λ &gt; 1”空谈物理比特数，一律视为无效数字游戏。</strong>如果双比特门错误率高于表面码阈值（如 <code>2%</code> 错误率），造 10,000 个脏比特不仅组不出 1 个可用的容错逻辑比特，反而越编码逻辑错误率越高，连 30 比特浅层电路都跑不完就会彻底退相干成热噪声。永远先问三个数字：<em>全片双比特门中位错误率是多少？单轮读出保真度是多少？扩增码距 <code>d</code> 时逻辑错误率是否实测下降（<code>Λ &gt; 1</code>）？</em></li>
+            <li><strong>铁律二：严格区分“专用量子退火机 / 相干伊辛机”与“通用门模型容错量子计算机”。</strong>像 D-Wave 这类拥有数千乃至上万比特的<strong>量子退火机（Quantum Annealer）</strong>，物理上只做一件事——寻找特定横向场伊辛自旋玻璃模型的低能态（启发式组合优化），它<strong>没有通用逻辑门 <code>H, CNOT, T</code>，跑不了 Shor 算法，跑不了通用量子纠错表面码，至今也未在工业界真实组合优化问题上证明对顶尖经典启发式求解器的普适渐近复杂度优势</strong>。把退火机的“5000 比特”直接跟超导/中性原子门模型芯片的“100 比特”比大小，好比拿一面算盘的珠子数去跟 CPU 晶体管比主频。</li>
+            <li><strong>铁律三：量子计算机永远不会装进你的手机，也不会取代数据中心里的 CPU 和 GPU。</strong>量子芯片单次逻辑门主频（kHz ~ MHz 级）比现代经典 GPU（GHz 级且十万核并行）<strong>慢上千到上百万倍</strong>，而且每次读取只吐出几个比特、输入输出极窄。日常操作系统分支逻辑、网页渲染、关系型数据库读写、乃至<strong>大语言模型（LLM）万亿参数稠密矩阵乘加与自回归 Token 生成，未来依然 100% 是经典硅基 GPU/ASIC 的天下</strong>。未来的超级计算中心必定是 <code>CPU + GPU + QPU</code> 异构协同：只有遇到小输入、小输出、中间态指数爆炸的量子化学哈密顿量或特定代数难题时，CPU 才会把核心子程序卸载给 QPU 协处理器求解。</li>
+            <li><strong>铁律四：凡是宣称“把海量金融/医疗/电商表格喂进量子计算机实现指数级 AI 训练加速”的，先追问它的 QRAM 在哪。</strong>经典硬盘里的 TB 级用户数据不会凭空变成 <code>∑ x_i |i⟩</code> 量子叠加态——用量子电路把 <code>N</code> 条经典记录逐条编码进去本身就要耗费至少 <code>O(N)</code> 个门操作，瞬间把所谓 <code>O(log N)</code> 矩阵运算的指数优势彻底抹平。真正天然免收“数据加载税”的领域，恰恰是<strong>输入只有寥寥几行原子坐标与电荷数（几十字节经典输入）、复杂性完全在薛定谔方程内部指数生长的量子化学、材料与高能物理模拟</strong>。</li>
           </ul>
         </div>
 
@@ -1165,6 +1118,17 @@
           </ul>
         </details>
       </section>
+
+      <nav class="chapter-nav" aria-label="专题导航">
+        <a class="chapter-link prev" href="../../index.html">
+          <span class="chapter-dir">← 返回目录</span>
+          <span class="chapter-name">技术专题与前沿论文精读库主页</span>
+        </a>
+        <a class="chapter-link next" href="../optimization/classical-optimization-qp-guide.html">
+          <span class="chapter-dir">VOL.01 · 核心基础主线 →</span>
+          <span class="chapter-name">数值最优化与二次规划（QP）：条件数、KKT 对偶与 SQP</span>
+        </a>
+      </nav>
     </article>
   </div>
 

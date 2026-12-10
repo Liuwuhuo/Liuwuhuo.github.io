@@ -17,7 +17,7 @@
 1. **统一排版与行内数学去噪**：全站统一复用 `assets/note.css` 与 `assets/note.js`（严禁单页内联 `<style>`），`:root` 统一浅色默认、`[data-theme="dark"]` 深色模式，所有内页 `<head>` 防闪屏脚本必须显式包含 `dark` 回退分支；`<code>` 仅用于代码/文件名/命令，行内数学由无边框学术样式呈现（`span.m` 或 `note.js` 自动识别的 `code.is-math`）。
 2. **禁止悬空符号与免检后门**：
    - `audit_notes.py` **严禁** `math-layout="inline"` 等跳过符号校验的后门，仅允许 `progressive`（公式下紧跟紧凑 `.where-line`，`monograph` 强制）与 `paired`（`#sec-math` 内前置 `.contract-box` + 1:1 紧邻三列变量表）。
-   - 正文、SVG 与表格严禁出现 `$...$`、`_{...}`、`^{...}` 或中文感叹号 `！` 与营销自夸词（当前仅 `notes/quantum/quantum-computing-guide.html` 与 `notes/world-model/world-models-guide.html` 登记在 `DEFERRED_STYLE_NOTES` 待后续按教科书博客范式重写）。
+   - 正文、SVG 与表格严禁出现 `$...$`、`_{...}`、`^{...}` 或中文感叹号 `！` 与营销自夸词（全站 0 豁免）。
 3. **同量纲真实比例图表与紧凑 `.num`**：同一组条形图必须同单位、真实线性比例；`.num`（`white-space: nowrap`）仅用于 `< 26` 字符的紧凑数字单元格。
 
 ## 3. 提交前强制自动化门禁

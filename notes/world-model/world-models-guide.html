@@ -3,26 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>专题精讲：从零读懂世界模型（World Models）——从大脑预测机器、Dreamer 与 JEPA 到视频生成与具身智能</title>
-  <meta name="note-title" content="专题精讲：从零读懂世界模型（World Models）——从大脑预测机器、Dreamer 与 JEPA 到视频生成与具身智能" />
-  <meta name="description" content="面向跨方向机器人与 AI 工程师的世界模型自包含深度专题：从人脑反事实预测直觉与手算玩具算例出发，厘清潜空间表征派（DreamerV3 / V-JEPA 2）、像素交互生成派（Genie 3 / Cosmos / Sora）与具身可微物理派（SuperMimic / WAM）三大路线，打通核心方程、复合误差界与工程落地。" />
+  <title>世界模型（World Models）：从潜空间预测、JEPA 到视频生成与具身可微动力学</title>
+  <meta name="note-title" content="世界模型（World Models）：从潜空间预测、JEPA 到视频生成与具身可微动力学" />
+  <meta name="description" content="系统梳理世界模型（World Models）的数学结构与三大技术路线：厘清潜空间表征派（DreamerV3 / V-JEPA 2）、时空像素生成派（Genie 3 / Cosmos）与具身可微动力学派（SuperMimic / WAM），推导 RSSM、JEPA、条件流匹配与一阶 BPTT 复合误差界，并给出工程落地与开源实践路径。" />
   <meta name="category" content="world-model" />
   <meta name="archetype" content="monograph" />
+  <meta name="math-layout" content="progressive" />
   <meta name="tags" content="World Model, DreamerV3, JEPA, V-JEPA 2, Genie 3, Cosmos, MBRL, Physical AI" />
-  <meta name="date" content="2026-12-05" />
+  <meta name="date" content="2026-12-10" />
   <meta name="arxiv" content="none" />
-  <meta name="venue" content="全景通识专题 · 跨方向工程师直达具身前沿" />
+  <meta name="venue" content="Technical Monograph · 世界模型与具身物理智能" />
   <script>
     (function () {
       var s = localStorage.getItem("theme");
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
 </head>
-<body>
+<body class="tech-doc">
   <nav class="topbar">
     <div class="topbar-inner">
       <a class="back-link" href="../../index.html">← 返回精读库主页</a>
@@ -38,67 +40,39 @@
 
   <div class="layout">
     <aside class="toc">
-      <div class="toc-title">专题目录</div>
+      <div class="toc-title">Contents</div>
       <ul>
-        <li><a href="#sec-prereq">0. 到底什么是世界模型？</a></li>
-        <li><a href="#sec-schools">1. 三大学派与世纪路线之争</a></li>
-        <li><a href="#sec-arch">2. 三大主流架构内部数据流</a></li>
-        <li><a href="#sec-math">3. 四大基石方程与复合误差</a></li>
-        <li><a href="#sec-matrix">4. 十大里程碑横评与效率图</a></li>
-        <li><a href="#sec-embodied">5. 机器人与智驾四大落地法</a></li>
-        <li><a href="#sec-hands-on">6. 开源实战三级进阶路线</a></li>
-        <li><a href="#sec-redteam">7. 红队审视：四大未解死穴</a></li>
+        <li><a href="#sec-prereq">1. 动作条件预测与反事实推演</a></li>
+        <li><a href="#sec-schools">2. 世界模型的三条技术路线</a></li>
+        <li><a href="#sec-arch">3. 三类主流架构内部数据流</a></li>
+        <li><a href="#sec-math">4. 核心方程组与复合误差界</a></li>
+        <li><a href="#sec-matrix">5. 十大代表工作横评与效率</a></li>
+        <li><a href="#sec-embodied">6. 机器人与自动驾驶落地范式</a></li>
+        <li><a href="#sec-hands-on">7. 开源复现与工程进阶路径</a></li>
+        <li><a href="#sec-redteam">8. 当前瓶颈与证据溯源边界</a></li>
       </ul>
     </aside>
 
     <article>
       <header class="hero">
-        <div class="hero-badges">
-          <span class="badge badge-blue">全景通识旗舰专题</span>
-          <span class="badge badge-green">跨方向直达 Physical AI 前沿</span>
-          <span class="badge badge-muted">2018–2026 十年脉络</span>
-          <span class="badge badge-muted">含 2 组手算算例 + 4 大基石方程</span>
-        </div>
-        <h1>从零读懂世界模型（World Models）：从大脑预测机器、Dreamer 与 JEPA 到视频生成与具身物理智能</h1>
-        <p class="subtitle">为什么大语言模型能写诗做奥数，却很难预判“抽掉底层积木后整座塔往哪边倒”？为什么图灵奖得主 Yann LeCun 直言“靠 Sora 式像素生成做世界模型注定走弯路”，而 DeepMind（Genie 3）与 NVIDIA（Cosmos）仍在重金押注交互视频基座？本专题不堆砌玄学术语，用生活物理直觉、两道可亲手验算的数字算例与四组自包含核心方程，带你一次性打通<strong>潜空间表征派（The Map）</strong>、<strong>像素交互生成派（The Mirror）</strong>与<strong>具身可微动力学派（The Law）</strong>的底层逻辑与工程实践。</p>
-
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-val">sₜ₊₁ ~ p(s | sₜ, aₜ)</div>
-            <div class="kpi-lbl">核心定义：回答“如果我现在做动作 aₜ，下一刻世界会变成什么样”的反事实模拟器</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-val">3 大技术学派</div>
-            <div class="kpi-lbl">潜空间预测（Dreamer/JEPA）· 时空像素生成（Genie/Cosmos）· 可微物理（SuperMimic）</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-val">256× 时空降维</div>
-            <div class="kpi-lbl">现代 3D 因果 Tokenizer（4×8×8）将 720p@24fps 视频流压至实时交互算力甜点</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-val">H = 15–32 步</div>
-            <div class="kpi-lbl">受限于 Lipschitz 复合误差指数放大，短视界想象 + 终端价值 V(s_H) 成业界铁律</div>
-          </div>
-        </div>
+        <div class="doc-eyebrow">WORLD MODELS MONOGRAPH · LATENT DYNAMICS, VIDEO GENERATION &amp; DIFFERENTIABLE PHYSICS</div>
+        <h1>世界模型（World Models）：从潜空间预测、JEPA 到视频生成与具身可微动力学</h1>
+        <p class="doc-abstract">大语言模型在符号推理与代码生成上已经高度成熟，却仍难以准确预判“抽掉底层支撑后刚体堆叠的倒塌方向”；与此同时，AI 社区内部也在激烈争论：世界模型究竟应该在抽象潜空间中预测表征（DreamerV3、V-JEPA 2），在压缩像素空间中生成交互视频（Genie 3、Cosmos），还是在物理状态空间中构建可微刚体动力学引擎（SuperMimic）？本文按教科书脉络逐层展开：从动作条件状态转移的本质与 1D 刹停反事实算例切入，对比三大流派的架构分叉与四组核心方程（RSSM、JEPA、3D 时空流匹配与一阶 BPTT 复合误差上界），并给出工程选型与开源复现路径。</p>
       </header>
 
-      <!-- SECTION 0 -->
+      <!-- SECTION 1 -->
       <section class="card" id="sec-prereq">
-        <div class="sec-head">
-          <h2>0. 到底什么是世界模型？从棒球外野手的大脑“内部物理模拟器”讲起</h2>
-          <span class="badge badge-muted">第一性原理 · 四大概念辨析 · 手算算例 1</span>
+        <h2>1. 动作条件状态预测与反事实推演</h2>
+
+        <h3>1.1 为什么反应式闭环在延迟与高风险物理交互中存在上限</h3>
+        <p>1943 年，Kenneth Craik 在 <em>The Nature of Explanation</em> 中提出一个深刻的系统论观点：生物神经系统并非将当前观测直接映射为输出动作的纯反应式控制器，而是在内部维护一个<strong>外部物理世界的压缩演化模型</strong>——在执行动作之前，先在内部推演候选动作的未来后果，再选择代价最低的方案。</p>
+
+        <div class="trace-box">
+          <div class="trace-title">物理延迟约束 · 为什么闭环控制天然需要前向状态预测</div>
+          <p style="margin:0;">真实感知—决策—执行链路必然存在不可消除的端到端延迟：例如生物视觉到肌肉执行存在约 <code>100 ms</code> 延迟，高速移动物体（<code>41.7 m/s</code>）在延迟窗口内已位移超过 <code>4.1 m</code>；类似地，人形机器人机载相机推理与通信延迟通常在 <code>20–80 ms</code> 量级。仅依赖当前帧观测做开环反应（<code>oₜ → aₜ</code>）无法补偿执行滞后，也无法在不可逆危险发生前提前减速或避障。将<strong>动作条件状态转移模型 <code>sₜ₊₁ ~ p<sub>θ</sub>(sₜ₊₁ | sₜ, aₜ)</code></strong> 显式学进神经网络，即构成了人工智能中的<strong>世界模型（World Model）</strong>。</p>
         </div>
 
-        <h3>0.1 为什么“看清了再反应”在真实物理世界里必输无疑？</h3>
-        <p>早在 1943 年，认知心理学家 Kenneth Craik 在《解释的本质》中就提出了一个石破天惊的假说：生物大脑并不是一台被动把感官刺激映射成肌肉抽搐的反射机器，而是在颅骨内部维护着一个<strong>外部物理世界的小型工作模型（Small-scale model of external reality）</strong>——它能在真正迈出脚步之前，先在脑海里试演各种行动方案、预见危险并择优执行。</p>
-
-        <div class="intuition-box">
-          <div class="intuition-title">生活直觉：150 km/h 棒球、闭眼倒水与高速公路预判刹车的共同秘密</div>
-          <p style="margin:0 0 6px;">职业棒球赛场上，击球手挥棒打出的棒球时速高达 <code>150 km/h</code>（每秒飞行 <code>41.7 m</code>）。生理学测量表明，光线打在人类视网膜上、经视神经传入视觉皮层处理、再向手臂肌肉发出运动指令，整条神经通路存在至少 <strong><code>~100 ms</code> 的硬生理延迟</strong>——在这 <code>0.1</code> 秒里，棒球已经往前飞出了整整 <strong><code>4.17 米</code></strong>！如果你靠“看清球此刻在哪儿，再把手伸向哪儿”的条件反射去接球，你的手套永远慢半拍抓空。</p>
-          <p style="margin:0;">人类之所以能稳稳接住高速飞球、闭着眼仅凭水流声变高就能在茶杯溢出前 <code>0.3</code> 秒收手、开车看到前车前轮微微向左偏转 <code>3°</code> 就能意识到“如果我不松油门，<code>1.5</code> 秒后两车就会擦碰”，是因为你的大脑每时每刻都在后台高速运行一个<strong>动作条件反事实预测器</strong>：<code>下一刻的世界状态 = f(当前世界状态, 我准备采取的动作)</code>。<strong>把这个“能响应动作干预的内部因果模拟器”用神经网络学出来，就是人工智能中的世界模型（World Model）。</strong></p>
-        </div>
-
-        <h3>0.2 一表厘清 AI 圈最易混淆的四个概念：LLM vs VLA vs 无模型 RL vs 世界模型</h3>
+        <h3>1.2 四个高频范式的数学边界：LLM、VLA、无模型 RL 与世界模型</h3>
         <p>今天几乎所有多模态大模型宣传稿都在提“理解物理世界”，但它们在数学建模的对象上有着本质分水岭。用一句话区分：<strong>策略模型回答“我现在该干什么（<code>oₜ → aₜ</code>）”，而世界模型回答“如果我这么干，世界接下来会怎样演化（<code>sₜ, aₜ → sₜ₊₁</code>）”</strong>：</p>
 
         <div class="table-wrap">
@@ -134,42 +108,39 @@
                 <td><strong>世界模型（World Model）</strong><br /><span style="color:var(--muted);font-size:11px;">DreamerV3 / V-JEPA 2 / SuperMimic</span></td>
                 <td class="num"><math><msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>∼</mo><msub><mi>p</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>∣</mo><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo></math></td>
                 <td>直接把<strong>环境本身的因果转移规律</strong>学进可微神经网络；规律与具体任务奖励解耦。</td>
-                <td>解锁两大超能力：① 测试期在脑海里<strong>零风险彩排上千条轨迹（MPC 规划）</strong>；② 训练期顺着可微动力学<strong>直接反传一阶解析梯度（BPTT）</strong>，算力骤降百倍至千倍！</td>
+                <td>解锁两大超能力：① 测试期在脑海里<strong>零风险彩排上千条轨迹（MPC 规划）</strong>；② 训练期顺着可微动力学<strong>直接反传一阶解析梯度（BPTT）</strong>，算力骤降百倍至千倍。</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <h3>0.3 手算玩具算例 1：结冰路面刹停在悬崖边——为什么“脑内彩排 2 步”能实现零摔车？</h3>
+        <h3>1.3 低维数值算例：1D 惯性刹停如何通过 2 步前瞻避免越界</h3>
         <p>很多初学者会问：<em>“既然世界模型也是从交互数据里学的，无模型 RL 也是从交互数据里学的，凭什么世界模型能省下几百倍样本、还能避免掉进从未去过的悬崖？”</em>下面我们用一道只需加减法就能手算的 1D 结冰路面小车算例，把这层窗户纸彻底捅破：</p>
 
         <div class="worked-box">
           <div class="worked-title">手算算例 1 · 1D 结冰悬崖刹停：2 步安全区经验如何推演出从未见过的救命急刹？</div>
           <p style="margin:0 0 6px;"><strong>环境与物理设定</strong>：一辆小车在结冰直道上行驶，第 <code>t</code> 秒的状态由<strong>位置 <code>xₜ</code></strong> 和<strong>速度 <code>vₜ</code></strong> 组成；驾驶员每秒可选择三档动作 <code>aₜ ∈ {−1（全力刹车）, 0（滑行）, +1（踩油门）}</code>。真实离散物理定律为：</p>
           <p style="margin:0 0 6px;font-family:var(--font-mono);color:var(--text);">位置更新：xₜ₊₁ = xₜ + vₜ ，　速度更新：vₜ₊₁ = vₜ + aₜ</p>
-          <p style="margin:0 0 6px;"><strong>任务目标与生死红线</strong>：悬崖边缘就在 <code>x = 2</code>（一旦 <code>x ≥ 3</code> 小车立刻坠崖报废！），要求小车<strong>稳稳停在悬崖观景台 <code>(x = 2, v = 0)</code></strong>。</p>
+          <p style="margin:0 0 6px;"><strong>任务目标与生死红线</strong>：悬崖边缘就在 <code>x = 2</code>（一旦 <code>x ≥ 3</code> 小车立刻坠崖报废），要求小车<strong>稳稳停在悬崖观景台 <code>(x = 2, v = 0)</code></strong>。</p>
           <ul style="margin:4px 0 6px;">
-            <li><span class="step-badge">阶段 1 · 安全区学物理</span>小车最初只在远离悬崖的安全平地 <code>x ≤ 1</code> 随便试了 2 次（例如在 <code>x=0, v=0</code> 踩油门 <code>a=+1</code> 变成 <code>x=0, v=1</code>；再滑行 <code>a=0</code> 变成 <code>x=1, v=1</code>）。它<strong>一次都没去过 <code>x=2</code> 或 <code>x=3</code>，一次都没摔下过悬崖</strong>，但通过回归拟合，世界模型已经轻松学出平移不变的运动规律 <code>x̂ₜ₊₁ = xₜ + vₜ, v̂ₜ₊₁ = vₜ + aₜ</code>！</li>
-            <li><span class="step-badge">阶段 2 · 临崖危机时刻</span>此刻小车正处于 <strong><code>(x₀ = 1, v₀ = 1)</code></strong>——距离悬崖边仅剩 1 米，还带着 <code>1 m/s</code> 的前冲惯性！如果交给没在悬崖摔过上百次的无模型 RL 策略，看见“目标 <code>x = 2</code> 还在前方”，极大概率继续踩油门或滑行，结果下一秒冲到 <code>x = 2</code> 时速度来不及归零，第 2 秒必然坠崖。</li>
+            <li><span class="step-badge">阶段 1 · 安全区学物理</span>小车最初只在远离悬崖的安全平地 <code>x ≤ 1</code> 随便试了 2 次（例如在 <code>x=0, v=0</code> 踩油门 <code>a=+1</code> 变成 <code>x=0, v=1</code>；再滑行 <code>a=0</code> 变成 <code>x=1, v=1</code>）。它<strong>一次都没去过 <code>x=2</code> 或 <code>x=3</code>，一次都没摔下过悬崖</strong>，但通过回归拟合，世界模型已经轻松学出平移不变的运动规律 <code>x̂ₜ₊₁ = xₜ + vₜ, v̂ₜ₊₁ = vₜ + aₜ</code>。</li>
+            <li><span class="step-badge">阶段 2 · 临崖危机时刻</span>此刻小车正处于 <strong><code>(x₀ = 1, v₀ = 1)</code></strong>——距离悬崖边仅剩 1 米，还带着 <code>1 m/s</code> 的前冲惯性。如果交给没在悬崖摔过上百次的无模型 RL 策略，看见“目标 <code>x = 2</code> 还在前方”，极大概率继续踩油门或滑行，结果下一秒冲到 <code>x = 2</code> 时速度来不及归零，第 2 秒必然坠崖。</li>
             <li><span class="step-badge">阶段 3 · 脑内 2 步反事实彩排</span>拥有世界模型的小车<strong>一厘米都不需要真往悬崖开</strong>，直接在内存里枚举当前三档动作 <code>a₀</code> 推演未来 2 步：
-              <br />① <strong>脑内试演方案 A（踩油门 <code>a₀ = +1</code>）</strong>：第 1 步到 <code>(x₁ = 1+1 = 2, v₁ = 1+1 = 2)</code>；哪怕第 2 步立刻急刹 <code>a₁ = −1</code>，位置也会冲到 <code>x₂ = 2 + 2 = 4 ≥ 3</code> → <strong>判定坠崖，枪毙！</strong>
-              <br />② <strong>脑内试演方案 B（空挡滑行 <code>a₀ = 0</code>）</strong>：第 1 步恰好到目标点 <code>x₁ = 2</code>，但速度仍是 <code>v₁ = 1</code>！由于结冰惯性，哪怕第 2 步踩死刹车 <code>a₁ = −1</code>，第 2 秒位置依然按 <code>x₂ = x₁ + v₁ = 2 + 1 = 3</code> 冲出悬崖 → <strong>判定坠崖，枪毙！</strong>
-              <br />③ <strong>脑内试演方案 C（提前 1 米反直觉急刹 <code>a₀ = −1</code>）</strong>：第 1 步借着原有惯性滑到 <code>x₁ = 1 + 1 = 2</code>，同时速度刚好减为 <code>v₁ = 1 − 1 = 0</code>；第 2 步选空挡 <code>a₁ = 0</code>，状态定格在 <strong><code>(x₂ = 2, v₂ = 0)</code></strong> → <strong>完美刹停在悬崖边，零坠崖一次通关！</strong></li>
+              <br />① <strong>脑内试演方案 A（踩油门 <code>a₀ = +1</code>）</strong>：第 1 步到 <code>(x₁ = 1+1 = 2, v₁ = 1+1 = 2)</code>；哪怕第 2 步立刻急刹 <code>a₁ = −1</code>，位置也会冲到 <code>x₂ = 2 + 2 = 4 ≥ 3</code> → <strong>判定坠崖，枪毙。</strong>
+              <br />② <strong>脑内试演方案 B（空挡滑行 <code>a₀ = 0</code>）</strong>：第 1 步恰好到目标点 <code>x₁ = 2</code>，但速度仍是 <code>v₁ = 1</code>。由于结冰惯性，哪怕第 2 步踩死刹车 <code>a₁ = −1</code>，第 2 秒位置依然按 <code>x₂ = x₁ + v₁ = 2 + 1 = 3</code> 冲出悬崖 → <strong>判定坠崖，枪毙。</strong>
+              <br />③ <strong>脑内试演方案 C（提前 1 米反直觉急刹 <code>a₀ = −1</code>）</strong>：第 1 步借着原有惯性滑到 <code>x₁ = 1 + 1 = 2</code>，同时速度刚好减为 <code>v₁ = 1 − 1 = 0</code>；第 2 步选空挡 <code>a₁ = 0</code>，状态定格在 <strong><code>(x₂ = 2, v₂ = 0)</code></strong> → <strong>完美刹停在悬崖边，零坠崖一次通关。</strong></li>
           </ul>
           <p style="margin:0;color:var(--muted);font-size:12.1px;"><strong>算例点睛</strong>：这就是世界模型最迷人的第一性原理——<strong>物理定律比特定任务的成功轨迹更容易泛化</strong>。哪怕从未亲身掉下悬崖，只要学会了局部动力学 <code>f(s, a)</code> 并在脑海向前多看 2 步，智能体就能涌现出“提前减速”的远见。</p>
         </div>
       </section>
 
-      <!-- SECTION 1 -->
+      <!-- SECTION 2 -->
       <section class="card" id="sec-schools">
-        <div class="sec-head">
-          <h2>1. 世界模型的“世纪路线之争”：画抽象地图（The Map）、造像素宇宙（The Mirror）还是嵌物理定律（The Law）？</h2>
-          <span class="badge badge-muted">LeCun vs 视频生成派 · 2018–2026 三大学派全景</span>
-        </div>
+        <h2>2. 世界模型的三条技术路线：潜空间表征、时空像素生成与可微物理状态</h2>
 
         <p>2024 年初 OpenAI 发布文生视频模型 Sora 并冠以“World Simulator（世界模拟器）”之名后，AI 界爆发了一场持续至今的顶级路线论战：以图灵奖得主 <strong>Yann LeCun</strong> 为代表的表征派尖锐批评<em>“靠逐像素预测视频帧来构建世界模型注定是一条死胡同”</em>；而 Google DeepMind（Genie 系列）、NVIDIA（Cosmos）以及自动驾驶巨头 Waymo 却依然投入数万张 GPU 训练十亿至百亿参数的交互视频生成基座。与此同时，在人形机器人控制领域，以 <a href="supermimic.html">SuperMimic</a> 为代表的可微物理状态世界模型异军突起，以单卡 3 小时击穿传统强化学习数万卡时的算力高墙。</p>
 
-        <p><strong>到底谁是对的？答案是：双方都在解决“世界模型”拼图的不同切面！</strong>如果我们从“预测目标所在的空间”与“服务下游的方式”切入，2018–2026 年的所有工作可以干净利落地归入<strong>三大互补学派</strong>：</p>
+        <p><strong>到底谁是对的？答案是：双方都在解决“世界模型”拼图的不同切面。</strong>如果我们从“预测目标所在的空间”与“服务下游的方式”切入，2018–2026 年的所有工作可以干净利落地归入<strong>三大互补学派</strong>：</p>
 
         <div class="mem-strip">
           <div class="mem-seg" style="border-top-color:var(--accent);">
@@ -194,13 +165,13 @@
             ① <strong>World Models（Ha &amp; Schmidhuber, 2018）</strong>开山立传，用 VAE 将游戏画面压成 <code>32</code> 维潜向量，再用 MDN-RNN 预测潜空间演化，最终仅靠一个 <strong><code>867</code> 个参数</strong>的线性控制器就在梦境中学会赛车与躲避火球；
             ② <strong>MuZero（DeepMind, Nature 2020）</strong>更加激进，连图像重构损失都彻底丢弃，隐状态只要求能准确预测未来多步的<strong>价值、即时奖励与策略分布</strong>（价值等价原理），一举通吃围棋与 Atari；
             ③ <strong>DreamerV3（Hafner et al., Nature 2025）</strong>集循环状态空间模型（RSSM）之大成，用确定性 GRU 记忆配 <code>32×32</code> 离散分类潜变量和 Symlog 跨量纲变换，以<strong>完全固定的一套超参数</strong>横扫 150 余项任务，首次在无人类演示下从零在《Minecraft》中搜集原木、合成铁镐并挖出深层钻石；
-            ④ <strong>TD-MPC2（Hansen et al., ICLR 2024）</strong>与 <strong>Meta V-JEPA 2 / V-JEPA 2-AC（Assran et al., 2025）</strong>彻底砍掉像素解码器：V-JEPA 2 先在 <strong><code>100 万小时</code></strong>互联网无标签视频上通过联合嵌入预测架构（JEPA）自监督学习物理运动表征，随后仅用 <strong><code>62 小时</code></strong>无标签 DROID 机械臂交互视频微调动作条件预测头（<code>V-JEPA 2-AC</code>），即在两间陌生实验室的真实 Franka 机械臂上实现零样本未见物体抓取与放置规划！</li>
+            ④ <strong>TD-MPC2（Hansen et al., ICLR 2024）</strong>与 <strong>Meta V-JEPA 2 / V-JEPA 2-AC（Assran et al., 2025）</strong>彻底砍掉像素解码器：V-JEPA 2 先在 <strong><code>100 万小时</code></strong>互联网无标签视频上通过联合嵌入预测架构（JEPA）自监督学习物理运动表征，随后仅用 <strong><code>62 小时</code></strong>无标签 DROID 机械臂交互视频微调动作条件预测头（<code>V-JEPA 2-AC</code>），即在两间陌生实验室的真实 Franka 机械臂上实现零样本未见物体抓取与放置规划。</li>
         </ul>
 
         <h3>1.2 学派 B · 像素/时空交互生成派（The Mirror：“造一个可交互的逼真平行宇宙”）</h3>
-        <p>既然潜空间地图对规划如此高效，为什么 DeepMind 与 NVIDIA 还要花上千万小时视频去训像素生成模型？<strong>因为有一件事是抽象潜向量绝对做不到的——骗过另一个只认相机 RGB 图像的黑盒视觉模型，或者让人类测试员亲眼钻进去交互！</strong></p>
+        <p>既然潜空间地图对规划如此高效，为什么 DeepMind 与 NVIDIA 还要花上千万小时视频去训像素生成模型？<strong>因为有一件事是抽象潜向量绝对做不到的——骗过另一个只认相机 RGB 图像的黑盒视觉模型，或者让人类测试员亲眼钻进去交互。</strong></p>
         <ul>
-          <li><strong>不可替代的刚需场景</strong>：自动驾驶端到端模型（如智驾 VLA）的输入就是车载 8 路高清摄像头画面。如果你想测试“暴雨夜隧道口前车突然掉落床垫，自车向左变道后旁车会如何反应”，老采集视频里的旁车轨迹是死板回放（开环日志），一旦自车变道画面就会扭曲穿帮；传统游戏引擎（CARLA / Unreal）手工捏资产又贵又有材质失真（Sim2Real Gap）。此时，唯一能充当<strong>闭环神经传感器仿真器（Closed-Loop Neural Simulator）</strong>的，就是一个能吃进“方向盘转角 + 油门动作”并实时渲染出下一帧逼真多视角像素视频的生成式世界模型！</li>
+          <li><strong>不可替代的刚需场景</strong>：自动驾驶端到端模型（如智驾 VLA）的输入就是车载 8 路高清摄像头画面。如果你想测试“暴雨夜隧道口前车突然掉落床垫，自车向左变道后旁车会如何反应”，老采集视频里的旁车轨迹是死板回放（开环日志），一旦自车变道画面就会扭曲穿帮；传统游戏引擎（CARLA / Unreal）手工捏资产又贵又有材质失真（Sim2Real Gap）。此时，唯一能充当<strong>闭环神经传感器仿真器（Closed-Loop Neural Simulator）</strong>的，就是一个能吃进“方向盘转角 + 油门动作”并实时渲染出下一帧逼真多视角像素视频的生成式世界模型。</li>
           <li><strong>从“只会看不会动”到“实时可交互 3D 一致世界”的三级跳</strong>：
             ① <strong>UniSim（UC Berkeley &amp; Google, ICLR 2024）</strong>率先提出把人类视频、仿真数据与机器人轨迹统一训成动作条件视频扩散模拟器，支持策略在生成视频里做闭环 RL 训练；
             ② <strong>OpenAI Sora（2024）</strong>验证了时空块（Spacetime Patches）+ Diffusion Transformer（DiT）在超大规模视频上的涌现能力，但因缺乏精确逐帧动作控制接口且离线去噪极慢、物理穿模频发，更多是“被动视频生成器”而非严格可控的世界模型；
@@ -216,12 +187,9 @@
         </ul>
       </section>
 
-      <!-- SECTION 2 -->
+      <!-- SECTION 3 -->
       <section class="card" id="sec-arch">
-        <div class="sec-head">
-          <h2>2. 三大主流世界模型内部架构与数据流对比图</h2>
-          <span class="badge badge-muted">一张图看懂 RSSM · V-JEPA 2-AC · Genie/Cosmos 结构差异</span>
-        </div>
+        <h2>3. 三类主流世界模型内部架构与数据流对比</h2>
 
         <p>为什么同样叫“世界模型”，DreamerV3 能在单卡上跑强化学习，V-JEPA 2-AC 根本不生成任何图片就能指挥机械臂，而 Genie 3 / Cosmos 却能实时吐出 720p 高清画面？下图将三大代表性架构并排置于同一画布的三个泳道中，重点观察<strong>潜变量构造、像素解码器的存废以及控制信号介入的位置</strong>：</p>
 
@@ -362,19 +330,16 @@
         <div class="callout callout-green">
           <div class="callout-title">读图抓本质：三大架构关于“解码器”的微妙取舍</div>
           <ul>
-            <li><strong>DreamerV3 为什么保留了轻量像素解码器，但做梦时却不用它？</strong> 训练世界模型阶段（看真实回放时），像素重构损失充当“密集监督拐杖”，强迫潜状态 <code>sₜ</code> 把画面里暂时还没给奖励的远处钥匙、岩浆池都记下来；但一旦进入策略训练阶段（<code>H = 15</code> 步想象），解码器立刻被旁路闲置，每次想象在微秒级的 <code>5120</code> 维向量空间里飞速推演，兼顾了特征丰富度与速度！</li>
+            <li><strong>DreamerV3 为什么保留了轻量像素解码器，但做梦时却不用它？</strong> 训练世界模型阶段（看真实回放时），像素重构损失充当“密集监督拐杖”，强迫潜状态 <code>sₜ</code> 把画面里暂时还没给奖励的远处钥匙、岩浆池都记下来；但一旦进入策略训练阶段（<code>H = 15</code> 步想象），解码器立刻被旁路闲置，每次想象在微秒级的 <code>5120</code> 维向量空间里飞速推演，兼顾了特征丰富度与速度。</li>
             <li><strong>V-JEPA 2-AC 为什么连训练期的像素解码器都敢彻底砍掉？</strong> 当训练数据从固定小游戏放大到百万小时真实开放世界视频时，像素重构成了拖垮表征的累赘。通过 EMA 靶心自蒸馏，编码器天然学会忽略不可预测的局部噪点，把 100% 表达容量留给物体运动、遮挡与刚体交互。</li>
             <li><strong>Genie 3 与 Cosmos 的关键突破不是“把图画得更好看”，而是“3D 因果性（Causality）”</strong>：早期视频模型（如双向时空 VAE）在压缩第 <code>t</code> 帧时会偷看第 <code>t+3</code> 帧的信息，导致无法在线实时响应用户按键；现代架构采用严格<strong>时间因果卷积/注意力（3D Causal Tokenizer）</strong>，只看过去帧，才真正打通了 <code>24 fps</code> 的实时动作闭环。</li>
           </ul>
         </div>
       </section>
 
-      <!-- SECTION 3 -->
+      <!-- SECTION 4 -->
       <section class="card" id="sec-math">
-        <div class="sec-head">
-          <h2>3. 四大基石方程精解、防坍缩秘籍与复合误差手算推导</h2>
-          <span class="badge badge-muted">1:1 符号契约 · 防坍缩机制 · 手算算例 2</span>
-        </div>
+        <h2>4. 四组核心方程、防坍缩机制与多步复合误差界</h2>
 
         <div class="contract-box">
           <div class="contract-title">
@@ -425,6 +390,7 @@
             </math>
           </div>
         </div>
+        <p class="where-line"><strong>核心参数：</strong><code>ℒ<sub>KL</sub></code> 为自由比特 KL 平衡损失，非对称系数 <code>β<sub>dyn</sub> = 0.5</code> 与 <code>β<sub>rep</sub> = 0.1</code> 分别约束动力学先验与后验表征。</p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -466,9 +432,9 @@
         </div>
 
         <div class="intuition-box">
-          <div class="intuition-title">两处神来之笔：为什么用 32×32 离散潜码？为什么 Symlog 能一套参数通吃所有游戏？</div>
-          <p style="margin:0 0 6px;"><strong>1) 离散分类潜码 vs 高斯分布</strong>：假设机器人在走廊拐角，转过去 <code>50%</code> 概率是空地、<code>50%</code> 概率站着一个人。单峰高斯先验只能预测两者的均值——“走廊中央飘着半个幽灵”！而 <code>32</code> 组 <code>32</code> 分类离散潜码能组合出 <code>32³² = 2¹⁶⁰</code> 种尖锐的多峰状态，轻松同时表达互斥的未来分支。</p>
-          <p style="margin:0;"><strong>2) Symlog 如何消除跨量纲调参噩梦</strong>：稀疏抓取任务的奖励可能是 <code>x = 0.001</code>，而积分街机游戏的得分高达 <code>x = 1,000,000</code>——两者相差十亿倍，传统均方误差不是梯度消失就是瞬间炸穿显存。套上 <code>symlog(x) = sign(x) ln(|x| + 1)</code> 后：对微小信号 <code>symlog(0.001) ≈ 0.0009995</code>（完全保留线性灵敏度，且完美支持负数！），对百万巨数 <code>symlog(10⁶) ≈ 13.82</code>（温和压回十位数区间），直接让单套固定学习率稳定通吃 150+ 个异构环境。</p>
+          <div class="intuition-title">两项关键设计：为什么采用 32×32 离散潜码与 Symlog 变换</div>
+          <p style="margin:0 0 6px;"><strong>1) 离散分类潜码 vs 高斯分布</strong>：假设机器人在走廊拐角，转过去 <code>50%</code> 概率是空地、<code>50%</code> 概率站着一个人。单峰高斯先验只能预测两者的均值——“走廊中央飘着半个幽灵”。而 <code>32</code> 组 <code>32</code> 分类离散潜码能组合出 <code>32³² = 2¹⁶⁰</code> 种尖锐的多峰状态，轻松同时表达互斥的未来分支。</p>
+          <p style="margin:0;"><strong>2) Symlog 如何消除跨量纲调参噩梦</strong>：稀疏抓取任务的奖励可能是 <code>x = 0.001</code>，而积分街机游戏的得分高达 <code>x = 1,000,000</code>——两者相差十亿倍，传统均方误差不是梯度消失就是瞬间炸穿显存。套上 <code>symlog(x) = sign(x) ln(|x| + 1)</code> 后：对微小信号 <code>symlog(0.001) ≈ 0.0009995</code>（完全保留线性灵敏度，且完美支持负数），对百万巨数 <code>symlog(10⁶) ≈ 13.82</code>（温和压回十位数区间），直接让单套固定学习率稳定通吃 150+ 个异构环境。</p>
         </div>
 
         <h3>3.2 基石方程二：JEPA / V-JEPA 2-AC 无解码器联合嵌入预测与 EMA 防坍缩机制</h3>
@@ -532,12 +498,12 @@
         </div>
 
         <div class="intuition-box">
-          <div class="intuition-title">灵魂拷问：砍掉像素解码器后，网络为什么不偷懒把所有图片都输出全 0（表征坍缩 Collapse）？</div>
-          <p style="margin:0 0 6px;">细看上面的 <code>ℒ_JEPA</code> 公式：如果编码器把世界上任何图片都映射成常数向量 <code>E(o) ≡ [0, 0, …, 0]</code>，预测器也永远输出 <code>0</code>，那么 <code>‖0 − 0‖₁ = 0</code> 瞬间拿到满分！为什么 V-JEPA 没有掉进这个作弊黑洞？全靠<strong>三重防坍缩联锁机关</strong>：</p>
+          <div class="intuition-title">关键机制：去掉像素解码器后，如何防止表征坍缩（Collapse）</div>
+          <p style="margin:0 0 6px;">细看上面的 <code>ℒ_JEPA</code> 公式：如果编码器把世界上任何图片都映射成常数向量 <code>E(o) ≡ [0, 0, …, 0]</code>，预测器也永远输出 <code>0</code>，那么 <code>‖0 − 0‖₁ = 0</code> 瞬间拿到满分。为什么 V-JEPA 没有掉进这个作弊黑洞？全靠<strong>三重防坍缩联锁机关</strong>：</p>
           <ul style="margin:0;">
-            <li><strong>机关 1 · <code>sg(·)</code> 单向阀门 + 慢速 EMA 靶心</strong>：由于右侧套了停止梯度 <code>sg</code>，优化器<strong>无法直接发梯度让右侧靶心往 0 缩</strong>！而在任意时刻，慢速靶心 <code>E_θ̄</code> 还保持着分散的旧输出（加之 ViT 末层自带无仿射 LayerNorm 强制每个 Token 零均值单位方差，根本不可能全 0），在线网络 <code>E_θ</code> 若敢单方面往常数缩，损失反而会立刻暴涨。</li>
+            <li><strong>机关 1 · <code>sg(·)</code> 单向阀门 + 慢速 EMA 靶心</strong>：由于右侧套了停止梯度 <code>sg</code>，优化器<strong>无法直接发梯度让右侧靶心往 0 缩</strong>。而在任意时刻，慢速靶心 <code>E_θ̄</code> 还保持着分散的旧输出（加之 ViT 末层自带无仿射 LayerNorm 强制每个 Token 零均值单位方差，根本不可能全 0），在线网络 <code>E_θ</code> 若敢单方面往常数缩，损失反而会立刻暴涨。</li>
             <li><strong>机关 2 · 信息不对称（大块时空遮挡 + 窄瓶颈预测头 `P_φ`）</strong>：预训练时视频高达 <code>75%–90%</code> 的时空区域被挖空遮挡，在线编码器只能看见残缺的 <code>10%</code> 画面，却要通过预测器 <code>P_φ</code> 猜出被遮挡未来的高层语义特征——逼迫编码器必须抓取刚体速度、重力下落与物体类别等跨时空不变量。</li>
-            <li><strong>机关 3 · 显式几何撑开正则（新一代 LeWM / VICReg 路线）</strong>：在端到端从零联训场景下，还可直接对特征批次施加<strong>方差铰链损失（强制每维标准差 <code>≥ 1</code>）+ 协方差去相关损失（强制不同维度正交不冗余）</strong>，从数学上把常数坍缩彻底焊死！</li>
+            <li><strong>机关 3 · 显式几何撑开正则（新一代 LeWM / VICReg 路线）</strong>：在端到端从零联训场景下，还可直接对特征批次施加<strong>方差铰链损失（强制每维标准差 <code>≥ 1</code>）+ 协方差去相关损失（强制不同维度正交不冗余）</strong>，从数学上把常数坍缩彻底焊死。</li>
           </ul>
         </div>
 
@@ -567,6 +533,7 @@
             </math>
           </div>
         </div>
+        <p class="where-line"><strong>核心参数：</strong><code>u ~ 𝒰(0, 1)</code> 为均匀分布采样的流时间，<code>v<sub>θ</sub></code> 为条件速度场 DiT 主干，<code>c<sub>act</sub></code> 为动作与相机条件向量。</p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -597,7 +564,7 @@
           </table>
         </div>
 
-        <p style="font-size:12.6px;margin-top:4px;"><strong>算清 <code>720p @ 24 fps</code> 的实时算力账</strong>：一段未经压缩的 <code>1280 × 720</code> 高清视频每秒有 <code>24 × 1280 × 720 × 3 = 66,355,200</code>（约 <code>6.64 × 10⁷</code>）个原始通道值，直接做 Transformer 自注意力完全天方夜谭。经过 <code>4 × 8 × 8 = 256×</code> 因果时空压缩（再配合 DiT 内部 <code>2 × 2</code> Patch 打包，累计降维 <code>1024×</code>），每秒视频流瞬间缩减为仅约 <strong><code>21,600</code> 个时空 Token</strong>；结合因果 KV Cache 复用与少步蒸馏流匹配（<code>1–4</code> 步 ODE 积分），这才让 <strong>Genie 3</strong> 与实时微调版 <strong>Cosmos</strong> 跨过了 <code>20–24 fps</code> 的人类交互流畅度生死线！</p>
+        <p style="font-size:12.6px;margin-top:4px;"><strong>算清 <code>720p @ 24 fps</code> 的实时算力账</strong>：一段未经压缩的 <code>1280 × 720</code> 高清视频每秒有 <code>24 × 1280 × 720 × 3 = 66,355,200</code>（约 <code>6.64 × 10⁷</code>）个原始通道值，直接做 Transformer 自注意力完全天方夜谭。经过 <code>4 × 8 × 8 = 256×</code> 因果时空压缩（再配合 DiT 内部 <code>2 × 2</code> Patch 打包，累计降维 <code>1024×</code>），每秒视频流瞬间缩减为仅约 <strong><code>21,600</code> 个时空 Token</strong>；结合因果 KV Cache 复用与少步蒸馏流匹配（<code>1–4</code> 步 ODE 积分），这才让 <strong>Genie 3</strong> 与实时微调版 <strong>Cosmos</strong> 跨过了 <code>20–24 fps</code> 的人类交互流畅度生死线。</p>
 
         <h3>3.4 基石方程四：一阶解析梯度 BPTT 控制与多步想象复合误差（Compounding Error）上界</h3>
         <p class="eq-bridge">学会世界模型 <code>f_ω</code> 后，训练策略时顺着可微动力学链式求导（BPTT）虽然极其高效，但自回归展开 <code>H</code> 步时单步拟合误差 <code>ε_m</code> 会呈几何级数膨胀——下面给出严格数学上界与手算崩溃临界点：</p>
@@ -669,21 +636,18 @@
           <p style="margin:0 0 6px;">为什么全世界最顶尖的世界模型（DreamerV3 选 <code>H = 15</code>、TD-MPC2 选 <code>H = 3–5</code>、<a href="supermimic-deep.html">SuperMimic</a> 选 <code>H = 32</code>）都不敢在脑海里一口气连滚几百步？让我们把一组极其温和的真实量级数字代入上面的几何级数公式 <code>e_H ≤ ε_m (L_fᴴ − 1) / (L_f − 1)</code> 亲手算一遍：</p>
           <p style="margin:0 0 6px;">设状态已做零均值单位标准差归一化（即误差达到 <code>1.0</code> 意味着预测状态已经偏出一个完整分布宽度，彻底失真），单步模型精度极高 <strong><code>ε_m = 0.01</code></strong>（单步仅偏 1%），双足动态行走每步微小扰动自然放大 8%，即 <strong><code>L_f = 1.08</code></strong>（分母 <code>L_f − 1 = 0.08</code>，系数 <code>ε_m / 0.08 = 0.125</code>）：</p>
           <ul style="margin:0 0 6px;">
-            <li><strong>展开 <code>H = 8</code> 步（<code>0.16 秒 @ 50 Hz</code>）</strong>：<code>1.08⁸ ≈ 1.8509</code> → <code>e₈ ≤ 0.125 × (1.8509 − 1) = <strong>0.106</strong></code>（仅放大 <code>10.6×</code>，轨迹物理细节高度可信，正对应 SuperMimic 世界模型训练窗口 <code>k = 8</code>！）；</li>
+            <li><strong>展开 <code>H = 8</code> 步（<code>0.16 秒 @ 50 Hz</code>）</strong>：<code>1.08⁸ ≈ 1.8509</code> → <code>e₈ ≤ 0.125 × (1.8509 − 1) = <strong>0.106</strong></code>（仅放大 <code>10.6×</code>，轨迹物理细节高度可信，正对应 SuperMimic 世界模型训练窗口 <code>k = 8</code>）；</li>
             <li><strong>展开 <code>H = 15</code> 步（DreamerV3 经典想象视界）</strong>：<code>1.08¹⁵ ≈ 3.1722</code> → <code>e₁₅ ≤ 0.125 × (3.1722 − 1) = <strong>0.272</strong></code>（仍在高信噪比安全区内）；</li>
-            <li><strong>展开 <code>H = 32</code> 步（SuperMimic BPTT 视界，<code>0.64 秒</code>）</strong>：<code>1.08³² ≈ 11.737</code> → <code>e₃₂ ≤ 0.125 × (11.737 − 1) = <strong>1.342</strong></code>（刚好触及归一化分布边缘，再往后推信噪比急剧恶化！）；</li>
-            <li><strong>强行展开 <code>H = 100</code> 步（仅 <code>2.0 秒</code>）</strong>：<code>1.08¹⁰⁰ ≈ 2,199.76</code> → <code>e₁₀₀ ≤ 0.125 × 2,198.76 = <strong>274.85</strong></code>（相比单步误差 <code>0.01</code> 暴增了整整 <strong><code>27,485 倍</code></strong>！若继续滚到 <code>H = 130</code> 步，误差上界更飙升至 <strong><code>2,766</code></strong>，机器人早已在幻觉中飞出大气层！）。</li>
+            <li><strong>展开 <code>H = 32</code> 步（SuperMimic BPTT 视界，<code>0.64 秒</code>）</strong>：<code>1.08³² ≈ 11.737</code> → <code>e₃₂ ≤ 0.125 × (11.737 − 1) = <strong>1.342</strong></code>（刚好触及归一化分布边缘，再往后推信噪比急剧恶化）；</li>
+            <li><strong>强行展开 <code>H = 100</code> 步（仅 <code>2.0 秒</code>）</strong>：<code>1.08¹⁰⁰ ≈ 2,199.76</code> → <code>e₁₀₀ ≤ 0.125 × 2,198.76 = <strong>274.85</strong></code>（相比单步误差 <code>0.01</code> 暴增了整整 <strong><code>27,485 倍</code></strong>。若继续滚到 <code>H = 130</code> 步，误差上界更飙升至 <strong><code>2,766</code></strong>，机器人早已在幻觉中飞出大气层）。</li>
           </ul>
-          <p style="margin:0;color:var(--muted);font-size:12.1px;"><strong>工程黄金铁律</strong>：这就是<strong>“短视界自回归截断（<code>H = 15–32</code>）+ 终端价值函数 <code>V(s_H)</code> 兜底”</strong>成为现代世界模型标准范式的数学根源——近处 <code>0.5</code> 秒靠世界模型精细推演力学因果，<code>0.5</code> 秒以外的长远收益交给不会自回归累乘误差的 Critic 网络一眼估出！</p>
+          <p style="margin:0;color:var(--muted);font-size:12.1px;"><strong>工程黄金铁律</strong>：这就是<strong>“短视界自回归截断（<code>H = 15–32</code>）+ 终端价值函数 <code>V(s_H)</code> 兜底”</strong>成为现代世界模型标准范式的数学根源——近处 <code>0.5</code> 秒靠世界模型精细推演力学因果，<code>0.5</code> 秒以外的长远收益交给不会自回归累乘误差的 Critic 网络一眼估出。</p>
         </div>
       </section>
 
-      <!-- SECTION 4 -->
+      <!-- SECTION 5 -->
       <section class="card" id="sec-matrix">
-        <div class="sec-head">
-          <h2>4. 2018–2026 十大里程碑世界模型全维横评表与算力效率对比</h2>
-          <span class="badge badge-muted">跨学派十强参数矩阵 · 真实线性比例条形图</span>
-        </div>
+        <h2>5. 2018–2026 十大代表性世界模型横评与算力效率对比</h2>
 
         <p>下表纵览 2018 年开山之作至 2026 年最新具身 SOTA 的十大代表性工作，帮你一眼定位每篇论文所属学派、潜空间形态、动作控制粒度与开源可用性：</p>
 
@@ -833,12 +797,9 @@
         </div>
       </section>
 
-      <!-- SECTION 5 -->
+      <!-- SECTION 6 -->
       <section class="card" id="sec-embodied">
-        <div class="sec-head">
-          <h2>5. 世界模型在机器人与自动驾驶中的四大真实落地用法</h2>
-          <span class="badge badge-muted">工业界怎么用 · 三频解耦分层架构图</span>
-        </div>
+        <h2>6. 世界模型在机器人与自动驾驶中的四类工程落地范式</h2>
 
         <p>脱离应用场景空谈“谁才是真世界模型”毫无意义。在 2025–2026 年的一线具身机器人与自动驾驶研发体系中，上述三大学派并不是互相取代的关系，而是各司其职嵌入以下<strong>四大工业级工作流</strong>：</p>
 
@@ -857,7 +818,7 @@
           </div>
           <div class="sub-panel">
             <div class="sub-title">用法 4 · 快慢三系统协同（跨 10 Hz → 50 Hz → 1000 Hz 频率桥接）</div>
-            <p style="margin:0;font-size:12.4px;"><strong>痛点</strong>：几十亿参数的视觉世界模型推演一次要 <code>40–100 ms（10–24 Hz）</code>，而双足机器人只要断粮 <code>20 ms</code> 就会失衡拍地！<br /><strong>解法</strong>：工业真机绝不让慢速视觉世界模型直连电机，而是采用下方所示的<strong>异步三频分层架构</strong>：慢速大脑（<code>10–24 Hz</code>）推演高层视觉潜目标或未来航点，中频运动小脑（<code>50–100 Hz</code>）将其翻译成全身协调动作，高频脊髓 PD 环（<code>200–1000 Hz</code>）实时输出顺应力矩。</p>
+            <p style="margin:0;font-size:12.4px;"><strong>痛点</strong>：几十亿参数的视觉世界模型推演一次要 <code>40–100 ms（10–24 Hz）</code>，而双足机器人只要断粮 <code>20 ms</code> 就会失衡拍地。<br /><strong>解法</strong>：工业真机绝不让慢速视觉世界模型直连电机，而是采用下方所示的<strong>异步三频分层架构</strong>：慢速大脑（<code>10–24 Hz</code>）推演高层视觉潜目标或未来航点，中频运动小脑（<code>50–100 Hz</code>）将其翻译成全身协调动作，高频脊髓 PD 环（<code>200–1000 Hz</code>）实时输出顺应力矩。</p>
           </div>
         </div>
 
@@ -922,12 +883,9 @@
         </div>
       </section>
 
-      <!-- SECTION 6 -->
+      <!-- SECTION 7 -->
       <section class="card" id="sec-hands-on">
-        <div class="sec-head">
-          <h2>6. 从零入门与开源实战路线图（按硬件门槛分三级）</h2>
-          <span class="badge badge-muted">消费级笔记本 → 单张 RTX 4090 → H100 具身前沿</span>
-        </div>
+        <h2>7. 开源复现与工程进阶路径（按算力分级）</h2>
 
         <p>很多读者容易一上来就去拉取几十 GB 的百亿视频模型权重，结果卡死在环境编译上。最高效的学习路径是<strong>先在笔记本上跑通百行级潜空间做梦闭环，再上单卡复现视觉 MBRL 与 JEPA 规划，最后切入全尺寸人形与视频基座</strong>：</p>
 
@@ -974,12 +932,9 @@
         </div>
       </section>
 
-      <!-- SECTION 7 -->
+      <!-- SECTION 8 -->
       <section class="card" id="sec-redteam">
-        <div class="sec-head">
-          <h2>7. 红队硬核审视：世界模型的四大未解死穴与四层证据边界</h2>
-          <span class="badge badge-muted">拒绝神话炒作 · 剖析 2026 真实技术天花板</span>
-        </div>
+        <h2>8. 红队边界审视：当前世界模型的四大未解瓶颈与证据边界</h2>
 
         <p>当营销号把每一段炫酷的 AI 生成视频都吹成“通用物理引擎终结者”时，作为一线研究者与架构师，必须清醒看穿当前世界模型尚未攻克的<strong>四大底层死穴</strong>：</p>
 
@@ -987,8 +942,8 @@
           <div class="callout-title">红队预警：当前世界模型尚未解决的四大核心瓶颈</div>
           <ul class="risk-list">
             <li><strong>死穴 1 · 视觉逼真 ≠ 物理守恒（Photorealism ≠ Physical Consistency）：</strong>扩散视频模型优化的是人类肉眼感知的统计纹理似然，内部<strong>没有任何刚体不可穿透、质量守恒、动量/能量守恒或库仑摩擦锥的硬代数约束</strong>。研究实测表明，像素生成模型常在遮挡交互中出现杯子凭空穿手、玻璃未受撞击自行碎裂、斜坡滚球反重力加速等“高画质物理幻觉”，直接拿来做精密力控训练极易误导策略。</li>
-            <li><strong>死穴 2 · 模型利用与幻觉钻空子（Model Exploitation / Adversarial Policy Hacking）：</strong>当强化学习策略在世界模型的“梦境”里用梯度或搜索疯狂寻优时，策略本质上是一个<strong>针对世界模型漏洞的对抗攻击器</strong>！只要世界模型在某个罕见关节角度上误把奖励高估了 <code>20%</code>，策略就会精准把状态推入该分布外（OOD）盲区刷出天文数字的“虚假梦境高分”，一上真机立刻原地抽搐摔倒。这也是为什么工业界必须依赖<strong>短视界截断、模型集成不确定性惩罚（MOPO）或像 SuperMimic 那样高频交替采集真实仿真数据在线校准世界模型</strong>。</li>
-            <li><strong>死穴 3 · 被动观测视频的因果混淆（<code>P(oₜ₊₁ | oₜ)</code> ≠ <code>P(oₜ₊₁ | oₜ, do(aₜ))</code>）：</strong>互联网上有上百亿小时人类切菜、拧瓶盖的第一视角视频，但视频里<strong>没有记录手指施加了多少牛顿的夹持力，更存在严重的观测混杂（Confounder）</strong>！经典例子：被动行车视频里“刹车灯亮起”与“车辆减速”总是同时出现，纯观测模型很容易得出“只要点亮车尾红灯泡就能让汽车停下来”的荒谬伪因果。没有带真实动作标签（或主动试错探索）的数据介入，纯看视频永远学不全真正的干预动力学 <code>do(aₜ)</code>。</li>
+            <li><strong>死穴 2 · 模型利用与幻觉钻空子（Model Exploitation / Adversarial Policy Hacking）：</strong>当强化学习策略在世界模型的“梦境”里用梯度或搜索疯狂寻优时，策略本质上是一个<strong>针对世界模型漏洞的对抗攻击器</strong>。只要世界模型在某个罕见关节角度上误把奖励高估了 <code>20%</code>，策略就会精准把状态推入该分布外（OOD）盲区刷出天文数字的“虚假梦境高分”，一上真机立刻原地抽搐摔倒。这也是为什么工业界必须依赖<strong>短视界截断、模型集成不确定性惩罚（MOPO）或像 SuperMimic 那样高频交替采集真实仿真数据在线校准世界模型</strong>。</li>
+            <li><strong>死穴 3 · 被动观测视频的因果混淆（<code>P(oₜ₊₁ | oₜ)</code> ≠ <code>P(oₜ₊₁ | oₜ, do(aₜ))</code>）：</strong>互联网上有上百亿小时人类切菜、拧瓶盖的第一视角视频，但视频里<strong>没有记录手指施加了多少牛顿的夹持力，更存在严重的观测混杂（Confounder）</strong>。经典例子：被动行车视频里“刹车灯亮起”与“车辆减速”总是同时出现，纯观测模型很容易得出“只要点亮车尾红灯泡就能让汽车停下来”的荒谬伪因果。没有带真实动作标签（或主动试错探索）的数据介入，纯看视频永远学不全真正的干预动力学 <code>do(aₜ)</code>。</li>
             <li><strong>死穴 4 · 视频指标与具身控制成功率的严重脱节（评测基准撕裂）：</strong>计算机视觉界习惯用 FVD、PSNR、LPIPS 给世界模型打分，但一张背景树叶模糊、PSNR 很低的预测图可能完美算准了机械臂与杯柄的 <code>2 mm</code> 接触间隙；反之 FVD 排名第一的超清视频可能把关键接触点画偏 <code>2 cm</code> 导致抓取 100% 失败。跨学派统一的<strong>物理因果与闭环控制基准（如 WorldArena / PhyWorld 方向）</strong>仍处于早期建设阶段。</li>
           </ul>
         </div>
@@ -1011,6 +966,17 @@
           </ul>
         </details>
       </section>
+
+      <nav class="chapter-nav" aria-label="专题连读导航">
+        <a class="chapter-link prev" href="../surveys/humanoid-motion-tracking-world-models.html">
+          <span class="chapter-dir">← 延伸横评</span>
+          <span class="chapter-name">人形全身动作跟踪与可微世界模型演进（2024–2026）</span>
+        </a>
+        <a class="chapter-link next" href="supermimic.html">
+          <span class="chapter-dir">前沿精读 →</span>
+          <span class="chapter-name">SuperMimic：单卡 3 小时可微世界模型人形全身控制</span>
+        </a>
+      </nav>
     </article>
   </div>
 
