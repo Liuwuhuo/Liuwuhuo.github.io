@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SONIC 深度解读：手把手读懂 1 亿帧人形动作跟踪与 FSQ 通用运动 Token 基座</title>
-  <meta name="note-title" content="SONIC 深度解读：手把手读懂 1 亿帧人形动作跟踪与 FSQ 通用运动 Token 基座" />
+  <title>SONIC 深度解读：1 亿帧人形动作跟踪与 FSQ 通用运动 Token 基座</title>
+  <meta name="note-title" content="SONIC 深度解读：1 亿帧人形动作跟踪与 FSQ 通用运动 Token 基座" />
   <meta name="description" content="面向跨方向工程师的 SONIC（Science Robotics · NVIDIA GEAR Lab, arXiv:2511.07820）教科书级精讲：从为什么动作跟踪是人形控制的 Next-Token Prediction、VQ-VAE 码本坍缩 vs FSQ 有界标量取整与 STE 直通梯度手算算例、VLA 预测 64d Token 为何比 81d SMPL 高 42 个百分点，到 Eqs. 1–8 逐符号推导与 NVlabs/GR00T-WholeBodyControl 源码交叉审计。" />
   <meta name="category" content="locomotion" />
   <meta name="archetype" content="paper" />
@@ -20,6 +20,7 @@
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
@@ -97,9 +98,9 @@
         <div class="intuition-box">
           <div class="intuition-title">第一性原理对比：为什么专项 RL 和对抗模仿扩不动，唯独“动作跟踪”越扩越强？</div>
           <ul style="margin:0;">
-            <li><strong>死胡同一 · 专项手工奖励（如 OpenHomie）= “考前背死题库”</strong>：工程师为“平地走路”精心调了十几项脚抬高、速度跟踪奖励。SONIC 论文在 <code>Fig. S6</code> 实测了 OpenHomie 从 1 卡扩到 32 卡的过程：它在 <strong>8 卡达到峰值（<code>95.0%</code> 存活率，<code>0.18 m/s</code> 误差）</strong>后立刻饱和，扩到 <strong>32 卡反而退化至 <code>91.2%</code> 存活率、<code>0.29 m/s</code> 误差</strong>！而且学会走路对跳舞、爬行、捡东西提供 0 梯度信号，每加一个新技能都要推倒重写奖励函数。</li>
+            <li><strong>路线一 · 专项手工奖励（如 OpenHomie）</strong>：针对单一平地行走设计十余项启发式奖励。SONIC 论文在 <code>Fig. S6</code> 实测了 OpenHomie 从 1 卡扩到 32 卡的过程：它在 <strong>8 卡达到峰值（<code>95.0%</code> 存活率，<code>0.18 m/s</code> 误差）</strong>后立刻饱和，扩到 <strong>32 卡反而退化至 <code>91.2%</code> 存活率、<code>0.29 m/s</code> 误差</strong>；且专项奖励无法向舞蹈、爬行或操作技能提供迁移梯度。</li>
             <li><strong>死胡同二 · 对抗判别器模仿（AMP / ASE / CALM）= “模糊的评委打分”</strong>：用一个 GAN 判别器去分辨“机器人动作像不像真人库里的动作”。当动捕库只有几十段跑步时很管用；一旦扩展到 8,447 种五花八门的舞蹈、武术、爬行时，分布变得极宽，判别器反馈迅速稀释，策略就会偷懒只反复做两三个最稳的动作骗分——这就是著名的<strong>模式坍缩（Mode Collapse）</strong>。</li>
-            <li><strong>破局大道 · 逐帧稠密物理动作跟踪（Motion Tracking）= 具身版 Next-Token Prediction</strong>：给策略喂入一段人类动捕，要求机器人在重力、摩擦与电机扭矩限制下，<strong>第 t 帧严丝合缝地对齐第 t 帧的目标身体姿态与速度</strong>。就像语言模型里每一个新句子里的每一个词都提供精确交叉熵监督一样，哪怕动捕库扩充到 <strong>1 亿帧</strong>，每一帧新增数据都在提供明确、稠密、绝不饱和的物理监督信号！</li>
+            <li><strong>破局大道 · 逐帧稠密物理动作跟踪（Motion Tracking）= 具身版 Next-Token Prediction</strong>：给策略喂入一段人类动捕，要求机器人在重力、摩擦与电机扭矩限制下，<strong>第 t 帧严丝合缝地对齐第 t 帧的目标身体姿态与速度</strong>。就像语言模型里每一个新句子里的每一个词都提供精确交叉熵监督一样，哪怕动捕库扩充到 <strong>1 亿帧</strong>，每一帧新增数据都在提供明确、稠密、绝不饱和的物理监督信号。</li>
           </ul>
         </div>
 
@@ -151,27 +152,27 @@
           </svg>
         </div>
 
-        <h3>0.2 欠驱动浮基、低增益软弹簧 PD 与“局部系 + 6D 旋转”</h3>
+        <h3>0.2 欠驱动浮基、低增益阻抗 PD 与“局部系 + 6D 旋转”</h3>
         <p>为什么有了动捕关节角，不能直接写一行循环把 Unitree G1 的 <code>29</code> 个电机设成目标角度？因为人形机器人的骨盆（Pelvis）悬浮在空中，没有螺丝钉固定在地板上（<strong>6 自由度欠驱动浮基</strong>），全身平衡完全靠脚底与地面碰撞产生的反作用力维持。直接回放角度只要重心偏 1 厘米就会瞬间摔倒。SONIC 沿用了经过实战检验的三项底层物理设定（核对自源码 <code>gear_sonic/envs/manager_env/robots/g1.py</code>）：</p>
         <ul>
-          <li><strong>低增益过阻尼 PD 控制（软弹簧力矩代理）</strong>：策略以 <code>50 Hz</code> 输出目标关节位置 <code>aₜ ∈ ℝ²⁹</code>，底层电机以 <code>500 Hz</code> 执行 <code>τ = K_p(q_des − q) − K_d q̇</code>。刚度按电机转子电枢惯量 <code>J_arm</code> 设为自然频率 <code>f_n = 10 Hz</code>（<code>K_p = J_arm (20π)²</code>）、过阻尼比 <code>ζ = 2.0</code>（<code>K_d = 4 J_arm (20π)</code>），让关节像富有弹性的肌腱一样顺应地面冲击，而非死硬铁棍。</li>
-          <li><strong>全骨盆局部坐标系 + 6D 连续旋转</strong>：策略看到的所有传感器量和参考指令都转换到机器人<strong>当前骨盆局部系</strong>下（无论机器人面朝东还是面朝北，在自己眼里“往前迈左腿”的数字完全一样，天然具备水平旋转不变性！），且所有三维旋转统一取旋转矩阵前两列拼成 <strong>6D 连续向量</strong>（彻底消灭欧拉角 ±90° 万向锁与四元数双倍覆盖跳变）。</li>
+          <li><strong>低增益过阻尼 PD 控制（柔顺力矩代理）</strong>：策略以 <code>50 Hz</code> 输出目标关节位置 <code>aₜ ∈ ℝ²⁹</code>，底层电机以 <code>500 Hz</code> 执行 <code>τ = K_p(q_des − q) − K_d q̇</code>。刚度按电机转子电枢惯量 <code>J_arm</code> 设为自然频率 <code>f_n = 10 Hz</code>（<code>K_p = J_arm (20π)²</code>）、过阻尼比 <code>ζ = 2.0</code>（<code>K_d = 4 J_arm (20π)</code>），在保证跟踪带宽的同时提供接触冲击顺应性，避免高刚度位置环诱发落地高频震荡。</li>
+          <li><strong>全骨盆局部坐标系 + 6D 连续旋转</strong>：策略看到的所有传感器量和参考指令都转换到机器人<strong>当前骨盆局部系</strong>下（无论机器人面朝东还是面朝北，在自己眼里“往前迈左腿”的数字完全一样，天然具备水平旋转不变性），且所有三维旋转统一取旋转矩阵前两列拼成 <strong>6D 连续向量</strong>（彻底消灭欧拉角 ±90° 万向锁与四元数双倍覆盖跳变）。</li>
         </ul>
 
         <h3>0.3 为什么 VQ-VAE 会“码本坍缩”，而 FSQ（有限标量量化）天生免疫？</h3>
-        <p>为了让同一套控制小脑同时听懂“机器人关节轨迹”、“人类 SMPL 骨骼”和“VR 头手三点”三种截然不同的语言，并且方便上游视觉语言大模型（VLA）预测动作，SONIC 需要把编码器特征离散化为<strong>通用运动 Token <code>z</code></strong>。传统做法是用 <strong>VQ-VAE</strong>（维护一本可学习的码本字典，找欧氏距离最近的词向量），但在 8,447 个动作子类与在线 PPO 强化学习联合训练下，VQ-VAE 会遭遇致命的<strong>码本坍缩（Codebook Collapse）</strong>：一旦最初只有几十个码字被抽中并得到梯度更新，其余几百个码字就永远成了无人问津的“死码”，导致未见动作误差高达 <code>35.3 mm</code>！</p>
-        <p>SONIC 改用 <strong>FSQ（Finite Scalar Quantization，有限标量量化）</strong>：<strong>彻底扔掉可学习码本字典</strong>，直接把每一维连续标量用 <code>tanh</code> 压进固定区间，四舍五入到 <code>L_z = 32</code> 个等距刻度上，再用<strong>直通梯度估计器（Straight-Through Estimator, STE）</strong>原封不动把梯度传回去（OOD 误差直降 <code>8.7 mm</code> 至 <code>26.6 mm</code>）！</p>
+        <p>为了让同一套控制小脑同时听懂“机器人关节轨迹”、“人类 SMPL 骨骼”和“VR 头手三点”三种截然不同的语言，并且方便上游视觉语言大模型（VLA）预测动作，SONIC 需要把编码器特征离散化为<strong>通用运动 Token <code>z</code></strong>。传统做法是用 <strong>VQ-VAE</strong>（维护一本可学习的码本字典，找欧氏距离最近的词向量），但在 8,447 个动作子类与在线 PPO 强化学习联合训练下，VQ-VAE 会遭遇致命的<strong>码本坍缩（Codebook Collapse）</strong>：一旦最初只有几十个码字被抽中并得到梯度更新，其余几百个码字就永远成了无人问津的“死码”，导致未见动作误差高达 <code>35.3 mm</code>。</p>
+        <p>SONIC 改用 <strong>FSQ（Finite Scalar Quantization，有限标量量化）</strong>：<strong>彻底扔掉可学习码本字典</strong>，直接把每一维连续标量用 <code>tanh</code> 压进固定区间，四舍五入到 <code>L_z = 32</code> 个等距刻度上，再用<strong>直通梯度估计器（Straight-Through Estimator, STE）</strong>原封不动把梯度传回去（OOD 误差直降 <code>8.7 mm</code> 至 <code>26.6 mm</code>）。</p>
 
         <div class="worked-box">
           <div class="worked-title">手算玩具算例：2 维简化版 FSQ 有界标量取整与 STE 直通梯度到底怎么算？</div>
           <p style="margin:0 0 6px;">SONIC 默认使用 <code>2</code> 个 Token × 每 Token <code>D_z = 32</code> 维 = <code>64</code> 维（每维 <code>L_z = 32</code> 个量化级）。我们取其中 <strong>2 个维度、每维设 <code>L = 5</code> 个刻度（对应整数刻度 <code>{−2, −1, 0, +1, +2}</code>，半宽 <code>h = ⌊L/2⌋ = 2</code>）</strong>，代入真实数字走一遍前向离散化与反向求导：</p>
           <ul style="margin:0;">
             <li><strong>Step 1 · 有界挤压（Bounding）</strong>：假设编码器最后一层输出连续向量 <code>u = [1.20, −0.45]</code>。先过 <code>f(u) = h · tanh(u) = 2 · tanh(u)</code> 将任意实数平滑压入 <code>(−2, +2)</code>：计算得 <code>tanh(1.20) ≈ 0.8337 → f₁ = 1.667</code>；<code>tanh(−0.45) ≈ −0.4219 → f₂ = −0.844</code>。</li>
-            <li><strong>Step 2 · 标量四舍五入取整（Rounding）</strong>：逐维独立执行 <code>q = round(f(u))</code>：<code>round(1.667) = +2</code>，<code>round(−0.844) = −1</code>（再除以半宽 <code>h = 2</code> 归一化至 <code>[−1, 1]</code> 即得离散 Token <code>z = [+1.0, −0.5]</code>）。注意：全程<strong>没有任何码本矩阵乘法、没有最近邻搜索、也不需要 EMA 更新或 Commitment Loss</strong>！只要编码器激活覆盖 <code>(−2, 2)</code>，网格刻度天然被均匀利用！</li>
-            <li><strong>Step 3 · 反向传播难题与 STE 魔术</strong>：<code>round(·)</code> 是阶跃函数，导数几乎处处为 <code>0</code>，PPO 的梯度怎么传回编码器？PyTorch 代码只写一行：<code>z_out = f(u) + (round(f(u)) − f(u)).detach()</code>！
+            <li><strong>Step 2 · 标量四舍五入取整（Rounding）</strong>：逐维独立执行 <code>q = round(f(u))</code>：<code>round(1.667) = +2</code>，<code>round(−0.844) = −1</code>（再除以半宽 <code>h = 2</code> 归一化至 <code>[−1, 1]</code> 即得离散 Token <code>z = [+1.0, −0.5]</code>）。注意：全程<strong>没有任何码本矩阵乘法、没有最近邻搜索、也不需要 EMA 更新或 Commitment Loss</strong>。只要编码器激活覆盖 <code>(−2, 2)</code>，网格刻度天然被均匀利用。</li>
+            <li><strong>Step 3 · 反向传播难题与 STE 魔术</strong>：<code>round(·)</code> 是阶跃函数，导数几乎处处为 <code>0</code>，PPO 的梯度怎么传回编码器？PyTorch 代码只写一行：<code>z_out = f(u) + (round(f(u)) − f(u)).detach()</code>。
               <ul>
                 <li><strong>前向数值</strong>：<code>f(u)</code> 与 <code>−f(u)</code> 抵消，送进控制解码器的严格等于离散值 <code>round(f(u)) = [+2, −1]</code>；</li>
-                <li><strong>反向导数</strong>：<code>.detach()</code> 括号项导数为 <code>0</code>，于是 <code>∂z_out / ∂u = ∂f(u) / ∂u = 2 · (1 − tanh²(u)) = [2×(1−0.8337²), 2×(1−0.4219²)] = [0.610, 1.644]</code>！PPO 算出的动作改进梯度乘以 <code>[0.610, 1.644]</code> 丝滑流回编码器权重，训练稳如磐石！</li>
+                <li><strong>反向导数</strong>：<code>.detach()</code> 括号项导数为 <code>0</code>，于是 <code>∂z_out / ∂u = ∂f(u) / ∂u = 2 · (1 − tanh²(u)) = [2×(1−0.8337²), 2×(1−0.4219²)] = [0.610, 1.644]</code>。PPO 算出的动作改进梯度乘以 <code>[0.610, 1.644]</code> 丝滑流回编码器权重，训练稳如磐石。</li>
               </ul>
             </li>
           </ul>
@@ -193,7 +194,7 @@
           </div>
           <div class="sub-panel">
             <div class="sub-title">轴二 &amp; 轴三：42M 深层网络 × 128 卡大批量 PPO</div>
-            <p style="margin:0;font-size:12.4px;">以往人形策略多用 3 层 <code>[512, 256, 128]</code> 小网络，面对 1 亿帧多样性严重欠拟合。SONIC 将参数量从 <code>1.2M → 16M → 42M</code> 三级拉升：核心<strong>控制解码器 <code>𝒟_c</code> 与特权 Critic 均采用 8 层超宽 MLP <code>[4096, 4096, 2048, 2048, 1024, 1024, 512, 512]</code></strong>，三路编码器与重构解码器为 4 层 <code>[2048, 1024, 512, 512]</code>。算力侧在 Isaac Lab 中从 <code>16 → 32 → 128</code> 张 GPU（每卡 <code>4,096</code> 环境，总计 <strong><code>524,288</code> 个并行机器人同时训练</strong>！）跑满 <code>50,000</code> 轮迭代（约 <code>21,000 GPU-h</code>，7 天），超大批量彻底压低了多模态 RL 的梯度方差。</p>
+            <p style="margin:0;font-size:12.4px;">以往人形策略多用 3 层 <code>[512, 256, 128]</code> 小网络，面对 1 亿帧多样性严重欠拟合。SONIC 将参数量从 <code>1.2M → 16M → 42M</code> 三级拉升：核心<strong>控制解码器 <code>𝒟_c</code> 与特权 Critic 均采用 8 层超宽 MLP <code>[4096, 4096, 2048, 2048, 1024, 1024, 512, 512]</code></strong>，三路编码器与重构解码器为 4 层 <code>[2048, 1024, 512, 512]</code>。算力侧在 Isaac Lab 中从 <code>16 → 32 → 128</code> 张 GPU（每卡 <code>4,096</code> 环境，总计 <strong><code>524,288</code> 个并行机器人同时训练</strong>）跑满 <code>50,000</code> 轮迭代（约 <code>21,000 GPU-h</code>，7 天），超大批量彻底压低了多模态 RL 的梯度方差。</p>
           </div>
         </div>
 
@@ -345,7 +346,7 @@
       <!-- CHAPTER 3 -->
       <section class="card" id="sec-math">
         <div class="sec-head">
-          <h2>3. 张量内存布局条与四大核心公式手把手推导</h2>
+          <h2>3. 张量内存布局条与四大核心公式推导</h2>
           <span class="badge badge-muted">原文 Eqs. (1)–(8) · Table S1–S3 · 100% 符号对账</span>
         </div>
 
@@ -466,7 +467,7 @@
               <tr>
                 <td><math><msub><mi>𝒟</mi><mi>c</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>𝒟</mi><mi>r</mi></msub></math></td>
                 <td class="num">8 层 MLP (994→29)<br/>4 层 MLP (64→640)</td>
-                <td><math><msub><mi>𝒟</mi><mi>c</mi></msub></math> 是真正上机运行的运动控制小脑；<math><msub><mi>𝒟</mi><mi>r</mi></msub></math> 是训练期“默写检查器”，当喂入人类 <math><msub><mi>z</mi><mi>h</mi></msub></math> 却要求默写出机器人 <math><msub><mi>g</mi><mi>r</mi></msub></math> 时，等于教会了网络<strong>隐式人→机运动重定向</strong>！</td>
+                <td><math><msub><mi>𝒟</mi><mi>c</mi></msub></math> 是实际部署的运动控制解码器；<math><msub><mi>𝒟</mi><mi>r</mi></msub></math> 是训练期辅助重建头，当输入人类 <math><msub><mi>z</mi><mi>h</mi></msub></math> 并监督其重建机器人参考轨迹 <math><msub><mi>g</mi><mi>r</mi></msub></math> 时，隐式完成<strong>人→机运动重定向</strong>对齐。</td>
               </tr>
               <tr>
                 <td><math><mi>ℒ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>λ</mi><mtext>recon</mtext></msub></math></td>
@@ -482,7 +483,7 @@
           <p style="margin:0 0 6px;">很多读者第一次看 Table 1B 都会震惊：<code>64</code> 维（加 14 维手共 <code>78</code> 维）和 <code>81</code> 维显式 SMPL 关节，数字维度几乎差不多，为什么在“捡易拉罐→走过去→单脚踩开垃圾桶踏板→投进桶”任务上，预测 SMPL 成功率是 <strong><code>0%</code></strong>，预测 FSQ Token 却高达 <strong><code>60%</code></strong>（三任务均值 <code>68% vs 27%</code>）？</p>
           <ul style="margin:0;">
             <li><strong>显式 81d SMPL 空间是一片“布满悬崖的欧氏荒原”</strong>：在 81 维连续关节角空间里，99.99% 的坐标组合都是“左脚插进右膝盖”或“重心悬空必摔”的物理非法姿态。VLA 在区区几百条遥操作轨迹上微调时不可避免有微小回归误差——左髋偏 3°、腰偏 4°，经过运动学链条逐级放大，末端脚掌就踩偏了垃圾桶踏板 8 厘米，甚至引发剧烈抽搐失衡。</li>
-            <li><strong>64d FSQ Token 空间是一座“处处合法的技能流形安全岛”</strong>：经过 1 亿帧动捕 + 21k GPU-h PPO 锤炼后，控制解码器 <code>𝒟_c</code> 已经把整个 64 维网格变成了高度结构化的“全身协同原语字典”。VLA 哪怕在某个维度上预测偏了 1 个离散格点，解码出来的依然是一套<strong>重心自洽、上下肢自动配平的自然人体动作</strong>，绝不会吐出反关节抖动！再加上 <code>ℒ_token + ℒ_cycle</code> 把 3-Point 与全身遥操作数据对齐到了同一片潜空间，VLA 学起来事半功倍。</li>
+            <li><strong>64d FSQ Token 空间是一座“处处合法的技能流形安全岛”</strong>：经过 1 亿帧动捕 + 21k GPU-h PPO 锤炼后，控制解码器 <code>𝒟_c</code> 已经把整个 64 维网格变成了高度结构化的“全身协同原语字典”。VLA 哪怕在某个维度上预测偏了 1 个离散格点，解码出来的依然是一套<strong>重心自洽、上下肢自动配平的自然人体动作</strong>，不会会吐出反关节抖动。再加上 <code>ℒ_token + ℒ_cycle</code> 把 3-Point 与全身遥操作数据对齐到了同一片潜空间，VLA 学起来事半功倍。</li>
           </ul>
         </div>
 
@@ -534,7 +535,7 @@
               <tr>
                 <td><math><mi>𝒦</mi><mo>,</mo><mspace width="0.2em"/><msubsup><mi>p</mi><mrow><mi>t</mi><mo>,</mo><mi>k</mi></mrow><mi>p</mi></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mi>p</mi><mrow><mi>t</mi><mo>,</mo><mi>k</mi></mrow><mi>g</mi></msubsup></math></td>
                 <td class="num">5 末端关键点；权重 <math><mn>2.0</mn></math></td>
-                <td>头、双腕、双踝集合 <math><mi>𝒦</mi></math> 的位置误差核带宽收窄至 <code>0.1 m</code>（比普通连杆严 3 倍、面积严 9 倍），专为 VR 操作和脚踩踏板打造毫米级末端精度！</td>
+                <td>头、双腕、双踝集合 <math><mi>𝒦</mi></math> 的位置误差核带宽收窄至 <code>0.1 m</code>（比普通连杆严 3 倍、面积严 9 倍），专为 VR 操作和脚踩踏板打造毫米级末端精度。</td>
               </tr>
               <tr>
                 <td><math><mi>𝒜</mi><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>q</mi><mo>¨</mo></mover><mrow><mi>t</mi><mo>,</mo><mi>k</mi></mrow></msub></math> 与五项惩罚</td>
@@ -557,7 +558,7 @@
 
         <div class="worked-box">
           <div class="worked-title">源码深挖算例：为什么必须设 β_cap = 200 封顶？不封顶会发生什么灾难？</div>
-          <p style="margin:0;">打开 <code>motion_lib_base.py</code> 第 2572 行注释，作者写明了血泪教训：训练后期全库 99.9% 的普通走路桶失败率已降到 <code>0.05%</code>（全库均值 <code>f̄ ≈ 0.1%</code>），但 611 小时动捕里难免漏网几十条重定向穿模、物理上<strong>根本不可能完成</strong>的坏帧，其失败率永远是 <code>100%</code>（是均值的 <strong><code>1,000 倍</code></strong>！）。如果不加 <code>β_cap = 200</code> 截断（封顶在 <code>200 × 0.1% = 20%</code>）且不留 <code>α_blend = 10%</code> 均匀采样底线，成千上万个环境就会被这几十条脏数据死死吸住白烧算力，同时因为不再练习普通走路而发生<strong>灾难性遗忘</strong>！</p>
+          <p style="margin:0;">打开 <code>motion_lib_base.py</code> 第 2572 行注释，作者写明了血泪教训：训练后期全库 99.9% 的普通走路桶失败率已降到 <code>0.05%</code>（全库均值 <code>f̄ ≈ 0.1%</code>），但 611 小时动捕里难免漏网几十条重定向穿模、物理上<strong>根本不可能完成</strong>的坏帧，其失败率永远是 <code>100%</code>（是均值的 <strong><code>1,000 倍</code></strong>）。如果不加 <code>β_cap = 200</code> 截断（封顶在 <code>200 × 0.1% = 20%</code>）且不留 <code>α_blend = 10%</code> 均匀采样底线，成千上万个环境就会被这几十条脏数据死死吸住白烧算力，同时因为不再练习普通走路而发生<strong>灾难性遗忘</strong>。</p>
         </div>
 
         <h3>3.3 公式组 3：生成式运动学规划器（4× 下采样掩码 Token 补全 · Eqs. 5–7）</h3>
@@ -665,7 +666,7 @@
               <tr>
                 <td><math><mi>c</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>c</mi><mtext>pos</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>c</mi><mtext>yaw</mtext></msub></math></td>
                 <td class="num"><math><mn>3.466</mn><mtext> s</mtext><msup><mrow></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup></math> vs <math><mn>13.863</mn><mtext> s</mtext><msup><mrow></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup></math></td>
-                <td>指数因子在 <math><mi>t</mi><mo>=</mo><mn>1</mn><mtext> s</mtext></math> 时：平移 <math><mo>exp</mo><mo>(</mo><mo>−</mo><mn>2.5</mn><mo>ln</mo><mn>2</mn><mo>)</mo><mo>=</mo><msup><mn>2</mn><mrow><mo>−</mo><mn>2.5</mn></mrow></msup><mo>≈</mo><mn>0.177</mn></math>，而航向 <math><mo>exp</mo><mo>(</mo><mo>−</mo><mn>10</mn><mo>ln</mo><mn>2</mn><mo>)</mo><mo>=</mo><msup><mn>2</mn><mrow><mo>−</mo><mn>10</mn></mrow></msup><mo>≈</mo><mn>0.00098</mn></math>——1 秒内转身已完成 99.9%，平移则保留顺滑惯性缓冲！</td>
+                <td>指数因子在 <math><mi>t</mi><mo>=</mo><mn>1</mn><mtext> s</mtext></math> 时：平移 <math><mo>exp</mo><mo>(</mo><mo>−</mo><mn>2.5</mn><mo>ln</mo><mn>2</mn><mo>)</mo><mo>=</mo><msup><mn>2</mn><mrow><mo>−</mo><mn>2.5</mn></mrow></msup><mo>≈</mo><mn>0.177</mn></math>，而航向 <math><mo>exp</mo><mo>(</mo><mo>−</mo><mn>10</mn><mo>ln</mo><mn>2</mn><mo>)</mo><mo>=</mo><msup><mn>2</mn><mrow><mo>−</mo><mn>10</mn></mrow></msup><mo>≈</mo><mn>0.00098</mn></math>——1 秒内转身已完成 99.9%，平移则保留顺滑惯性缓冲。</td>
               </tr>
               <tr>
                 <td><math><msub><mi>τ</mi><mtext>stop</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>K</mi><mi>p</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>K</mi><mi>d</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>q</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>q</mi><mo>˙</mo></mover></math></td>
@@ -688,13 +689,13 @@
           <div class="sub-panel">
             <div class="sub-title">两套互补的 VR 遥操作采集接口（共用同一潜空间）</div>
             <ul style="margin:0;font-size:12.4px;">
-              <li><strong>PICO 全身 VR 遥操作（走人类编码器 <code>ℰ_h</code>）</strong>：穿戴头显 + 双手柄 + <strong>双脚踝追踪器</strong>，实时传出 <code>87</code> 维流（<code>21×3</code> 身体 3D 关节 + <code>4</code> 根四元数 + <code>2×3</code> 手腕角 + <code>2×7</code> 灵巧手）。<strong>无需在线跑耗时的全身逆运动学（IK）重定向</strong>，直接喂给 <code>ℰ_h</code> 即可驱动机器人同步做单腿平衡、踩踏板、深蹲捡物！</li>
+              <li><strong>PICO 全身 VR 遥操作（走人类编码器 <code>ℰ_h</code>）</strong>：穿戴头显 + 双手柄 + <strong>双脚踝追踪器</strong>，实时传出 <code>87</code> 维流（<code>21×3</code> 身体 3D 关节 + <code>4</code> 根四元数 + <code>2×3</code> 手腕角 + <code>2×7</code> 灵巧手）。<strong>无需在线跑耗时的全身逆运动学（IK）重定向</strong>，直接喂给 <code>ℰ_h</code> 即可驱动机器人同步做单腿平衡、踩踏板、深蹲捡物。</li>
               <li><strong>轻量 3-Point VR 遥操作（走规划器 + 混合编码器 <code>ℰ_m</code>）</strong>：不绑脚踝追踪器，只戴头显拿双手柄即可随时随地采集桌面移动抓取数据（如 300 条苹果装盘轨迹，VLA 微调后达 <strong><code>90%</code></strong> 成功率）。</li>
             </ul>
           </div>
           <div class="sub-panel">
             <div class="sub-title">解锁“手足并用”全身移动操作（Foot-as-Manipulator）</div>
-            <p style="margin:0;font-size:12.4px;">以往人形 VLA（包括早期 GR00T Decoupled WBC）将身体劈成两半：下半身只管按速度走路，上半身独立做机械臂 IK——结果机器人<strong>弯不下腰捡地上的东西，更不可能抬起一只脚去踩垃圾桶踏板</strong>！在 SONIC 中，由于 <code>64</code> 维 FSQ Token 编码了包含双脚在内的完整全身动力学链条，GR00T N1.5 VLA 输出 <code>78</code> 维动作（<code>64d Token + 14d 双手关节</code>），在最难的<strong>“走向桌子→单手抓起易拉罐→走向垃圾桶→单腿金鸡独立同时另一只脚精准踩下踏板掀开桶盖→单手把罐投进桶内”</strong>五连招任务上取得了 <strong><code>60%</code></strong> 全自主成功率（5 类任务平均成功率 <strong><code>75%</code></strong>）。</p>
+            <p style="margin:0;font-size:12.4px;">以往人形 VLA（包括早期 GR00T Decoupled WBC）将身体劈成两半：下半身只管按速度走路，上半身独立做机械臂 IK——结果机器人<strong>弯不下腰捡地上的东西，更不可能抬起一只脚去踩垃圾桶踏板</strong>。在 SONIC 中，由于 <code>64</code> 维 FSQ Token 编码了包含双脚在内的完整全身动力学链条，GR00T N1.5 VLA 输出 <code>78</code> 维动作（<code>64d Token + 14d 双手关节</code>），在最难的<strong>“走向桌子→单手抓起易拉罐→走向垃圾桶→单腿金鸡独立同时另一只脚精准踩下踏板掀开桶盖→单手把罐投进桶内”</strong>五连招任务上取得了 <strong><code>60%</code></strong> 全自主成功率（5 类任务平均成功率 <strong><code>75%</code></strong>）。</p>
           </div>
         </div>
 
@@ -743,9 +744,9 @@
           </div>
 
           <div class="sub-panel">
-            <div class="sub-title">读图抓出的两个硬核物理真相（Fig. 2H &amp; Fig. 2K）</div>
+            <div class="sub-title">读图抓出的两个关键物理真相（Fig. 2H &amp; Fig. 2K）</div>
             <ul style="margin:0;font-size:12.3px;">
-              <li><strong>Fig. 2H 的速度交叉现象</strong>：在低速区（<code>≤ 2.0 m/s</code>），专项微调的 OpenHomie（蓝线）其实更贴近理想虚线；超过 <code>2.0 m/s</code> 后 OpenHomie 直接摔倒崩溃（存活率掉到 0%），而 SONIC（橙线）稳稳不摔（总存活率 <code>98.5% vs 43.0%</code>），但<strong>自动把真实跑速钳制在 <code>~2.0 m/s</code> 安全上限内</strong>——宁可跑慢一点也绝不摔机！</li>
+              <li><strong>Fig. 2H 的速度交叉现象</strong>：在低速区（<code>≤ 2.0 m/s</code>），专项微调的 OpenHomie（蓝线）其实更贴近理想虚线；超过 <code>2.0 m/s</code> 后 OpenHomie 直接摔倒崩溃（存活率掉到 0%），而 SONIC（橙线）稳稳不摔（总存活率 <code>98.5% vs 43.0%</code>），但<strong>自动把真实跑速钳制在 <code>~2.0 m/s</code> 安全上限内</strong>——宁可跑慢一点也绝不摔机。</li>
               <li><strong>Fig. 2K 的足部 Sim-to-Real 裂谷</strong>：124 段真机测试整体仅差 <code>3.4 mm</code>（22.3 → 25.7 mm），上肢几乎重合（21.8 vs 22.2 mm），唯独<strong>双脚误差从 29.0 mm 飙升至 53.7 mm（+85%）</strong>——因为脚底直接承受地面冲击、摩擦滑移与传动间隙。</li>
             </ul>
           </div>
@@ -835,13 +836,13 @@
             <div class="sub-title">Trick 1 &amp; 2：0.01 重构降权 + 三大隐藏数据增强</div>
             <ul style="margin:0;font-size:12.3px;">
               <li><strong>重构系数 <code>0.01</code></strong>：论文 Eq. (1) 把四项损失直接用加号相连；实际上 <code>g1_recon</code> 维度是 640d，<code>g1_recon_and_all_latent.yaml</code> 将其乘以 <strong><code>0.01</code></strong> 压小两个数量级，确保 PPO 奖励与 <code>1.0</code> 权重的潜空间对齐占主导。</li>
-              <li><strong>50% 上下肢拼接增强 + 静态定格增强 + 虚拟头偏移</strong>（<code>sonic_release.yaml</code>）：① <code>cat_upper_body_poses: true (prob=0.5)</code> 随机把挥手/抓握上肢嫁接到跑步/深蹲下肢上，凭空创造海量“边走边操作”组合样本；② <code>freeze_frame_aug: true</code> 随机把运动序列定格成静止帧，防止遥操作员停手发呆时机器人原地踏步晃动；③ G1 脖子无动捕关节，5 关键点里的“头”实为 <code>torso_link + [0, 0, +0.5 m]</code> 刚体偏移！</li>
+              <li><strong>50% 上下肢拼接增强 + 静态定格增强 + 虚拟头偏移</strong>（<code>sonic_release.yaml</code>）：① <code>cat_upper_body_poses: true (prob=0.5)</code> 随机把挥手/抓握上肢嫁接到跑步/深蹲下肢上，凭空创造海量“边走边操作”组合样本；② <code>freeze_frame_aug: true</code> 随机把运动序列定格成静止帧，防止遥操作员停手发呆时机器人原地踏步晃动；③ G1 脖子无动捕关节，5 关键点里的“头”实为 <code>torso_link + [0, 0, +0.5 m]</code> 刚体偏移。</li>
             </ul>
           </div>
           <div class="sub-panel">
             <div class="sub-title">Trick 3 &amp; 4：三套实战 Checkpoint 变体 + 本体噪声真值</div>
             <ul style="margin:0;font-size:12.3px;">
-              <li><strong>不止一个模型！仓库发布三套差异化权重</strong>：① <code>Default</code>（10 帧 / <code>200 ms</code> 前瞻，<code>step5</code>）；② <strong><code>low_latency</code> 版</strong>（将 SMPL 前瞻砍半再砍半至 <strong>4 帧 / <code>80 ms</code></strong>，<code>step1</code> 采样，专为高灵敏遥操作与实时 VLA 打造）；③ <strong><code>sonic_v1_1</code> 版</strong>（引入机器人航向归一化朝向 + <code>randomize_wrist_poses: true</code>，并在部署脚本中对左右脚踝俯仰电机 <code>4, 10</code> 开启 <code>--motor-kp-scale 4,10=1.5</code>，根治长时间遥操作偏航漂移与手腕跟踪软塌）及第 4 路 <code>soma_mlp</code> 编码器。</li>
+              <li><strong>不止一个模型。仓库发布三套差异化权重</strong>：① <code>Default</code>（10 帧 / <code>200 ms</code> 前瞻，<code>step5</code>）；② <strong><code>low_latency</code> 版</strong>（将 SMPL 前瞻砍半再砍半至 <strong>4 帧 / <code>80 ms</code></strong>，<code>step1</code> 采样，专为高灵敏遥操作与实时 VLA 打造）；③ <strong><code>sonic_v1_1</code> 版</strong>（引入机器人航向归一化朝向 + <code>randomize_wrist_poses: true</code>，并在部署脚本中对左右脚踝俯仰电机 <code>4, 10</code> 开启 <code>--motor-kp-scale 4,10=1.5</code>，根治长时间遥操作偏航漂移与手腕跟踪软塌）及第 4 路 <code>soma_mlp</code> 编码器。</li>
               <li><strong>补齐论文漏印的本体噪声表</strong>（<code>local_dir_hist.yaml</code>）：<code>gravity ±0.05</code>、<code>base_ang_vel ±0.2 rad/s</code>、<code>joint_pos ±0.01 rad</code>、<code>joint_vel ±0.5 rad/s</code>，历史动作无噪。</li>
             </ul>
           </div>

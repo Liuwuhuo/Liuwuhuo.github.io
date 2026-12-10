@@ -36,17 +36,25 @@ DUMMY_LOOP_INDICES = {"t", "i", "j", "k", "b", "c", "e", "m", "n"}
 BANNED_HYPE_PHRASES = ("从零读懂", "神来之笔", "拍案叫绝", "一文打通", "零基础", "小白", "硬核", "见证奇迹")
 MATH_REQUIRED_ARCHETYPES = {"paper", "monograph"}
 VALID_ARCHETYPES = {"paper", "monograph", "survey", "codebase", "fieldnote"}
+# Explicitly deferred legacy monographs (queued for textbook-blog rewrite; never silently bypassed)
+DEFERRED_STYLE_NOTES = {
+    "notes/quantum/quantum-computing-guide.html",
+    "notes/world-model/world-models-guide.html",
+}
 
 
 def audit_file(path: Path) -> list[str]:
     rel = path.relative_to(ROOT).as_posix()
     txt = path.read_text(encoding="utf-8")
     errors: list[str] = []
+    is_deferred = rel in DEFERRED_STYLE_NOTES
 
     if "<style>" in txt:
         errors.append(f"{rel}: contains inline <style>; move shared classes to assets/note.css")
     if "localStorage.getItem(\"theme\")" not in txt[:2200]:
         errors.append(f"{rel}: missing anti-FOUC theme snippet in <head>")
+    elif not is_deferred and 'setAttribute("data-theme", "dark")' not in txt[:2200]:
+        errors.append(f"{rel}: anti-FOUC theme snippet must set explicit dark fallback")
     if "../../assets/note.css" not in txt or "../../assets/note.js" not in txt:
         errors.append(f"{rel}: missing shared ../../assets/note.css or ../../assets/note.js")
 
@@ -115,24 +123,24 @@ def audit_file(path: Path) -> list[str]:
         cat_val = cat_m.group(1).strip().lower() if cat_m else ""
         archetype = "survey" if cat_val == "surveys" else ("fieldnote" if cat_val == "notes" else "paper")
 
-    if 'class="tech-doc"' in txt:
+    if not is_deferred:
         prose_only = re.sub(r"<(pre|code|script|svg)\b[^>]*>.*?</\1>", "", txt, flags=re.S | re.I)
         excl_cnt = prose_only.count("！")
         if excl_cnt > 0:
-            errors.append(f"{rel}: tech-doc mode forbids Chinese exclamation marks ('！') in prose, found {excl_cnt}")
-        if 'class="kpi-grid"' in txt:
-            errors.append(f"{rel}: tech-doc mode forbids poster .kpi-grid in hero")
+            errors.append(f"{rel}: prose forbids Chinese exclamation marks ('！'), found {excl_cnt}")
         for phrase in BANNED_HYPE_PHRASES:
             if phrase in prose_only:
-                errors.append(f"{rel}: tech-doc mode forbids pop-science cliché '{phrase}'")
+                errors.append(f"{rel}: prose forbids pop-science/hype cliché '{phrase}'")
+        if 'class="tech-doc"' in txt and 'class="kpi-grid"' in txt:
+            errors.append(f"{rel}: tech-doc mode forbids poster .kpi-grid in hero")
 
     layout_m = re.search(r'<meta\s+name="math-layout"\s+content="([^"]+)"', txt, re.I)
     math_layout = layout_m.group(1).strip().lower() if layout_m else "paired"
-    if math_layout == "inline":
-        math_boxes = re.findall(r'<div class="math-box">', txt)
-        if len(math_boxes) < 4:
-            errors.append(f"{rel}: math-layout='inline' requires >= 4 .math-box blocks, got {len(math_boxes)}")
+    if math_layout not in {"paired", "progressive"}:
+        errors.append(f"{rel}: unsupported math-layout='{math_layout}' (only 'paired' or 'progressive' allowed)")
         return errors
+    if archetype == "monograph" and not is_deferred and math_layout != "progressive":
+        errors.append(f"{rel}: monograph must declare math-layout='progressive', got '{math_layout}'")
 
     if math_layout == "progressive":
         box_spans = [m.span() for m in re.finditer(r'<div class="math-box">.*?</div>\s*(?:</div>)?', txt, re.S)]
@@ -232,7 +240,12 @@ def main() -> int:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    print(f"AUDIT PASSED: {len(files)} HTML notes verified (0 dangling symbols, 1:1 tables, clean UI).")
+    deferred_cnt = sum(1 for f in files if f.relative_to(ROOT).as_posix() in DEFERRED_STYLE_NOTES)
+    print(
+        f"AUDIT PASSED: {len(files)} HTML notes verified "
+        f"(0 dangling symbols, 0 banned hype/exclamation marks on active notes; "
+        f"{deferred_cnt} legacy monographs explicitly deferred)."
+    )
     return 0
 
 

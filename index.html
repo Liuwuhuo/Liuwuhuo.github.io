@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Liuwuhuo · 具身智能与数值最优化技术库</title>
+  <title>Liuwuhuo · 具身智能、控制优化与前沿论文技术库</title>
   <script>
     (function () {
       var s = localStorage.getItem("theme");
@@ -15,45 +15,47 @@
   </script>
   <style>
     :root {
-      --bg: #fafafa;
+      --bg: #ffffff;
       --surface: #ffffff;
-      --surface-2: #f4f4f5;
-      --text: #09090b;
-      --muted: #71717a;
-      --border: #e4e4e7;
+      --surface-2: #f6f7f9;
+      --text: #111827;
+      --text-2: #374151;
+      --muted: #6b7280;
+      --border: #e5e7eb;
       --accent: #2563eb;
-      --accent-soft: rgba(37, 99, 235, 0.09);
+      --accent-soft: rgba(37, 99, 235, 0.08);
       --green: #059669;
-      --green-soft: rgba(5, 150, 105, 0.10);
+      --green-soft: rgba(5, 150, 105, 0.09);
       --purple: #7c3aed;
-      --purple-soft: rgba(124, 58, 237, 0.10);
+      --purple-soft: rgba(124, 58, 237, 0.09);
       --amber: #d97706;
-      --amber-soft: rgba(217, 119, 6, 0.11);
-      --tag-bg: rgba(37, 99, 235, 0.08);
+      --amber-soft: rgba(217, 119, 6, 0.10);
+      --tag-bg: rgba(37, 99, 235, 0.07);
       --tag-fg: #1d4ed8;
-      --shadow: 0 1px 2px rgba(9, 9, 11, 0.05);
+      --shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
       --radius: 10px;
-      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     [data-theme="dark"] {
-      --bg: #0a0a0c;
-      --surface: #111114;
-      --surface-2: #18181c;
-      --text: #f4f4f5;
-      --muted: #a1a1aa;
-      --border: #26262c;
-      --accent: #3b82f6;
-      --accent-soft: rgba(59, 130, 246, 0.14);
+      --bg: #0c0d10;
+      --surface: #111217;
+      --surface-2: #171920;
+      --text: #eceef2;
+      --text-2: #c9cdd6;
+      --muted: #9096a4;
+      --border: #262933;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.12);
       --green: #34d399;
-      --green-soft: rgba(52, 211, 153, 0.14);
+      --green-soft: rgba(52, 211, 153, 0.12);
       --purple: #a78bfa;
-      --purple-soft: rgba(167, 139, 250, 0.14);
+      --purple-soft: rgba(167, 139, 250, 0.12);
       --amber: #fbbf24;
-      --amber-soft: rgba(251, 191, 36, 0.14);
-      --tag-bg: rgba(59, 130, 246, 0.12);
-      --tag-fg: #60a5fa;
-      --shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+      --amber-soft: rgba(251, 191, 36, 0.12);
+      --tag-bg: rgba(96, 165, 250, 0.11);
+      --tag-fg: #93c5fd;
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
     }
     * { box-sizing: border-box; }
     body {
@@ -61,64 +63,140 @@
       font-family: var(--font-sans);
       background: var(--bg);
       color: var(--text);
-      line-height: 1.6;
+      line-height: 1.65;
       -webkit-font-smoothing: antialiased;
     }
     .wrap {
-      max-width: 1040px;
+      max-width: 1060px;
       margin: 0 auto;
-      padding: 28px 20px 64px;
+      padding: 36px 24px 72px;
     }
+
+    /* Header & Research Positioning */
     header {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
-      gap: 16px;
-      padding-bottom: 20px;
+      gap: 20px;
+      padding-bottom: 24px;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 20px;
+      margin-bottom: 24px;
+    }
+    .brand-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 6px;
     }
     .brand h1 {
-      margin: 0 0 6px;
-      font-size: 24px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
+      margin: 0 0 8px;
+      font-size: 27px;
+      font-weight: 750;
+      letter-spacing: -0.022em;
+      line-height: 1.25;
     }
     .brand p {
       margin: 0;
       color: var(--muted);
-      font-size: 14px;
+      font-size: 14.5px;
+      max-width: 680px;
+      line-height: 1.65;
     }
     .header-actions {
       display: flex;
       align-items: center;
       gap: 8px;
       flex-shrink: 0;
+      padding-top: 4px;
     }
     .btn {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 7px 12px;
+      padding: 7px 13px;
       border-radius: 8px;
       border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
+      background: var(--surface-2);
+      color: var(--text-2);
       font-size: 13px;
+      font-weight: 500;
       cursor: pointer;
       text-decoration: none;
-      transition: border-color 0.15s, background 0.15s;
+      transition: border-color 0.15s, color 0.15s;
     }
     .btn:hover { border-color: var(--accent); color: var(--accent); }
 
+    /* Curriculum Track (Textbook-style Reading Path) */
+    .track-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      margin-bottom: 24px;
+    }
+    .track-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .track-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: 0.01em;
+    }
+    .track-sub {
+      font-size: 12.2px;
+      color: var(--muted);
+    }
+    .track-steps {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .track-step {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      text-decoration: none;
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .track-step:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .track-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+    .track-name {
+      font-size: 13.5px;
+      font-weight: 650;
+      color: var(--text);
+      line-height: 1.35;
+    }
+    .track-desc {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    /* Controls */
     .controls {
       display: flex;
       flex-direction: column;
       gap: 12px;
-      margin-bottom: 26px;
+      margin-bottom: 28px;
     }
-
-    /* Segmented Type Tabs (体裁一级分区栏) */
     .type-row {
       display: flex;
       align-items: center;
@@ -139,12 +217,12 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 6px 13px;
+      padding: 6px 14px;
       border-radius: 7px;
       border: none;
       background: transparent;
       color: var(--muted);
-      font-size: 13px;
+      font-size: 13.5px;
       font-weight: 500;
       cursor: pointer;
       transition: all 0.15s;
@@ -154,7 +232,7 @@
     .type-tab.active {
       background: var(--surface);
       color: var(--text);
-      font-weight: 600;
+      font-weight: 650;
       box-shadow: var(--shadow);
     }
     .type-dot {
@@ -171,7 +249,7 @@
     .type-cnt {
       font-family: var(--font-mono);
       font-size: 11.5px;
-      opacity: 0.8;
+      opacity: 0.78;
     }
 
     .search-row {
@@ -187,22 +265,21 @@
     }
     .search-box input {
       width: 100%;
-      padding: 9px 14px;
-      border-radius: 10px;
+      padding: 10px 14px;
+      border-radius: 9px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
-      font-size: 13.5px;
+      font-size: 14px;
       outline: none;
     }
     .search-box input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
     .stats {
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--muted);
       white-space: nowrap;
     }
 
-    /* Domain Pills (研究方向二级筛选栏) */
     .filter-bar {
       display: flex;
       align-items: center;
@@ -210,7 +287,7 @@
       flex-wrap: wrap;
     }
     .filter-lbl {
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 600;
       color: var(--muted);
       margin-right: 2px;
@@ -222,12 +299,12 @@
       gap: 7px;
     }
     .pill {
-      padding: 4px 11px;
+      padding: 4px 12px;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--muted);
-      font-size: 12.5px;
+      font-size: 12.8px;
       cursor: pointer;
       transition: all 0.15s;
       white-space: nowrap;
@@ -250,12 +327,12 @@
     .sections-stack {
       display: flex;
       flex-direction: column;
-      gap: 32px;
+      gap: 36px;
     }
     .group-sec {
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 16px;
     }
     .group-head {
       display: flex;
@@ -263,7 +340,7 @@
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
-      padding-bottom: 9px;
+      padding-bottom: 10px;
       border-bottom: 1px solid var(--border);
     }
     .group-title-wrap {
@@ -274,10 +351,10 @@
     }
     .group-bar {
       width: 4px;
-      height: 17px;
+      height: 18px;
       border-radius: 3px;
       flex-shrink: 0;
-      transform: translateY(2px);
+      transform: translateY(1px);
     }
     .bar-monograph { background: var(--green); }
     .bar-survey { background: var(--purple); }
@@ -286,19 +363,19 @@
     .bar-fieldnote { background: var(--muted); }
     .group-title {
       margin: 0;
-      font-size: 17px;
+      font-size: 18px;
       font-weight: 700;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.012em;
     }
     .group-sub {
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--muted);
     }
     .group-count {
       font-family: var(--font-mono);
       font-size: 12px;
       color: var(--muted);
-      padding: 2px 9px;
+      padding: 2px 10px;
       border-radius: 999px;
       background: var(--surface-2);
       border: 1px solid var(--border);
@@ -307,7 +384,7 @@
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(315px, 1fr));
       gap: 16px;
     }
     .card {
@@ -316,7 +393,7 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 18px;
+      padding: 20px;
       box-shadow: var(--shadow);
       transition: border-color 0.15s, transform 0.15s;
     }
@@ -332,12 +409,13 @@
       gap: 6px;
       font-size: 12px;
       color: var(--muted);
-      margin-bottom: 9px;
+      margin-bottom: 10px;
     }
     .card-date {
       white-space: nowrap;
       flex-shrink: 0;
       font-variant-numeric: tabular-nums;
+      font-family: var(--font-mono);
     }
     .meta-badges {
       display: flex;
@@ -346,7 +424,7 @@
       flex-wrap: wrap;
     }
     .arch-badge {
-      padding: 2px 7px;
+      padding: 2px 8px;
       border-radius: 5px;
       font-size: 11.5px;
       font-weight: 700;
@@ -363,15 +441,16 @@
       border-radius: 5px;
       background: var(--surface-2);
       border: 1px solid var(--border);
-      color: var(--text);
+      color: var(--text-2);
       font-size: 11.5px;
       font-weight: 500;
     }
     .card-title {
-      margin: 0 0 8px;
-      font-size: 15.8px;
+      margin: 0 0 9px;
+      font-size: 16.5px;
       font-weight: 700;
       line-height: 1.42;
+      letter-spacing: -0.01em;
     }
     .card-title a {
       color: var(--text);
@@ -379,16 +458,17 @@
     }
     .card-title a:hover { color: var(--accent); }
     .card-summary {
-      margin: 0 0 12px;
-      font-size: 13.3px;
+      margin: 0 0 13px;
+      font-size: 13.8px;
       color: var(--muted);
+      line-height: 1.62;
       flex: 1;
     }
     .tags {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
-      margin-bottom: 12px;
+      margin-bottom: 13px;
     }
     .tag {
       padding: 2px 8px;
@@ -403,9 +483,9 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding-top: 10px;
+      padding-top: 11px;
       border-top: 1px dashed var(--border);
-      font-size: 12.5px;
+      font-size: 12.8px;
     }
     .card-links {
       display: flex;
@@ -414,7 +494,7 @@
       flex-wrap: wrap;
     }
     .deep-link {
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 999px;
       background: var(--accent-soft);
       color: var(--accent);
@@ -424,11 +504,11 @@
     .card-links a {
       color: var(--accent);
       text-decoration: none;
-      font-weight: 500;
+      font-weight: 600;
       white-space: nowrap;
     }
-    .card-monograph .card-links a { color: var(--green); font-weight: 600; }
-    .card-survey .card-links a { color: var(--purple); font-weight: 600; }
+    .card-monograph .card-links a { color: var(--green); }
+    .card-survey .card-links a { color: var(--purple); }
     .card-links a:hover { text-decoration: underline; }
     .arxiv-code {
       font-family: var(--font-mono);
@@ -436,8 +516,8 @@
       color: var(--muted);
     }
     details.toc-preview {
-      margin-bottom: 10px;
-      font-size: 12px;
+      margin-bottom: 11px;
+      font-size: 12.5px;
       color: var(--muted);
     }
     details.toc-preview summary {
@@ -459,8 +539,8 @@
       border-radius: var(--radius);
     }
     footer {
-      margin-top: 44px;
-      padding-top: 16px;
+      margin-top: 48px;
+      padding-top: 18px;
       border-top: 1px solid var(--border);
       font-size: 12.5px;
       color: var(--muted);
@@ -470,9 +550,14 @@
       gap: 8px;
     }
 
+    @media (max-width: 820px) {
+      .track-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     @media (max-width: 640px) {
+      .wrap { padding: 24px 16px 56px; }
       header { flex-direction: column; align-items: stretch; gap: 12px; }
       .header-actions { justify-content: flex-start; }
+      .track-steps { grid-template-columns: 1fr; }
       .type-tabs { width: 100%; }
       .type-tab { flex: 1; justify-content: center; padding: 6px 9px; font-size: 12.5px; }
       .group-sub { display: none; }
@@ -483,14 +568,44 @@
   <div class="wrap">
     <header>
       <div class="brand">
-        <h1>Liuwuhuo · 技术专题与论文精读库</h1>
-        <p>具身智能 · 世界模型 · 机器人控制 · 滤波估计 · 数值优化 · 量子计算 — 原生 MathML 公式 + 数值推导算例 + SVG 架构图</p>
+        <div class="brand-eyebrow">EMBODIED AI · OPTIMAL CONTROL · STATE ESTIMATION · WORLD MODELS</div>
+        <h1>Liuwuhuo · 技术专题与前沿论文精读库</h1>
+        <p>面向机器人与 AI 工程师的个人技术笔记库：<strong>技术专题</strong>采用教科书分章骨架与长文博客写法，从物理直觉到完整矩阵推导与本机实测；<strong>论文与工程解读</strong>坚持一手 TeX 与开源源码交叉对账，直击核心机制、定量基准与失效边界。</p>
       </div>
       <div class="header-actions">
-        <a class="btn" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">RoboLibrary</a>
+        <a class="btn" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">RoboLibrary 论文池</a>
         <button class="btn" id="themeToggle" type="button">切换主题</button>
       </div>
     </header>
+
+    <section class="track-box" aria-label="核心基础专题阅读路径">
+      <div class="track-head">
+        <span class="track-title">核心基础专题主线（按前置依赖顺次阅读）</span>
+        <span class="track-sub">数值优化 → 状态估计 → 最优控制 → 具身全身控制与世界模型</span>
+      </div>
+      <div class="track-steps">
+        <a class="track-step" href="notes/optimization/classical-optimization-qp-guide.html">
+          <span class="track-num">VOL.01 · OPTIMIZATION</span>
+          <span class="track-name">数值最优化与二次规划 QP</span>
+          <span class="track-desc">二次型条件数、KKT 对偶、三大求解器与 SQP</span>
+        </a>
+        <a class="track-step" href="notes/estimation/filtering-kalman-estimation-guide.html">
+          <span class="track-num">VOL.02 · ESTIMATION</span>
+          <span class="track-name">卡尔曼滤波与递推状态估计</span>
+          <span class="track-desc">1 kHz 伺服测速、交叉协方差、ℝⁿ 最优性推导与 C++ 实现</span>
+        </a>
+        <a class="track-step" href="notes/control/optimization-qp-mpc-guide.html">
+          <span class="track-num">VOL.03 · CONTROL</span>
+          <span class="track-name">LQR、MPC 与机器人全身控制</span>
+          <span class="track-desc">Riccati 对偶、线性约束 MPC、非线性轨迹优化与 WQP/HQP</span>
+        </a>
+        <a class="track-step" href="notes/surveys/humanoid-motion-tracking-world-models.html">
+          <span class="track-num">VOL.04 · EMBODIED</span>
+          <span class="track-name">人形动作跟踪与可微世界模型</span>
+          <span class="track-desc">从 Model-Free RL 到可微世界模型 BPTT 的三代演进</span>
+        </a>
+      </div>
+    </section>
 
     <section class="controls">
       <div class="type-row">
@@ -511,7 +626,7 @@
     <main id="notesContainer" class="sections-stack"></main>
 
     <footer>
-      <span>由纯静态 HTML + Python stdlib 索引构建，零外部 CDN 依赖</span>
+      <span>纯静态 HTML + 原生 MathML + Python stdlib 索引构建，零外部 CDN 依赖</span>
       <span id="updatedText"></span>
     </footer>
   </div>
@@ -538,8 +653,8 @@
         monograph: {
           tab: "技术专题",
           badge: "专题",
-          title: "深度技术专题",
-          sub: "跨方向体系讲义 · 核心方程链与从上到下一例贯通数值推演",
+          title: "技术专题（教科书骨架 · 长文博客）",
+          sub: "单篇打穿核心机制 · 物理直觉、完整无跳步推导与本机实测基准",
           action: "阅读专题 →",
         },
         survey: {
@@ -553,7 +668,7 @@
           tab: "论文精读",
           badge: "论文",
           title: "前沿论文精读",
-          sub: "一手 TeX / 源码交叉对账 ·「精华提炼 ↔ 深度解读」双版本互跳",
+          sub: "一手 TeX 与源码交叉对账 · 核心架构、定量评测与失效边界",
           action: "阅读精读 →",
         },
         codebase: {
@@ -594,6 +709,29 @@
 
       function getArch(n) {
         return ARCH_META[n.archetype] ? n.archetype : "paper";
+      }
+
+      function loadHashState() {
+        const raw = (window.location.hash || "").replace(/^#/, "");
+        if (!raw) return;
+        const params = new URLSearchParams(raw);
+        if (params.get("type")) activeType = params.get("type");
+        if (params.get("cat")) activeCat = params.get("cat");
+        if (params.get("q")) {
+          query = params.get("q");
+          searchEl.value = query;
+        }
+      }
+
+      function syncHashState() {
+        const params = new URLSearchParams();
+        if (activeType !== "all") params.set("type", activeType);
+        if (activeCat !== "all") params.set("cat", activeCat);
+        if (query.trim()) params.set("q", query.trim());
+        const nextHash = params.toString() ? "#" + params.toString() : "";
+        if (window.location.hash !== nextHash) {
+          history.replaceState(null, "", nextHash || window.location.pathname + window.location.search);
+        }
       }
 
       function matchesQuery(n, q) {
@@ -682,7 +820,7 @@
       function renderCard(n) {
         const arch = getArch(n);
         const meta = ARCH_META[arch];
-        const tagsHtml = (n.tags || []).map((t) =>
+        const tagsHtml = (n.tags || []).slice(0, 6).map((t) =>
           `<span class="tag" data-tag="${esc(t)}">${esc(t)}</span>`
         ).join("");
         const tocHtml = (n.headings && n.headings.length) ? `
@@ -734,7 +872,7 @@
 
         const deepTotal = filtered.filter((n) => Boolean(n.deepPath)).length;
         const pageTotal = filtered.length + deepTotal;
-        statsEl.textContent = `显示 ${filtered.length} 项（共 ${pageTotal} 页 HTML）`;
+        statsEl.textContent = `显示 ${filtered.length} 项（共 ${pageTotal} 页）`;
 
         if (!filtered.length) {
           containerEl.innerHTML = `<div class="empty">没有匹配的专题或论文，可切换顶部体裁/方向标签或清空搜索词。</div>`;
@@ -780,6 +918,7 @@
       }
 
       function renderAll() {
+        syncHashState();
         renderTypeTabs();
         renderPills();
         renderNotes();
@@ -790,6 +929,7 @@
         if (data && data.generatedAt) {
           updatedEl.textContent = `索引更新于 ${data.generatedAt}`;
         }
+        loadHashState();
         renderAll();
       }
 

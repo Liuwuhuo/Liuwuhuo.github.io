@@ -8,7 +8,7 @@
   <meta name="description" content="从现代最优控制与模型预测控制（MPC）理论主线出发：先阐明离散时间 LQR 的动态规划逆向 Riccati O(N) 与批处理状态消元 O(N³) 双重等价结构及其与卡尔曼滤波的对偶性，再分析线性约束 MPC 的前瞻制动、DARE 终端李雅普诺夫稳定担保与软约束松弛，进而对比非线性轨迹优化三大范式（DDP/iLQR、直接配点、Multiple Shooting Gauss-Newton SQP-RTI）及 HPIPM 部分凝聚耗时交叉律，最后以机器人双频分层控制（质心 MPC + 全身动力学 WQP/HQP）进行本机闭环实测验证。" />
   <meta name="category" content="control" />
   <meta name="archetype" content="monograph" />
-  <meta name="math-layout" content="inline" />
+  <meta name="math-layout" content="progressive" />
   <meta name="tags" content="Optimal Control, LQR, MPC, iLQR, DDP, Direct Collocation, SQP-RTI, HPIPM, Condensing, Whole-Body Control, WQP, HQP" />
   <meta name="date" content="2026-12-09" />
   <meta name="arxiv" content="none" />
@@ -19,6 +19,7 @@
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
@@ -49,17 +50,19 @@
 
     <article>
       <header class="hero">
-        <div class="doc-eyebrow">TECHNICAL NOTE · OPTIMAL CONTROL, MPC &amp; WHOLE-BODY QP · BENCHMARKED ON i7-13700KF</div>
+        <div class="doc-eyebrow">OPTIMAL CONTROL MONOGRAPH · LQR, MPC, TRAJECTORY OPTIMIZATION &amp; WHOLE-BODY QP</div>
         <h1>最优控制与模型预测控制（MPC）：从 LQR 双重解法、非线性轨迹优化到机器人全身控制 QP</h1>
-        <p class="doc-abstract">现代反馈控制面对的核心工程矛盾，是如何在多变量强耦合动力学与执行器物理饱和、环境安全边界之间做出实时最优权衡。围绕这一命题，最优控制学科形成了清晰的四层递进架构：第一层是无约束<strong>线性二次型调节器（<code>LQR</code>）</strong>，它在数学上同时具备“Bellman 逆向 Riccati 递推 <code>O(N)</code>”与“批处理状态消元稠密二次型 <code>O(N<sup>3</sup>)</code>”两种等价形态，埋下了后续所有稀疏与凝聚求解器的结构种子；第二层是<strong>线性模型预测控制（<code>Linear MPC</code>）</strong>，将硬限幅与安全边界显式纳入滚动凸二次规划（<code>QP</code>），并以无限视界代数 Riccati 方程（<code>DARE</code>）作为终端代价保证闭环李雅普诺夫稳定；第三层是<strong>非线性轨迹优化与实时迭代（<code>DDP/iLQR</code>、<code>Direct Collocation</code>、<code>Multiple Shooting SQP-RTI + HPIPM</code>）</strong>；第四层则是复杂高自由度系统的瞬时执行层，将顶层轨迹指令通过微分逆运动学（<code>Diff-IK</code>）或全身动力学二次规划（软加权 <code>WQP</code> 与严格零空间级联 <code>HQP</code>）映射为执行器力矩。本文先从通用最优控制与 MPC 原理切入，再以本机（<code>13th Gen Intel(R) Core(TM) i7-13700KF</code>）状态凝聚耗时交叉实验与足式机器人双频抗推闭环作为实测验证，繁琐分块矩阵推导均收纳于折叠抽屉内按需展开。</p>
+        <p class="doc-abstract">真实物理系统几乎总是同时带着三道枷锁：多变量强耦合、执行器力矩饱和、以及不可逾越的摩擦与安全边界。当简单的 LQR 加上输出限幅开始在边界处剧烈超调甚至失控时，现代最优控制给出了环环相扣的四层解法——从无约束 LQR 的 <code>O(N)</code> 动态规划与 <code>O(N<sup>3</sup>)</code> 状态凝聚双重面孔出发，过渡到显式前瞻约束的线性 MPC、面向非线性系统的多重打靶 <code>SQP-RTI</code> 与部分凝聚算法，最终落脚到 1 kHz 机器人全身控制 <code>WQP / HQP</code>，并结合本机（<code>i7-13700KF</code>）耗时交叉实验与足式抗推闭环实测逐一印证。</p>
       </header>
 
       <!-- ==================== SECTION 1 ==================== -->
       <section class="card" id="sec-lqr">
         <h2>1. 离散时间最优控制基石：LQR 的动态规划与批处理双重面孔</h2>
 
+        <p>做控制工程时，只要从单输入单输出转向多变量强耦合系统（例如倒立摆小车、四旋翼姿态或人形机器人质心），经典频域 PID 很快就会失效——手工试凑 <code>n<sub>u</sub> × n<sub>x</sub></code> 个交叉增益既难以保证闭环稳定，也无法定量平衡“响应速度”与“电机能耗”。最优控制的思路非常干脆：不再手工凑增益，而是把期望的物理权衡写成一个二次能量代价函数，让代数方程直接给出全局最优反馈律。</p>
+
         <h3>1.1 状态空间性能指标与有限视界 LQR</h3>
-        <p>对于单输入单输出线性系统，经典频域 PID 依靠相位裕度即可整定；但当系统具有多状态强耦合（<code>x<sub>k</sub> ∈ ℝ<sup>n<sub>x</sub></sup></code>，<code>u<sub>k</sub> ∈ ℝ<sup>n<sub>u</sub></sup></code>，离散演化 <code>x<sub>k+1</sub> = A x<sub>k</sub> + B u<sub>k</sub></code>）时，手工试凑 <code>n<sub>u</sub> × n<sub>x</sub></code> 个交叉反馈增益既难以镇定系统，也无法定量权衡状态收敛速度与控制能耗。<strong>离散时间线性二次型调节器（LQR）</strong>将控制设计直接表述为有限预测视界 <code>N</code> 上的加权二次能量极小化问题：</p>
+        <p>考虑离散线性时不变系统 <code>x<sub>k+1</sub> = A x<sub>k</sub> + B u<sub>k</sub></code>。<strong>离散时间线性二次型调节器（LQR）</strong>在有限预测视界 <code>N</code> 上最小化状态偏差与控制能耗的加权二次和：</p>
 
         <div class="math-box">
           <div class="eq-label"><span>有限视界离散时间 LQR 标准问题</span><span>Finite-Horizon Discrete-Time LQR</span></div>
@@ -80,8 +83,7 @@
             </math>
           </div>
         </div>
-
-        <p>其中状态惩罚矩阵满足半正定 <code>Q, Q<sub>f</sub> ⪰ 0</code>，控制惩罚矩阵严格正定 <code>R ≻ 0</code>（防止出现无穷大控制脉冲）。</p>
+        <p class="where-line"><strong>符号说明：</strong><code>x<sub>k</sub> ∈ ℝ<sup>n<sub>x</sub></sup></code> 与 <code>u<sub>k</sub> ∈ ℝ<sup>n<sub>u</sub></sup></code> 分别为第 <code>k</code> 拍状态与控制输入，<code>Q, Q<sub>f</sub> ⪰ 0</code> 为阶段与终端状态权重，<code>R ≻ 0</code> 为严格正定控制权重（避免出现无穷大控制脉冲）。</p>
 
         <h3>1.2 同一个 LQR 的两种等价代数解法：逆向 Riccati O(N) vs 批处理状态凝聚 O(N³)</h3>
         <p>理解现代实时轨迹优化求解器（如 <code>HPIPM</code>、<code>qpOASES</code>、<code>iLQR</code>）架构差异的总钥匙，在于看清上述无约束 LQR 拥有两条结果在小数点后 15 位完全一致、计算复杂度却截然相反的求解路径：</p>
@@ -165,6 +167,7 @@
             </math>
           </div>
         </div>
+            <p class="where-line"><strong>符号说明：</strong><code>Δx<sub>0</sub></code> 为初始状态扰动，<code>ΔU ∈ ℝ<sup>N n<sub>u</sub></sup></code> 为堆叠控制增量向量，<code>Φ, Γ</code> 为自由响应与输入灵敏度分块矩阵，<code>c<sub>free</sub></code> 为仿射漂移项，<code>H<sub>dense</sub>, g<sub>dense</sub></code> 与 <code>C<sub>dense</sub>, h<sub>dense</sub></code> 分别为凝聚后的稠密二次型海森、梯度与不等式约束边界。</p>
           </div>
         </details>
       </section>
@@ -215,11 +218,11 @@
           <div class="svg-caption">Fig. 1 · 一维双积分质点（<code>Δt = 0.1 s</code>，初态 <code>p<sub>0</sub> = 0.10 m, v<sub>0</sub> = 1.85 m/s</code>，设定点 <code>p<sub>ref</sub> = 0.92 m</code>，前方硬墙 <code>p<sub>wall</sub> = 1.00 m</code>，最大加减速限幅 <code>|u| ≤ 2.2 m/s<sup>2</sup></code>，理论最短制动停机位置 <code>0.878 m &lt; 1.00 m</code>）在本机上的三方案闭环实测。<code>LQR + clip</code> 因对墙壁失明且制动偏晚，冲破硬墙至 <code>1.191 m</code>；视界过短且无终端集保护的 <code>MPC (N = 3)</code> 仅看得到 <code>0.3 s</code> 内轨迹，发现墙壁时已超过物理制动极限（被迫触发软松弛越界至 <code>1.370 m</code>）；而 <code>MPC (N = 12 + DARE 终端权重 P<sub>∞</sub>)</code> 在 <code>t = 0</code> 第一拍即预见到制动预算紧迫，果断输出满额制动 <code>−2.20 m/s<sup>2</sup></code>，贴近 <code>1.000 m</code> 零越界平稳收敛至 <code>0.92 m</code>。</div>
         </div>
 
-        <h3>2.2 生产级线性 MPC 闭环可靠的三大支柱</h3>
+        <h3>2.2 保证线性 MPC 闭环稳定与永不无解的三个核心机制</h3>
         <p>从图 1 中 <code>N = 3</code> 短视界方案的失败可以看到，“每步解得出一道有限步 QP”绝不自动等价于“闭环系统渐近稳定且永不无解”。工业级 MPC 必须同时具备三项设计：</p>
         <ol>
           <li><strong>终端代价 <code>P<sub>∞</sub></code> 与终端不变集 <code>𝒳<sub>f</sub></code>（闭环李雅普诺夫稳定担保）</strong>：将有限预测窗口末端 <code>x<sub>N</sub></code> 的权重矩阵直接设为无限视界 <code>DARE</code> 解 <code>Q<sub>f</sub> = P<sub>∞</sub></code>，相当于替第 <code>N</code> 步之后未被显式展开的无限未来补齐了精确剩余代价；再配合终端受控正不变集 <code>x<sub>N</sub> ∈ 𝒳<sub>f</sub></code>（在该集合内局部反馈律 <code>u = −K<sub>∞</sub> x</code> 自然满足一切状态与输入不等式），即可严格证明相邻两拍的最优价值函数单调递减 <code>V<sub>N</sub>*(x<sub>t+1</sub>) − V<sub>N</sub>*(x<sub>t</sub>) ≤ −½ (x<sub>t</sub><sup>T</sup> Q x<sub>t</sub> + u<sub>0</sub>*<sup>T</sup> R u<sub>0</sub>*)</code>，成为闭环系统的李雅普诺夫函数。</li>
-          <li><strong>状态约束软松弛（<code>L<sub>1</sub> + L<sub>2</sub></code> 精确罚松弛变量）</strong>：执行器电压/力矩上限是物理硬约束，绝不能放松；但位置、倾角、温度等<strong>状态不等式</strong>一旦遇到外部阵风或测量毛刺越界 <code>1 mm</code>，硬约束 QP 就会当场报 <code>Infeasible</code> 停机。工程上必须为状态边界引入非负松弛变量 <code>G<sub>x</sub> x<sub>k</sub> ≤ h<sub>x</sub> + ε<sub>k</sub>, ε<sub>k</sub> ≥ 0</code>，并在目标中追加 <code>ρ<sub>1</sub> 1<sup>T</sup> ε<sub>k</sub> + ½ ρ<sub>2</sub> ‖ε<sub>k</sub>‖<sub>2</sub><sup>2</sup></code>——正常工况下只要 <code>ρ<sub>1</sub></code> 大于真实对偶乘子，精确罚性质保证 <code>ε<sub>k</sub>* ≡ 0</code>（与硬约束解完全一致）；极端扰动越界时则平滑退化为最小违背量软拉回。</li>
+          <li><strong>状态约束软松弛（<code>L<sub>1</sub> + L<sub>2</sub></code> 精确罚松弛变量）</strong>：执行器电压/力矩上限是物理硬约束，不会能放松；但位置、倾角、温度等<strong>状态不等式</strong>一旦遇到外部阵风或测量毛刺越界 <code>1 mm</code>，硬约束 QP 就会当场报 <code>Infeasible</code> 停机。工程上必须为状态边界引入非负松弛变量 <code>G<sub>x</sub> x<sub>k</sub> ≤ h<sub>x</sub> + ε<sub>k</sub>, ε<sub>k</sub> ≥ 0</code>，并在目标中追加 <code>ρ<sub>1</sub> 1<sup>T</sup> ε<sub>k</sub> + ½ ρ<sub>2</sub> ‖ε<sub>k</sub>‖<sub>2</sub><sup>2</sup></code>——正常工况下只要 <code>ρ<sub>1</sub></code> 大于真实对偶乘子，精确罚性质保证 <code>ε<sub>k</sub>* ≡ 0</code>（与硬约束解完全一致）；极端扰动越界时则平滑退化为最小违背量软拉回。</li>
           <li><strong>无静差扰动观测增广（Offset-Free MPC）</strong>：当模型存在恒定未建模外力或负载质量偏差（如重力补偿误差）时，纯状态反馈 MPC 会像无积分项的 PD 控制一样产生稳态静差；标准做法是在卡尔曼滤波器中增广一个常值扰动状态 <code>d<sub>k+1</sub> = d<sub>k</sub></code>，将估计出的 <code>d̂<sub>k</sub></code> 实时送入 MPC 预测模型与稳态目标计算器以彻底消除静差。</li>
         </ol>
       </section>
@@ -304,6 +307,7 @@
             </math>
           </div>
         </div>
+        <p class="where-line"><strong>符号说明：</strong><code>(Δx<sub>k</sub>, Δu<sub>k</sub>)</code> 为相对名义轨迹 <code>(x̄<sub>k</sub>, ū<sub>k</sub>)</code> 的阶段增量，<code>Q<sub>k</sub>, S<sub>k</sub>, R<sub>k</sub></code> 为 Gauss-Newton 阶段海森块，<code>d<sub>k</sub> = f(x̄<sub>k</sub>, ū<sub>k</sub>) − x̄<sub>k+1</sub></code> 为多重打靶节点间的动力学闭合缺陷，<code>x<sub>meas</sub></code> 为当拍真实状态估计。</p>
 
         <h3>3.2 稀疏 Riccati、全凝聚与部分凝聚（Partial Condensing）的本机耗时交叉律</h3>
         <p>求解上述 <code>OCP-QP</code>（或在原对偶内点法 <code>HPIPM</code> 的每一步求解其块三对角修正法方程）时，究竟应该直接走第 1 章的<strong>纯稀疏 Riccati 分解 <code>O(N)</code></strong>，还是先消去全部状态走<strong>全凝聚 DenseQP <code>O(N<sup>3</sup>)</code></strong>？</p>
@@ -361,6 +365,11 @@
               <tr><td class="num">N = 64</td><td class="num">1024 / 256</td><td class="num">6430.33 μs</td><td class="num">900.85 μs</td><td class="num best">461.37 μs</td></tr>
             </tbody>
           </table>
+        </div>
+
+        <div class="trace-box">
+          <div class="trace-title">硬件直觉 · 为什么渐近复杂度同为 O(N)，部分凝聚反而比纯稀疏快一倍？</div>
+          <p style="margin:0;">看 Fig. 2(a) 中 <code>n<sub>x</sub> = 12, n<sub>u</sub> = 4, N = 64</code> 的实测数据：三种方法算出的数值解偏差小于 <code>10<sup>−13</sup></code>，但耗时却拉开了 <strong>14 倍</strong>（全凝聚 <code>6.43 ms</code> vs 纯稀疏 Riccati <code>901 μs</code> vs 部分凝聚 <code>461 μs</code>）。原因不在大 O 符号里，而在硬件维度比上：机器人的状态维数通常是输入维数的 <code>3×</code>，纯稀疏法每拍都要对 <code>12 × 12</code> 矩阵做多次乘法与分解；而每隔 <code>4</code> 拍做一次局部凝聚后，阶段数直接缩减 <code>4×</code>（只剩 <code>16</code> 个宏阶段），每个宏阶段只保留 <code>16</code> 维控制块，刚好完全装进 CPU L1 缓存做连续 SIMD 向量化——这正是 <code>acados + HPIPM</code> 能在笔记本单核上跑进半毫秒的底层秘密。</p>
         </div>
 
         <details class="fold">
@@ -441,6 +450,7 @@
             </math>
           </div>
         </div>
+            <p class="where-line"><strong>符号说明：</strong><code>λ &gt; 0</code> 为不等式约束对偶乘子（对角阵 <code>Λ = diag(λ)</code>），<code>s &gt; 0</code> 为松弛变量（对角阵 <code>S = diag(s)</code>），<code>σ ∈ (0, 1)</code> 为中心路径参数，<code>μ = s<sup>⊤</sup>λ / n<sub>c</sub></code> 为互补间隙均值。</p>
           </div>
         </details>
       </section>
@@ -488,6 +498,7 @@
                 </math>
               </div>
             </div>
+            <p class="where-line"><strong>符号说明：</strong>下标 <code>f</code> 与 <code>a</code> 分别对应前 6 维无驱动浮动基座与后 <code>n<sub>a</sub></code> 维驱动关节，<code>M(q)</code> 为广义质量阵，<code>h(q, q̇)</code> 为科氏力与重力项，<code>J<sub>c</sub></code> 为足端接触雅可比，<code>f<sub>c</sub></code> 为三维接触力，<code>μ</code> 为地面静摩擦系数。</p>
             利用第二式可直接把电机扭矩 <code>τ</code> 从 QP 决策变量中彻底代数消去，只对 <code>z = [q̈<sup>T</sup>, f<sub>c</sub><sup>T</sup>]<sup>T</sup></code> 求解，把矩阵维度砍掉近四成，解出 <code>(q̈*, f<sub>c</sub>*)</code> 后一步乘法即可回代出下发给电机的前馈力矩 <code>τ*</code>。
           </li>
           <li><strong>严格零空间级联二次规划（<code>HQP</code>）</strong>：当全身同时存在多个竞争任务（例如：① 最高优维持质心不摔倒与足底不滑移；② 次高优保持躯干竖直以便顶部雷达建图；③ 最低优维持关节偏向舒适名义姿态）时，单一加权求和的 <code>WQP</code> 会让低优先级姿态正则项反向“拽歪”高优先级质心与躯干；<strong>分层二次规划（<code>HQP</code>）</strong>则按优先级逐层求解，并将低优先级决策空间严格限制在上一层任务雅可比的<strong>零空间投影 <code>N<sub>1</sub> = I − J<sub>1</sub><sup>+</sup> J<sub>1</sub></code></strong>（或等效等式约束 <code>J<sub>1</sub> q̈ = J<sub>1</sub> q̈<sub>1</sub>*</code>）内部，保证次要任务在物理上对核心平衡产生<strong>严格零干扰</strong>。</li>
@@ -549,6 +560,7 @@
             </math>
           </div>
         </div>
+            <p class="where-line"><strong>符号说明：</strong><code>ℱ<sub>μ</sub></code> 为线性化四棱锥摩擦锥矩阵（保证接触力满足 <code>|f<sub>x,y</sub>| ≤ μ f<sub>z</sub></code> 且 <code>f<sub>z</sub> ≥ 0</code>），<code>Z<sub>l−1</sub></code> 为前 <code>l−1</code> 级高优先级任务矩阵 <code>A<sub>1:l−1</sub></code> 的零空间正交基，<code>v<sub>l</sub></code> 为第 <code>l</code> 层松弛变量。</p>
           </div>
         </details>
 
@@ -774,6 +786,17 @@ if __name__ == "__main__":
           </ul>
         </div>
       </section>
+
+      <nav class="chapter-nav" aria-label="专题连读导航">
+        <a class="chapter-link prev" href="../estimation/filtering-kalman-estimation-guide.html">
+          <span class="chapter-dir">← VOL.02 · 上一卷</span>
+          <span class="chapter-name">卡尔曼滤波（Kalman Filter）：递推状态估计原理与实时实现</span>
+        </a>
+        <a class="chapter-link next" href="../surveys/humanoid-motion-tracking-world-models.html">
+          <span class="chapter-dir">VOL.04 · 延伸横评 →</span>
+          <span class="chapter-name">人形全身动作跟踪与可微世界模型演进（2024–2026）</span>
+        </a>
+      </nav>
     </article>
   </div>
 

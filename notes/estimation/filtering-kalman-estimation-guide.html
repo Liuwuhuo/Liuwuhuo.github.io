@@ -19,6 +19,7 @@
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
@@ -845,6 +846,17 @@ struct JointKalmanObserver {
           </table>
         </div>
       </section>
+
+      <nav class="chapter-nav" aria-label="专题连读导航">
+        <a class="chapter-link prev" href="../optimization/classical-optimization-qp-guide.html">
+          <span class="chapter-dir">← VOL.01 · 上一卷</span>
+          <span class="chapter-name">数值最优化与二次规划（QP）：条件数、KKT 对偶与 SQP</span>
+        </a>
+        <a class="chapter-link next" href="../control/optimization-qp-mpc-guide.html">
+          <span class="chapter-dir">VOL.03 · 下一卷 →</span>
+          <span class="chapter-name">最优控制与模型预测控制（MPC）：从 LQR 到机器人全身控制 QP</span>
+        </a>
+      </nav>
     </article>
   </div>
 

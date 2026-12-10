@@ -1,19 +1,15 @@
 {
-  "generatedAt": "2026-12-09T07:45:56Z",
+  "generatedAt": "2026-12-10T03:17:53Z",
   "count": 12,
   "categories": {
-    "surveys": "专题横评",
     "optimization": "数值最优化理论",
     "estimation": "滤波与状态估计",
     "control": "MPC 与现代控制",
     "locomotion": "人形运动控制",
     "rl": "强化学习与 Sim2Real",
     "motion": "动作先验与重定向",
-    "manipulation": "操作与全身协同",
-    "vla": "VLA 视觉语言动作",
     "world-model": "世界模型与 WAM",
-    "quantum": "量子计算",
-    "notes": "方法论与随笔"
+    "quantum": "量子计算"
   },
   "notes": [
     {
@@ -41,7 +37,7 @@
       "arxivList": [],
       "venue": "Technical Note · 最优控制理论与分层机器人实测",
       "date": "2026-12-09",
-      "readMinutes": 23,
+      "readMinutes": 25,
       "headings": [
         "1. 离散时间最优控制基石：LQR 的动态规划与批处理双重面孔",
         "2. 线性模型预测控制（MPC）：约束预见、终端稳定性与软约束松弛",
@@ -50,22 +46,18 @@
         "5. 本机耗时基准、参考代码与求解器生态选型指南"
       ],
       "keywords": [
-        "线性二次型调节器（LQR）",
         "O(N)",
         "O(N3)",
-        "线性模型预测控制（Linear MPC）",
-        "QP",
-        "DARE",
-        "Diff-IK",
-        "WQP",
-        "HQP",
-        "13th Gen Intel(R) Core(TM) i7-13700KF",
+        "SQP-RTI",
+        "WQP / HQP",
+        "i7-13700KF",
+        "nu × nx",
         "1.1 状态空间性能指标与有限视界 LQR",
+        "xk+1 = A xk + B uk",
+        "离散时间线性二次型调节器（LQR）",
+        "符号说明：",
         "xk ∈ ℝnx",
         "uk ∈ ℝnu",
-        "xk+1 = A xk + B uk",
-        "nu × nx",
-        "离散时间线性二次型调节器（LQR）",
         "Q, Qf ⪰ 0",
         "R ≻ 0",
         "HPIPM",
@@ -89,7 +81,11 @@
         "(A, B)",
         "(A, Q1/2)",
         "Pk",
-        "离散代数 Riccati 方程（DARE）"
+        "离散代数 Riccati 方程（DARE）",
+        "P∞",
+        "路径 B · 批处理状态消元 / 状态凝聚（稠密 O(N3) 流派的源头）",
+        "X = [x1T, …, xNT]T",
+        "x0"
       ]
     },
     {
@@ -114,26 +110,27 @@
       "arxivList": [],
       "venue": "Technical Note · 经典数值最优化与实测基准",
       "date": "2026-12-09",
-      "readMinutes": 23,
+      "readMinutes": 25,
       "headings": [
-        "1. 无约束二次型与局部二阶模型：正定性、条件数与共轭梯度法",
+        "1. 无约束二次型：谱几何、条件数与共轭梯度",
         "2. 等式约束二次规划（EQP）、不等式凸 QP 与 KKT 对偶理论",
         "3. 凸 QP 三大求解算法流派与七类经典工程 QP 原型",
         "4. 从凸 QP 走向非线性规划：Gauss-Newton、BFGS 与序列二次规划（SQP）",
         "5. 本机耗时基准、可运行求解器代码与数值病态排障指南"
       ],
       "keywords": [
-        "二次函数",
-        "仿射超平面与半空间",
         "二次规划（Quadratic Programming, QP）",
         "SQP",
-        "13th Gen Intel(R) Core(TM) i7-13700KF",
-        "1.1 二次型的谱几何：正定、半正定与病态条件数",
+        "1.1 二次型的谱几何：正定性、特征值与病态条件数",
         "minx ∈ ℝⁿ f(x)",
         "xk",
         "二次型（Quadratic Form）",
         "1/2",
+        "符号说明：",
+        "x ∈ ℝn",
         "Q = QT ∈ ℝn×n",
+        "c ∈ ℝn",
+        "x*",
         "λ1 ≥ λ2 ≥ … ≥ λn",
         "严格正定 Q ≻ 0（所有 λi > 0）",
         "f(x) = const",
@@ -161,8 +158,7 @@
         "n = 104 ~ 107",
         "κ = λmax / λmin",
         "最速下降法（Steepest Descent）",
-        "αk = (gkT gk) / (gkT Q gk)",
-        "gk+1T gk = 0"
+        "αk = (gkT gk) / (gkT Q gk)"
       ]
     },
     {
@@ -186,7 +182,7 @@
       "arxivList": [],
       "venue": "Technical Monograph · 状态估计与现代控制基础",
       "date": "2026-12-09",
-      "readMinutes": 24,
+      "readMinutes": 25,
       "headings": [
         "1. 状态估计问题与预备知识",
         "2. 物理系统建模：1 kHz 旋转伺服关节的速度估计",
@@ -266,7 +262,7 @@
         "2. 极速训练（Speedrun）技术拆解：如何把 12.9 万条动作压进 14 分钟、40 条动作压进 52 秒？",
         "3. 从平地盲视走向全场景具身：四大数学扩展方程与 1:1 逐变量表",
         "4. 跨越人形平地边界：六大扩展方向代表作深拆 + 47 仓库全量核查总表",
-        "5. 红队硬核审计：社区狂飙背后的五大隐忧与排行榜避坑铁律"
+        "5. 红队边界审计：社区狂飙背后的五大隐忧与排行榜避坑铁律"
       ],
       "keywords": [
         "miao-org/awesome-supermimic",
@@ -762,7 +758,7 @@
         "LDLᵀ"
       ],
       "deepPath": "notes/control/residual-mpc-deep.html",
-      "deepReadMinutes": 27
+      "deepReadMinutes": 26
     },
     {
       "title": "HoloMotion v1.5 & v2.1：83 GPU-h 万小时动作跟踪与可微世界模型闭环 RL",
@@ -838,7 +834,7 @@
         "Top_2"
       ],
       "deepPath": "notes/motion/holomotion-v15-v21-deep.html",
-      "deepReadMinutes": 27
+      "deepReadMinutes": 26
     },
     {
       "title": "BFM-Zero：离策略无监督 RL 驱动的 29-DoF 人形零样本可提示行为基础模型",
@@ -915,7 +911,7 @@
         "50 Hz"
       ],
       "deepPath": "notes/rl/bfm-zero-deep.html",
-      "deepReadMinutes": 32
+      "deepReadMinutes": 31
     }
   ]
 }

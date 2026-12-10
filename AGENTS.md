@@ -1,20 +1,24 @@
 # Liuwuhuo.github.io 仓库契约（AGENTS.md）
 
-本仓库为面向机器人与 AI 工程师的具身智能、数值控制优化、世界模型与前沿计算精读静态站（零外部 CDN 依赖），同时遵守全局 [`/home/liuhongji/AGENTS.md`](/home/liuhongji/AGENTS.md)、[`/home/liuhongji/PROMPT.md`](/home/liuhongji/PROMPT.md) 与站内统一技能 [`.agents/skills/paper-deep-dive/SKILL.md`](.agents/skills/paper-deep-dive/SKILL.md)（含 [`.agents/skills/paper-deep-dive/references/archetypes.md`](.agents/skills/paper-deep-dive/references/archetypes.md)）。
+本仓库为面向机器人与 AI 工程师的具身智能、数值控制优化、状态估计与前沿论文精读静态站（零外部 CDN 依赖），同时遵守全局 [`/home/liuhongji/AGENTS.md`](/home/liuhongji/AGENTS.md)、[`/home/liuhongji/PROMPT.md`](/home/liuhongji/PROMPT.md) 与站内统一技能 [`.agents/skills/paper-deep-dive/SKILL.md`](.agents/skills/paper-deep-dive/SKILL.md)（含 [`.agents/skills/paper-deep-dive/references/archetypes.md`](.agents/skills/paper-deep-dive/references/archetypes.md)）。
 
-## 1. 五大文档原型与论文双版本体系（保持界面极简整洁）
-每篇 `notes/<category>/<slug>.html` 在 `<head>` 声明 `<meta name="archetype" content="paper|monograph|survey|codebase|fieldnote" />`：
-- **`paper`（论文「精华提炼 ↔ 深度解读」双版本配对）**：
-  - **精华提炼（默认主卡 `notes/<category>/<slug>.html`）**：高信噪比、主线紧凑清爽；所有扩展谱系表、完整奖励/超参表与开源源码核验补遗一律放进**默认闭合**的 `<details class="fold">` 中。
-  - **深度解读（配对深读页 `notes/<category>/<slug>-deep.html`）**：在 `<head>` 标注 `<meta name="edition" content="deep" />` 与 `<meta name="parent-note" content="notes/<category>/<slug>.html" />`；由 `build_index.py` 自动挂载到主卡底部 `深度解读 →` 按钮，不在主页制造重复卡片；面向跨方向工程师提供机制同构映射、低维数字矩阵算例（`.worked-box`）、逐式推导、原图精析与源码走读。
-- **`monograph`（技术专题 · 隐式五段式专著范式）**：严禁单篇塞入十余种算法的百科罗列，统一采用 `<body class="tech-doc">` + `<meta name="math-layout" content="progressive" />`。行文背后按「问题演进与可折叠数学预备 → 具体物理系统建模 → 内部耦合机制解析 → 一般 `ℝⁿ` 系统完整无跳步推导 → 数值实现与算法拓展」五层推进；**严禁将“贯穿实例 / 硬核剖析 / 最小底座 / 工程落地”等元结构词或“硬核 / 震撼”等自夸词直接写进标题或导语**，章节命名与过渡须如经典专著般平实自然。
-- **`survey`（路线横评与生态选型）**、**`codebase`（开源框架源码剖析）**、**`fieldnote`（工程排障复盘与技术随笔）**：按 `references/archetypes.md` 骨架组织。
+## 1. 双轨内容定位与五大文档原型
+全站默认读者为**具备微积分、线性代数、概率统计、控制论与 C++/Python 基础的工程师**，严禁面向外行的降智科普（“从零读懂 / 零基础 / 魔法 / 感叹号煽情”）。每篇 `notes/<category>/<slug>.html` 在 `<head>` 声明 `<meta name="archetype" content="paper|monograph|survey|codebase|fieldnote" />`：
 
-## 2. 数学公式与可视化铁律（防复发不变量）
-1. **前置契约必选**：凡含 `#sec-math` 的页面（`paper` 与 `monograph` 强制必选），首个公式前必须放置 `.contract-box`，明确自由度、控制频率、参考坐标系分工、拼接张量加法算式及参数下标约定。
-2. **1:1 紧邻变量表，零悬空符号**：`#sec-math` 内每个 `.math-box` 后必须立即紧跟一张含「维度 / 取值」列的 `.table-wrap` 三列变量表，100% 覆盖该公式块内全部符号；递归式必须写明初值/终端边界条件。
-3. **禁止内联样式漂移与原始 LaTeX 残留**：禁止在单篇 HTML 内写 `<style>`（统一复用 `assets/note.css`）；正文、SVG 与表格严禁出现 `$...$`、`_{...}`、`^{...}`。
-4. **同量纲真实比例图表与紧凑 `.num`**：同一组条形图必须同单位、真实线性比例；`.num`（`white-space: nowrap`）仅用于 `< 26` 字符的紧凑数字单元格。
+- **轨道 A · `monograph`（技术专题 · 教科书骨架 × 长文技术博客质感）**：
+  - 统一采用 `<body class="tech-doc">` + `<meta name="math-layout" content="progressive" />`。
+  - 骨架遵循经典教科书的五段推进逻辑：**问题演进与可折叠数学预备 → 具体带量纲物理系统建模 → 内部耦合机制与数据曲线解析 → 一般 `ℝⁿ` 系统完整无跳步推导 → 数值实现与算法拓展**；行文保持顶尖技术博客的叙事张力与可读性（用真实工程失效现象与几何/频域直觉引人入胜，而非科普比喻）。
+  - **严禁**将“贯穿实例 / 硬核剖析 / 最小底座 / 工程落地”等元结构词或“硬核 / 震撼”等自夸词写进标题或导语，章节命名与过渡须自然连贯。
+- **轨道 B · `paper` / `survey` / `codebase` / `fieldnote`（论文与工程解读 · 专业工程评审报告）**：
+  - 偏向专业、克制、高信息密度与决策导向：直击核心物理/算力瓶颈、闭环架构 SVG、系统状态维数契约、核心方程与同基准定量评测、源码 `@commit` 对账与红队失效边界。
+  - `paper` 论文精读支持主卡（`notes/<category>/<slug>.html`）与深度解读（`notes/<category>/<slug>-deep.html`，标注 `edition="deep"` 与 `parent-note`）配对，由 `build_index.py` 自动挂载至主页同一卡片。
+
+## 2. 视觉统一、数学公式与门禁铁律（防复发不变量）
+1. **统一排版与行内数学去噪**：全站统一复用 `assets/note.css` 与 `assets/note.js`（严禁单页内联 `<style>`），`:root` 统一浅色默认、`[data-theme="dark"]` 深色模式，所有内页 `<head>` 防闪屏脚本必须显式包含 `dark` 回退分支；`<code>` 仅用于代码/文件名/命令，行内数学由无边框学术样式呈现（`span.m` 或 `note.js` 自动识别的 `code.is-math`）。
+2. **禁止悬空符号与免检后门**：
+   - `audit_notes.py` **严禁** `math-layout="inline"` 等跳过符号校验的后门，仅允许 `progressive`（公式下紧跟紧凑 `.where-line`，`monograph` 强制）与 `paired`（`#sec-math` 内前置 `.contract-box` + 1:1 紧邻三列变量表）。
+   - 正文、SVG 与表格严禁出现 `$...$`、`_{...}`、`^{...}` 或中文感叹号 `！` 与营销自夸词（当前仅 `notes/quantum/quantum-computing-guide.html` 与 `notes/world-model/world-models-guide.html` 登记在 `DEFERRED_STYLE_NOTES` 待后续按教科书博客范式重写）。
+3. **同量纲真实比例图表与紧凑 `.num`**：同一组条形图必须同单位、真实线性比例；`.num`（`white-space: nowrap`）仅用于 `< 26` 字符的紧凑数字单元格。
 
 ## 3. 提交前强制自动化门禁
 每次新增或修改页面后，必须依次运行并通过：

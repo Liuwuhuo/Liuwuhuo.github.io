@@ -18,6 +18,7 @@
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
@@ -258,7 +259,7 @@
             <text x="536" y="81" class="t-k" style="fill:var(--green);">DEPLOYABLE ACTOR π · 31.9M</text>
             <text x="536" y="98" class="t-h">单 ResNet (4 嵌入 + 6 残差 · 2048d)</text>
             <text x="536" y="115" class="t-s">仅输入本体历史 o_t,H(436) + z(256)</text>
-            <text x="536" y="131" class="t-s">完全无需特权状态 s_t！</text>
+            <text x="536" y="131" class="t-s">完全无需特权状态 s_t。</text>
             <text x="536" y="147" class="t-s">三路梯度: Q_F + w·(λ_D Q_D + λ_R Q_R)</text>
             <text x="536" y="163" class="t-s">双网络悲观惩罚 κ = 0.5</text>
             <text x="536" y="179" class="t-s">输出 29-DoF PD 目标 a_t ∈ ℝ²⁹</text>
@@ -877,11 +878,11 @@
       <section class="card" id="sec-redteam">
         <div class="sec-head">
           <h2>6. 红方反证点评与四层证据溯源</h2>
-          <span class="badge badge-muted">原文与 Rebuttal 实证边界 · 4 条硬核定量短板</span>
+          <span class="badge badge-muted">原文与 Rebuttal 实证边界 · 4 条关键定量短板</span>
         </div>
         <div class="callout callout-amber">
           <ul class="risk-list">
-            <li><strong>Sim-to-Real 评估指标倒挂悖论（App. E.2 · Fig. 15）：</strong>在纯仿真定量评测中，<strong>删掉全部安全辅助奖励 <code>Q_R</code> 反而让仿真账面分数全面变好</strong>——Tracking 误差从 <code>0.9806</code> 降至 <code>0.9572</code>，Goal 误差从 <code>0.9673</code> 降至 <code>0.9664</code>，Reward 回报从 <code>273.1</code> 升至 <code>287.9</code>！但把该高分无约束策略搬上 Unitree G1 真机时，机器人因频繁打满电机非线性限位且落脚歪斜而剧烈失稳无法站立。这揭示出标准仿真 MPJPE/回报指标与硬件可部署性之间存在结构性背离。</li>
+            <li><strong>Sim-to-Real 评估指标倒挂悖论（App. E.2 · Fig. 15）：</strong>在纯仿真定量评测中，<strong>删掉全部安全辅助奖励 <code>Q_R</code> 反而让仿真账面分数全面变好</strong>——Tracking 误差从 <code>0.9806</code> 降至 <code>0.9572</code>，Goal 误差从 <code>0.9673</code> 降至 <code>0.9664</code>，Reward 回报从 <code>273.1</code> 升至 <code>287.9</code>。但把该高分无约束策略搬上 Unitree G1 真机时，机器人因频繁打满电机非线性限位且落脚歪斜而剧烈失稳无法站立。这揭示出标准仿真 MPJPE/回报指标与硬件可部署性之间存在结构性背离。</li>
             <li><strong>稀疏奖励零样本推断受域随机化严重污染（§3.1 &amp; App. E.1 Fig. 13–14）：</strong>从理想无随机化特权版 <code>BFM-Zero-priv</code> 切换到真机可部署版 <code>BFM-Zero</code> 时，跟踪与姿态误差仅退化 <code>2.47%</code> 与 <code>10.65%</code>，但<strong>零样本奖励优化回报暴跌 <code>25.86%</code>（<code>299.3 → 221.9</code>）</strong>，且在 <code>move-ego-0-0</code> 等任务上多次子采样推断偶发彻底失效。根源在于在线回放池混有大量 DR 物理扰动样本污染了蒙特卡洛积分；若改用干净的 LAFAN1 专家缓冲做推断虽能大幅提分，却又会丢失“低姿蹲走 / 原地旋转”等动捕库外行为模式，陷入两难。</li>
             <li><strong>潜空间维度 d 的“跟踪精度 vs 奖励推断”跷跷板（App. E.3 · Table 6）：</strong>将潜空间维数 <code>d</code> 从 <code>256</code> 扩至 <code>1024</code> 时，动作跟踪误差单调下降（<code>0.9806 → 0.8986</code>），但零样本奖励回报在 <code>d = 512</code> 见顶（<code>307.40</code>）后于 <strong><code>d = 1024</code> 骤降至 <code>252.35</code></strong>（在 <code>move-ego-90 / 180</code> 等任务大幅失分）。高维超球面上有限样本加权回归估计方差急剧放大，必须付出额外 20 轮 × 1,024 种群的在线 CEM 交互采样才能救回性能。</li>
             <li><strong>纯平地盲视感知与小规模动捕先验边界（§3, §4 &amp; Table 4）：</strong>主实验模型仅使用 <code>2.4 小时</code> LAFAN1（40 条长序列切为 862 段 10s 片段，扩展实验最多 <code>8.9 小时</code>），远小于百小时级动作库；且 Actor 仅有 <code>436</code> 维盲视本体历史观测、无任何地形高程图或视觉外感受输入，只能在平坦地面运动，无法主动感知台阶楼梯或执行灵巧物体操作。</li>

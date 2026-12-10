@@ -20,6 +20,7 @@
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
@@ -62,7 +63,7 @@
           <span class="badge badge-muted">Repo @ ecbbf2d3</span>
         </div>
         <h1>HoloMotion v1.5 &amp; v2.1 深度解读：从稀疏 MoE 与流匹配到可微世界模型全身控制</h1>
-        <p class="subtitle">这是一份写给聪明但零混合专家（MoE）、零流匹配（Flow Matching）、零人形机器人背景工程师的教科书级指南。我们将从“交响乐手 vs 爵士乐手”直觉讲起，手算 <code>K=5</code> 步欧拉积分与 <code>entmax</code> 退火门控算例，逐符号拆解 <strong>HoloMotion-1.5（83 GPU-h 训完 10,103.5 h）</strong> 与 <strong>HoloMotion-2 v2.1（稀疏先验 + Latent-Routed MoE Flow + 可微世界模型闭环 RL）</strong>，并带你走读 <code>HorizonRobotics/HoloMotion</code> 开源代码栈。</p>
+        <p class="subtitle">面向机器人与算法工程师的 HoloMotion 深度解析：结合 <code>K=5</code> 步欧拉积分与 <code>entmax</code> 退火门控数值算例，逐式拆解 <strong>HoloMotion-1.5（83 GPU-h 训完 10,103.5 h）</strong> 与 <strong>HoloMotion-2 v2.1（稀疏先验 + Latent-Routed MoE Flow + 可微世界模型闭环 RL）</strong>，并对照 <code>HorizonRobotics/HoloMotion</code> 开源代码栈逐文件核验。</p>
 
         <div class="kpi-grid">
           <div class="kpi-card">
@@ -91,24 +92,24 @@
           <span class="badge badge-muted">双路线分工 · 稀疏 MoE · 1D 流匹配手算</span>
         </div>
 
-        <h3>0.1 为什么会有 HM-1.5 和 HM-2 两条路线？“交响乐手” vs “爵士即兴小脑”</h3>
-        <p>控制 29 个自由度的 <strong>Unitree G1</strong> 人形机器人时，上游发给机器人的指令有两种截然不同的形态，这直接决定了地平线机器人实验室（Horizon Robotics）把 HoloMotion 拆成两条互补演进分支：</p>
+        <h3>0.1 HM-1.5 与 HM-2 两条路线的工程分工：稠密跟踪 vs 稀疏生成控制</h3>
+        <p>控制 29 个自由度的 <strong>Unitree G1</strong> 人形机器人时，上游指令存在两种截然不同的信息密度，这直接决定了地平线机器人实验室（Horizon Robotics）将 HoloMotion 拆分为两条互补演进分支：</p>
         <ul>
-          <li><strong>HoloMotion-1.5（HM-1.5，稠密全身动作跟踪 · 交响乐手）</strong>：上游给足了完整、连续的 50 Hz 全身参考动作（每个关节、躯干未来每帧该摆什么角度都写得明明白白）。它的任务就像一位交响乐手——照着完整乐谱零误差演奏，把 <strong>10,103.5 小时</strong> 海量舞蹈、武术、日常动作稳稳复现出来，做到极致跟踪精度和极致端侧速度（<code>1.25 ms</code>）。</li>
-          <li><strong>HoloMotion-2（HM-2 v2.1，任意稀疏指令生成控制 · 爵士乐手“System 0 小脑”）</strong>：现实里上游的视觉语言动作模型（VLA）、VR 头显手柄或拳击战术规划器（如 HoloBoxing）根本不会每 20 ms 告诉你 29 个关节怎么摆！它们往往只给<strong>空间稀疏</strong>的目标（如 <code>5-pt</code>：仅骨盆、双手腕、双脚踝，或 <code>1-pt</code>：仅让骨盆往前走），甚至是<strong>时间稀疏</strong>的航点（每 0.2–1.0 秒才给一个未来目标）。HM-2 就像一位爵士乐手：只看几个稀疏节拍和落点提示，就能在维持全身物理平衡的前提下，自己补全其余所有关节和过渡帧。</li>
+          <li><strong>HoloMotion-1.5（HM-1.5，稠密全身动作跟踪）</strong>：上游提供完整连续的 50 Hz 全身参考动作（逐帧给定各关节与躯干目标位姿）。其核心目标是在 <strong>10,103.5 小时</strong> 海量动捕库上实现高精度复现与极低端侧推理延迟（<code>1.25 ms</code>）。</li>
+          <li><strong>HoloMotion-2（HM-2 v2.1，任意稀疏指令生成控制）</strong>：真实部署中，上游 VLA、VR 头显手柄或战术规划器（如 HoloBoxing）不会每 20 ms 给出 29 维完整关节轨迹，而往往只提供<strong>空间稀疏</strong>目标（如 <code>5-pt</code> 骨盆/双腕/双踝，或 <code>1-pt</code> 仅骨盆速度）或<strong>时间稀疏</strong>航点（每 0.2–1.0 s 一个未来目标）。HM-2 需要在稀疏条件约束下，自主生成满足全身物理平衡的完整关节动作与过渡帧。</li>
         </ul>
 
-        <h3>0.2 什么是稀疏混合专家（Sparse MoE）？为什么 4.06 亿参数每步只算 423 万？</h3>
+        <h3>0.2 稀疏混合专家（Sparse MoE）：4.06 亿总参数如何压缩到 423 万激活参数</h3>
         <div class="intuition-box">
-          <div class="intuition-title">生活比喻：1 位全科主治医生 + 1,024 位专科医生（每次只挂 2 个号）</div>
-          <p style="margin:0 0 6px;">如果把 1 万小时的芭蕾、后空翻、搬箱子、拳击全塞进一个传统“稠密（Dense）”大网络，每次机器人微调一下手指也要把整个 0.4B（4 亿参数）网络全算一遍，端侧芯片 Orin NX 根本跑不动 50 Hz（每步只有 <code>20 ms</code> 预算）。</p>
-          <p style="margin:0;"><strong>稀疏混合专家（Sparse MoE）</strong>把大脑拆成两类部门：① 一个永远在线的<strong>共享全科主治医生（Shared Expert，<code>3.30M</code> 参数）</strong>，负责最通用的双腿站立、重心平衡与日常迈步；② 一个装着 <strong><code>1,024</code> 位专科医生（Routed Experts）</strong>的专家库，专门处理“太极转身”“拳击滑步”“起身翻滚”等细分技能残差。每来一个动作指令，<strong>分诊台（Router）</strong>只从中挑出最对症的 <strong><code>Top-2</code> 位专科医生</strong>加班，其余 1,022 位原地休息！这样脑容量有 <code>406.1M</code>，但每步实际参与矩阵乘法的只有 <strong><code>4.23M</code></strong>（约 <code>1%</code>）。</p>
+          <div class="intuition-title">容量与延迟解耦：共享通用主干 + 1,024 个条件路由细粒度专家（Top-2 激活）</div>
+          <p style="margin:0 0 6px;">若将 1 万小时的舞蹈、格斗、搬运等异构技能塞进单一稠密网络，0.4B 参数的逐帧推理无法满足 Orin NX 端侧 50 Hz（<code>20 ms</code>）实时预算。</p>
+          <p style="margin:0;"><strong>稀疏混合专家（Sparse MoE）</strong>将网络拆分为两层：① 始终激活的<strong>共享专家（Shared Expert，<code>3.30M</code> 参数）</strong>，承担双足站立、重心平衡与基础步态等共性动力学特征；② 包含 <strong><code>1,024</code> 个路由专家（Routed Experts）</strong>的稀疏专家库，负责细分技能残差。每帧推理时，路由器（Router）仅激活权重最高的 <strong><code>Top-2</code> 个专家</strong>，其余 1,022 个跳过计算，从而在 <code>406.1M</code> 总容量下将单步激活参数压至 <strong><code>4.23M</code></strong>（约 <code>1%</code>）。</p>
         </div>
 
         <h3>0.3 为什么普通回归会撞墙？用 1 维手算算例彻底搞懂流匹配（Flow Matching）与 K=5 步欧拉积分</h3>
         <div class="intuition-box">
           <div class="intuition-title">为什么普通 MLP 遇到稀疏指令会“左右平均直接撞墙”？（多模态冲突）</div>
-          <p style="margin:0;">假设上游只给了一个 <code>1-pt</code> 稀疏指令：“1 秒后把双手举到前方 <code>0.8 m</code> 处”，当前你正迈步向前。为了接住这个指令，<strong>向左跨一步（动作 <code>a = −1</code>）</strong>和<strong>向右跨一步（动作 <code>a = +1</code>）</strong>都是完美平衡的好动作。但普通神经网络用均方误差（MSE）直接预测一个确定性动作时，为了同时讨好数据集中出现的左跨和右跨样本，最优平均解是 <strong><code>0.5 × (−1) + 0.5 × (+1) = 0</code></strong>——结果机器人双脚死死并拢停在原地，直接失去重心摔倒！这叫<strong>模态平均（Mode Averaging）</strong>。</p>
+          <p style="margin:0;">假设上游只给了一个 <code>1-pt</code> 稀疏指令：“1 秒后把双手举到前方 <code>0.8 m</code> 处”，当前你正迈步向前。为了接住这个指令，<strong>向左跨一步（动作 <code>a = −1</code>）</strong>和<strong>向右跨一步（动作 <code>a = +1</code>）</strong>都是完美平衡的好动作。但普通神经网络用均方误差（MSE）直接预测一个确定性动作时，为了同时讨好数据集中出现的左跨和右跨样本，最优平均解是 <strong><code>0.5 × (−1) + 0.5 × (+1) = 0</code></strong>——结果机器人双脚死死并拢停在原地，直接失去重心摔倒。这叫<strong>模态平均（Mode Averaging）</strong>。</p>
         </div>
 
         <div class="worked-box">
@@ -116,8 +117,8 @@
           <p style="margin:0 0 5px;"><strong>核心思想</strong>：流匹配不直接猜“平均答案”，而是学习一个<strong>速度场（Velocity Field）<code>v_θ(x, u)</code></strong>，把一团毫无规则的随机高斯噪声 <code>x^(0) ~ 𝒩(0, 1)</code>（时间 <code>u = 0</code>）沿着直线顺滑“推”到真实可行动作分布 <code>x_1 ∈ {−1.0, +1.0}</code>（时间 <code>u = 1</code>）。训练时把直线插值设为 <code>x_u = (1 − u) x_0 + u x_1</code>，它对应的恒定真实流速就是 <code>v★ = x_1 − x_0</code>。</p>
           <p style="margin:0 0 5px;">推理时取 <code>K = 5</code> 步均匀欧拉积分（每步步长 <code>1/K = 0.2</code>，时间点 <code>u_j = j/5 ∈ {0, 0.2, 0.4, 0.6, 0.8}</code>），递推公式为 <code>x^(j+1) = x^(j) + 0.2 · v_θ(x^(j), u_j)</code>：</p>
           <ul style="margin:0;">
-            <li><strong>情景 A（随机采到正侧噪声 <code>x^(0) = +0.40</code>）</strong>：流场把 <code>x &gt; 0</code> 区域的粒子导向右跨模态 <code>+1.0</code>。在 <code>u_0 = 0</code> 时，从当前位置到终点 <code>+1.0</code> 剩余距离为 <code>+0.60</code>、剩余时间 <code>1.0</code>，故流速 <code>v = +0.60</code> → <code>x^(1) = 0.40 + 0.2 × 0.60 = +0.52</code>；到 <code>u_1 = 0.2</code> 时，剩余距离 <code>0.48</code>、剩余时间 <code>0.8</code>，流速仍为 <code>0.48 / 0.8 = +0.60</code> → <code>x^(2) = +0.64</code> → <code>x^(3) = +0.76</code> → <code>x^(4) = +0.88</code> → <strong><code>x^(5) = +1.00</code></strong>！</li>
-            <li><strong>情景 B（随机采到负侧噪声 <code>x^(0) = −0.30</code>）</strong>：流场把 <code>x &lt; 0</code> 区域的粒子导向左跨模态 <code>−1.0</code>，沿流速 <code>v = (−1.0 − (−0.30)) / 1.0 = −0.70</code> 走 5 步：<code>−0.30 → −0.44 → −0.58 → −0.72 → −0.86 → <strong>−1.00</strong></code>！</li>
+            <li><strong>情景 A（随机采到正侧噪声 <code>x^(0) = +0.40</code>）</strong>：流场把 <code>x &gt; 0</code> 区域的粒子导向右跨模态 <code>+1.0</code>。在 <code>u_0 = 0</code> 时，从当前位置到终点 <code>+1.0</code> 剩余距离为 <code>+0.60</code>、剩余时间 <code>1.0</code>，故流速 <code>v = +0.60</code> → <code>x^(1) = 0.40 + 0.2 × 0.60 = +0.52</code>；到 <code>u_1 = 0.2</code> 时，剩余距离 <code>0.48</code>、剩余时间 <code>0.8</code>，流速仍为 <code>0.48 / 0.8 = +0.60</code> → <code>x^(2) = +0.64</code> → <code>x^(3) = +0.76</code> → <code>x^(4) = +0.88</code> → <strong><code>x^(5) = +1.00</code></strong>。</li>
+            <li><strong>情景 B（随机采到负侧噪声 <code>x^(0) = −0.30</code>）</strong>：流场把 <code>x &lt; 0</code> 区域的粒子导向左跨模态 <code>−1.0</code>，沿流速 <code>v = (−1.0 − (−0.30)) / 1.0 = −0.70</code> 走 5 步：<code>−0.30 → −0.44 → −0.58 → −0.72 → −0.86 → <strong>−1.00</strong></code>。</li>
             <li><strong>核心结论</strong>：流匹配凭借初始噪声 <code>x^(0)</code> 打破对称性，再用 <code>5</code> 次微小加法就干净利落地落入 <code>+1</code> 或 <code>−1</code> 其中一条可行轨迹，彻底消灭了均值 <code>0</code> 的鬼畜平均态。</li>
           </ul>
         </div>
@@ -143,8 +144,8 @@
             <div class="sub-title">HM-2 破局：推理快 + 流策略也能吃上物理 RL 梯度</div>
             <p style="margin:0 0 6px;font-size:12.4px;">流匹配（Flow Matching）用于机器人控制有两大历史难题，HM-2 一次性全部打穿：</p>
             <ul style="margin:0;font-size:12.2px;">
-              <li><strong>难题 ① 端侧访存太慢 → Latent-Routed MoE</strong>：流解码器要跑 <code>K = 5</code> 步积分。如果像传统大语言模型那样每步对隐层特征重新路由，Orin NX 芯片每 20 ms 都要来回从内存搬运多组不同专家的权重！HM-2 让路由器<strong>只看指令潜向量 <code>ẑ</code></strong>——在同一个 <code>20 ms</code> 控制周期里 <code>ẑ</code> 恒定不变，因此 <code>5</code> 步积分只做 <code>1</code> 次路由、全程复用同一对 <code>Top-2</code> 专家，Mean 延迟压到 <code>6.4 ms</code>！</li>
-              <li><strong>难题 ② 流策略做不了 PPO → 可微世界模型端到端反传</strong>：传统 PPO 必须计算动作的精确对数似然 <code>log π(a|s)</code>，对连续流模型而言，算似然需要求 <code>1,140</code> 维速度场的雅可比矩阵散度迹（Hutchinson 估计极慢且方差大）。HM-2 接入 SuperMimic 式可微世界模型 <code>f_ξ</code>：<code>K=5</code> 步欧拉积分本质就是 5 次可微加法，于是回报梯度 <code>∇R</code> <strong>直接穿过冻结的 <code>f_ξ</code>、穿过 5 步欧拉加法器、直达 <code>(θ, φ)</code></strong>，根本不用算似然！</li>
+              <li><strong>难题 ① 端侧访存太慢 → Latent-Routed MoE</strong>：流解码器要跑 <code>K = 5</code> 步积分。如果像传统大语言模型那样每步对隐层特征重新路由，Orin NX 芯片每 20 ms 都要来回从内存搬运多组不同专家的权重。HM-2 让路由器<strong>只看指令潜向量 <code>ẑ</code></strong>——在同一个 <code>20 ms</code> 控制周期里 <code>ẑ</code> 恒定不变，因此 <code>5</code> 步积分只做 <code>1</code> 次路由、全程复用同一对 <code>Top-2</code> 专家，Mean 延迟压到 <code>6.4 ms</code>。</li>
+              <li><strong>难题 ② 流策略做不了 PPO → 可微世界模型端到端反传</strong>：传统 PPO 必须计算动作的精确对数似然 <code>log π(a|s)</code>，对连续流模型而言，算似然需要求 <code>1,140</code> 维速度场的雅可比矩阵散度迹（Hutchinson 估计极慢且方差大）。HM-2 接入 SuperMimic 式可微世界模型 <code>f_ξ</code>：<code>K=5</code> 步欧拉积分本质就是 5 次可微加法，于是回报梯度 <code>∇R</code> <strong>直接穿过冻结的 <code>f_ξ</code>、穿过 5 步欧拉加法器、直达 <code>(θ, φ)</code></strong>，根本不用算似然。</li>
             </ul>
           </div>
         </div>
@@ -296,13 +297,13 @@
         <p><span class="step-badge">STEP 1</span><strong>收集最近历史与稀疏指令槽</strong>：G1 机器人读取最近 <code>10</code> 帧自身传感器历史 <code>h_t</code>（共 <code>0.18 s</code> 到当前，<code>930</code> 维）与最多 <code>5</code> 个未来稀疏目标槽 <code>C_t</code>（每个槽写明“哪些身体部位、在几秒后、要摆到骨盆局部系哪个位姿”）。</p>
         <p><span class="step-badge">STEP 2</span><strong>稀疏先验把任意掩码压缩成 64 维单位向量</strong>：6 层 Transformer 编码器 <code>p_φ</code> 把这 <code>16</code> 个异构 token（1 个当前观测 + 10 个历史帧 + 5 个指令槽）浓缩成一个 <code>64</code> 维向量，并做 L2 归一化落在单位超球面 <code>‖ẑ‖ = 1</code> 上，彻底屏蔽“今天给 14 个点、明天只给 5 个点”的输入格式差异。</p>
         <p><span class="step-badge">STEP 3</span><strong>一次路由 + 5 步欧拉流解码生成未来 5 步轨迹块</strong>：路由器只根据 <code>ẑ</code> 选出 <code>2</code> 个专科残差专家，然后在 <code>K=5</code> 步欧拉求解里固定复用它们，把 <code>1,140</code> 维高斯噪声一步步推成连续 <code>5</code> 步（<code>0.10 s</code>）的全身状态-动作联合轨迹块 <code>X_t</code>。</p>
-        <p><span class="step-badge">STEP 4</span><strong>滚动时域执行（Receding-Horizon Execution）</strong>：虽然一次性规划了未来 <code>5</code> 步动作，但机器人<strong>只执行第 1 步 <code>a_t ∈ ℝ²⁹</code></strong>！为什么还要预测后面 4 步动作和 <code>199</code> 维全身状态？因为逼着网络把未来 0.1 秒全身所有未受控关节也一起想清楚，能防止“只管眼前出手、不管下步绊脚”的短视行为；<code>20 ms</code> 后拿到新传感器反馈再重新规划。</p>
+        <p><span class="step-badge">STEP 4</span><strong>滚动时域执行（Receding-Horizon Execution）</strong>：虽然一次性规划了未来 <code>5</code> 步动作，但机器人<strong>只执行第 1 步 <code>a_t ∈ ℝ²⁹</code></strong>。为什么还要预测后面 4 步动作和 <code>199</code> 维全身状态？因为逼着网络把未来 0.1 秒全身所有未受控关节也一起想清楚，能防止“只管眼前出手、不管下步绊脚”的短视行为；<code>20 ms</code> 后拿到新传感器反馈再重新规划。</p>
       </section>
 
       <!-- SECTION 3 -->
       <section class="card" id="sec-math">
         <div class="sec-head">
-          <h2>3. 张量内存布局与核心公式手把手推导（含数值手算算例）</h2>
+          <h2>3. 张量内存布局与核心公式推导（含数值算例）</h2>
           <span class="badge badge-muted">HM-2 Eq.(1)–(8) · HM-1.5 Eq.(2)–(3) · 100% 符号核对</span>
         </div>
 
@@ -449,7 +450,7 @@
 
         <div class="intuition-box">
           <div class="intuition-title">直观解读：为什么 q_ψ 在“作弊偷看稠密动作”后，反而帮 p_φ 学会了稀疏猜题？</div>
-          <p style="margin:0;">如果一上来就只让解码器听残缺的 <code>1-pt/5-pt</code> 稀疏指令去拟合完整 29-DoF 动作，解码器会不知所措、训练极难收敛。HM-2 在训练时给后验 <code>q_ψ</code> 开外挂偷看稠密参考 <code>C_t^dense</code>，让流解码器先用最清晰的意图向量 <code>ẑ_q</code> 把动作生成学明白；同时通过 <code>β D_KL(q_ψ ‖ p_φ)</code> 项把稀疏先验 <code>p_φ</code> 的输出拉向同一片单位球面 <code>‖ẑ‖ = 1</code>。最后还用 <code>η(‖μ_φ‖ − 1)²</code> 防止均值模长在归一化前漂移——这样部署时扔掉 <code>q_ψ</code>，<code>p_φ</code> 只看稀疏掩码就能猜出高度一致的 <code>64</code> 维意图方向！</p>
+          <p style="margin:0;">如果一上来就只让解码器听残缺的 <code>1-pt/5-pt</code> 稀疏指令去拟合完整 29-DoF 动作，解码器会不知所措、训练极难收敛。HM-2 在训练时给后验 <code>q_ψ</code> 开外挂偷看稠密参考 <code>C_t^dense</code>，让流解码器先用最清晰的意图向量 <code>ẑ_q</code> 把动作生成学明白；同时通过 <code>β D_KL(q_ψ ‖ p_φ)</code> 项把稀疏先验 <code>p_φ</code> 的输出拉向同一片单位球面 <code>‖ẑ‖ = 1</code>。最后还用 <code>η(‖μ_φ‖ − 1)²</code> 防止均值模长在归一化前漂移——这样部署时扔掉 <code>q_ψ</code>，<code>p_φ</code> 只看稀疏掩码就能猜出高度一致的 <code>64</code> 维意图方向。</p>
         </div>
 
         <h3>3.2 HM-2 潜变量路由 MoE 流解码器与 K=5 步欧拉积分（HM-2 Eq. 4–5）</h3>
@@ -516,7 +517,7 @@
 
         <div class="worked-box">
           <div class="worked-title">端侧访存账本算例：为什么“按 ẑ 路由一次”比“按隐状态 y 每步路由”快得多？</div>
-          <p style="margin:0;">在嵌入式芯片 Jetson Orin NX 上，瓶颈往往不是算力（FLOPs），而是把大块神经网络权重从显存搬进片上缓存的<strong>内存带宽</strong>。如果采用传统“按隐状态 <code>y</code> 路由”，<code>K = 5</code> 步欧拉积分里每一步的 <code>x^(j)</code> 都在变，可能导致每步都选中不同的一对专家——单帧 20 ms 周期内最多要从内存读取 <code>5 × 2 = 10</code> 份不同专家权重块，还要跑 <code>5</code> 次 1,024 维路由计算！而 HM-2 改为只看固定不变的 <code>ẑ</code> 做一次路由：整个 5 步求解周期内<strong>只选 <code>1</code> 次、权重只搬 <code>1</code> 次（2 份专家权重），访存载荷直降 <code>5×</code></strong>，实测 6 层先验 + 5 步流全套前向均值仅 <code>6.4 ms</code>（P99 <code>7.8 ms</code>）。</p>
+          <p style="margin:0;">在嵌入式芯片 Jetson Orin NX 上，瓶颈往往不是算力（FLOPs），而是把大块神经网络权重从显存搬进片上缓存的<strong>内存带宽</strong>。如果采用传统“按隐状态 <code>y</code> 路由”，<code>K = 5</code> 步欧拉积分里每一步的 <code>x^(j)</code> 都在变，可能导致每步都选中不同的一对专家——单帧 20 ms 周期内最多要从内存读取 <code>5 × 2 = 10</code> 份不同专家权重块，还要跑 <code>5</code> 次 1,024 维路由计算。而 HM-2 改为只看固定不变的 <code>ẑ</code> 做一次路由：整个 5 步求解周期内<strong>只选 <code>1</code> 次、权重只搬 <code>1</code> 次（2 份专家权重），访存载荷直降 <code>5×</code></strong>，实测 6 层先验 + 5 步流全套前向均值仅 <code>6.4 ms</code>（P99 <code>7.8 ms</code>）。</p>
         </div>
 
         <h3>3.3 HM-2 Stage 2 可微世界模型闭环 RL 目标（HM-2 Eq. 7–8）</h3>
@@ -660,7 +661,7 @@
           <p style="margin:0 0 5px;">观察门控公式 <code>g_gate(r) = clip((a_gᵀ r + b_g + 3) / 6, 0, 1)</code>。先看 <code>entmax</code> 退火：HM-1.5 原文 Fig. 4 给出了一组实测示例——在退火起点 <code>s = 0</code>（<code>α = 1</code> softmax），所有 <code>32</code> 个专家全有非零权重（大家都有梯度练手）；到中点 <code>s = 0.5</code>（<code>α = 1.5</code> entmax 混合），只剩 <code>6</code> 个专家非零；到终点 <code>s = 1.0</code>，权重干净收敛到硬 Top-2（7 号 <code>0.73</code> + 25 号 <code>0.27</code>）。</p>
           <p style="margin:0 0 4px;">到了 Stage 3，将 <code>a_g, b_g</code> 初始化在 <code>0</code> 附近时，初始输出 <code>(0 + 3) / 6 = 0.50</code>（刚好处于一半通才 + 一半专家的柔和中性点）。来看三种极端输入下的手算结果：</p>
           <ul style="margin:0;">
-            <li><strong>情景 A（遇上分布外陌生动作，<code>a_gᵀ r + b_g = −4.0</code>）</strong>：<code>(−4.0 + 3) / 6 = −0.167</code> → 经 <code>clip(·, 0, 1)</code> 精准卡死为 <strong><code>g_gate(r) = 0</code></strong>！所有专科残差直接乘 0 归零，100% 退回稳健的冻结通才 <code>f_shared(x_tok)</code>，杜绝专科医生对没见过的动作“瞎指挥”。</li>
+            <li><strong>情景 A（遇上分布外陌生动作，<code>a_gᵀ r + b_g = −4.0</code>）</strong>：<code>(−4.0 + 3) / 6 = −0.167</code> → 经 <code>clip(·, 0, 1)</code> 精准卡死为 <strong><code>g_gate(r) = 0</code></strong>。所有专科残差直接乘 0 归零，100% 退回稳健的冻结通才 <code>f_shared(x_tok)</code>，杜绝专科医生对没见过的动作“瞎指挥”。</li>
             <li><strong>情景 B（遇上完全拿手的熟悉动作，<code>a_gᵀ r + b_g = +3.0</code>）</strong>：<code>(+3.0 + 3) / 6 = +1.000</code> → <strong><code>g_gate(r) = 1.0</code></strong>，全额叠加 Top-2 专家的精细动作修正，把跟踪误差打到 <code>17.66 mm</code>。</li>
           </ul>
         </div>
@@ -686,10 +687,10 @@
         </div>
 
         <div class="callout callout-green">
-          <div class="callout-title">手把手带你读懂 HM-2 Fig. 2 的三个关键拐点</div>
+          <div class="callout-title">解析 HM-2 Fig. 2 的三个关键性能拐点</div>
           <ul>
             <li><strong>拐点 ① <code>BC → D1..D4</code> 迅速碰到天花板（Avg SR <code>48.94%</code>）</strong>：即使加了 4 轮 DAgger 纠正分布偏移，6 层编码器模型在 <code>D4</code> 依然停在 <code>48.94%</code> 成功率，关节误差高达 <code>0.2073 rad</code>，关节抖动（Jerk）更是高达 <strong><code>1,777 rad/s³</code></strong>（放到真机上电机高频啸叫甚至过载）。原因在于：DAgger 仍是“单步开环速度匹配”，策略不知道当前输出稍微偏一点，踩在地板上 0.3 秒后会怎样让全身失衡。</li>
-            <li><strong>拐点 ② 开启可微世界模型 RL <code>10k → 50k</code>（成功率暴涨 +56.9%）</strong>：跨过虚线进入 Stage 2 后，由于每步都能在 <code>f_ξ</code> 里推演 <code>0.64 s</code> 并用真实物理奖励反向传播，<code>20k</code> 步时 6L 模型的 Avg SR 就飙到 <code>70.83%</code>，到 <code>50k</code> 步一路冲到 <strong><code>76.78%</code></strong>；同时 MPJPE 从 <code>0.2073</code> 暴跌 <code>3.6×</code> 至 <strong><code>0.0580 rad</code></strong>，Joint Jerk 从 <code>1,777</code> 暴跌 <code>5.2×</code> 至 <strong><code>340.5 rad/s³</code></strong>！</li>
+            <li><strong>拐点 ② 开启可微世界模型 RL <code>10k → 50k</code>（成功率暴涨 +56.9%）</strong>：跨过虚线进入 Stage 2 后，由于每步都能在 <code>f_ξ</code> 里推演 <code>0.64 s</code> 并用真实物理奖励反向传播，<code>20k</code> 步时 6L 模型的 Avg SR 就飙到 <code>70.83%</code>，到 <code>50k</code> 步一路冲到 <strong><code>76.78%</code></strong>；同时 MPJPE 从 <code>0.2073</code> 暴跌 <code>3.6×</code> 至 <strong><code>0.0580 rad</code></strong>，Joint Jerk 从 <code>1,777</code> 暴跌 <code>5.2×</code> 至 <strong><code>340.5 rad/s³</code></strong>。</li>
             <li><strong>拐点 ③ 先验网络深度真的有用吗？（0 层 vs 3 层 vs 6 层）</strong>：在 <code>D4</code> 阶段，无稀疏先验的基线仅 <code>26.19%</code>，3 层为 <code>42.89%</code>，6 层为 <code>48.94%</code>；跑完 <code>50k</code> 世界模型 RL 后依然保持单调优势（<code>72.92% → 74.66% → 76.78%</code>），且在 Orin NX 上只多花了 <code>4.1 → 5.2 → 6.4 ms</code>，性价比极高。</li>
           </ul>
         </div>

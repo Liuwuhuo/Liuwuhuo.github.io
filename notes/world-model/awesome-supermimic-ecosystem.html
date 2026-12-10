@@ -18,6 +18,7 @@
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
@@ -297,7 +298,7 @@
         <div class="two-col">
           <div class="sub-panel">
             <div class="sub-title">武器 1 · JAX/XLA 全图融合与多卡流水线异步（XMimic / XSoma）</div>
-            <p style="margin:0;font-size:12.3px;">PyTorch 训练的大量隐性时间耗在“Python 主循环逐算子向 GPU 发射 kernel”以及缓冲区拷进拷出。<code>XMimic</code> 用 JAX 将 MuJoCo Warp（MJX）、环形缓冲、世界模型、Actor 和 Critic 全部编译进同一个 <strong>XLA 静态计算图</strong>，彻底踢掉 Python 调度器：单张 H100 将 40 段 LAFAN1 达标时间压到 <code>2.47 min</code>（比同卡 BlinkMimic 快 <code>1.3×</code>）。进一步扩到 <strong>4×H100</strong> 时，1 张卡采集、2 张卡分别用上一轮数据异步训 WM 和策略、第 4 张卡专职全动作失败定位评测，直接把墙钟耗时压进 <strong><code>0.86 min</code>（约 52 秒）</strong>！</p>
+            <p style="margin:0;font-size:12.3px;">PyTorch 训练的大量隐性时间耗在“Python 主循环逐算子向 GPU 发射 kernel”以及缓冲区拷进拷出。<code>XMimic</code> 用 JAX 将 MuJoCo Warp（MJX）、环形缓冲、世界模型、Actor 和 Critic 全部编译进同一个 <strong>XLA 静态计算图</strong>，彻底踢掉 Python 调度器：单张 H100 将 40 段 LAFAN1 达标时间压到 <code>2.47 min</code>（比同卡 BlinkMimic 快 <code>1.3×</code>）。进一步扩到 <strong>4×H100</strong> 时，1 张卡采集、2 张卡分别用上一轮数据异步训 WM 和策略、第 4 张卡专职全动作失败定位评测，直接把墙钟耗时压进 <strong><code>0.86 min</code>（约 52 秒）</strong>。</p>
           </div>
           <div class="sub-panel">
             <div class="sub-title">武器 2 · BF16 混精、CUDA Graph 与消除长短动作尾部同步</div>
@@ -315,7 +316,7 @@
 
         <p style="margin-top:8px;"><strong>武器 5 · ODE 正则与采样方差削减</strong>：在更窄但更敏感的分支里，<code>Alchedata/supermimic-locomujoco</code> 在 H1 上用 Euler 全状态 ODE 世界模型搭配<strong>抗饱和正则化</strong>，把 3 个种子共 480 次测试的失败数从 <code>15/480</code> 降到 <code>1/480</code>；<code>dhmbb2/supermimic_vibe</code> 则发现让<strong>半数仿真环境无探索噪声采集</strong>可大幅降低 BONES-SEED 崩溃风险（单张 RTX A6000 <code>14.4 h</code> 跑 <code>128,904</code> 段达 <code>0.923</code>、仅 <code>45</code> 失败）；<code>Shimingyi/allmimic</code> 将上身残差动作与腿部绝对动作混用并配合均衡采样，在双卡 4090 上 <code>6.6 h</code> 走完 <code>306/306</code> 困难训练片段。</p>
 
-        <h3>2.1 同任务基准严对齐定量对比（切忌把 40 段 LAFAN1 与 12.9 万段 BONES-SEED 混排！）</h3>
+        <h3>2.1 同任务基准严对齐定量对比（切忌把 40 段 LAFAN1 与 12.9 万段 BONES-SEED 混排）</h3>
         <div class="two-col">
           <div class="sub-panel">
             <div class="sub-title">面板 A · 40 段 LAFAN1 达标耗时对比（单位：分钟 · 满刻度 60m = 100%）</div>
@@ -612,8 +613,8 @@
           <div class="worked-title">手算排行榜拆解算例：为什么看社区 Speedrun 必须亲手核查这 3 笔数字账？</div>
           <p style="margin:0 0 6px;">当你看到“某仓库 52 秒跑通全库”、“某仓库仅失败 17 条”时，把 <code>awesome-supermimic</code> 核查文档里的真实数字代进上面的方程，真相瞬间浮现：</p>
           <ul style="margin:0;">
-            <li><strong>1. 编译开销占比账（以 <code>XMimic 4×H100</code> 为例）</strong>：其纯循环训练均值仅 <code>T_train = 0.86 min = 51.6 s</code>。但首次运行 JAX/XLA 编译需 <code>2–3 min</code>（取中值 <code>150 s</code>），命中磁盘缓存也需约 <code>20 s</code>。因此真实端到端首次墙钟耗时为 <code>51.6 + 150 = 201.6 s (3.36 min)</code>，<strong>编译独占 <code>74.4%</code> 的等待时间</strong>；哪怕有预热缓存，编译依然占 <code>20 / (51.6 + 20) = 27.9%</code>！相比之下，<code>BlinkMimic 2</code> 报出的 <code>15.5 min</code> 已直接计入启动与编译，而 <code>Uni-SuperMimic</code> 的 <code>15.1 / 13.8 min</code> 则扣除了编译。</li>
-            <li><strong>2. 脏片段剔除账（以 <code>SuperMimic-Reproduced</code> 实测日志为例）</strong>：在未过滤的 <code>N_total = 129,943</code> 段 BONES-SEED 上，策略失败 <code>495</code> 段（<code>0.381%</code>）；仅仅按名称关键词剔除 <code>N_drop = 452</code> 段楼梯/道具互动片段后，剩余 <code>129,491</code> 段上仅失败 <code>145</code> 段（<code>0.112%</code>）。区区 <strong><code>0.35%</code> 的高危脏数据剔除，就让总失败数骤降 <code>350 / 495 = 70.7%</code></strong>！因此若两家仓库连 BONES-SEED 清洗后的分母（<code>128,961</code> vs <code>129,487</code> vs <code>129,514</code> vs <code>129,943</code>）都不同，绝对失败数不可直接排座次。</li>
+            <li><strong>1. 编译开销占比账（以 <code>XMimic 4×H100</code> 为例）</strong>：其纯循环训练均值仅 <code>T_train = 0.86 min = 51.6 s</code>。但首次运行 JAX/XLA 编译需 <code>2–3 min</code>（取中值 <code>150 s</code>），命中磁盘缓存也需约 <code>20 s</code>。因此真实端到端首次墙钟耗时为 <code>51.6 + 150 = 201.6 s (3.36 min)</code>，<strong>编译独占 <code>74.4%</code> 的等待时间</strong>；哪怕有预热缓存，编译依然占 <code>20 / (51.6 + 20) = 27.9%</code>。相比之下，<code>BlinkMimic 2</code> 报出的 <code>15.5 min</code> 已直接计入启动与编译，而 <code>Uni-SuperMimic</code> 的 <code>15.1 / 13.8 min</code> 则扣除了编译。</li>
+            <li><strong>2. 脏片段剔除账（以 <code>SuperMimic-Reproduced</code> 实测日志为例）</strong>：在未过滤的 <code>N_total = 129,943</code> 段 BONES-SEED 上，策略失败 <code>495</code> 段（<code>0.381%</code>）；仅仅按名称关键词剔除 <code>N_drop = 452</code> 段楼梯/道具互动片段后，剩余 <code>129,491</code> 段上仅失败 <code>145</code> 段（<code>0.112%</code>）。区区 <strong><code>0.35%</code> 的高危脏数据剔除，就让总失败数骤降 <code>350 / 495 = 70.7%</code></strong>。因此若两家仓库连 BONES-SEED 清洗后的分母（<code>128,961</code> vs <code>129,487</code> vs <code>129,514</code> vs <code>129,943</code>）都不同，绝对失败数不可直接排座次。</li>
             <li><strong>3. 首次触线 vs 连续达标账（以 <code>BlinkMimic</code> 4090 三种子为例）</strong>：策略第一次触及 <code>0.82</code> 门槛平均只需 <code>2.94 min</code>；但要稳住 <strong><code>K = 3</code> 个连续检查点均 ≥ 0.82 且 <code>0/40</code> 失败</strong>，平均耗时立刻升到 <code>3.38 min</code>（多耗 <code>+15%</code>）；而当要求收紧到连续 <code>K = 6</code> 个检查点不回退时，<code>3</code> 个种子里只有 <code>2/3</code> 能过关——足见靠“抓拍单次最高检查点”极其容易高估真实稳定性。</li>
           </ul>
         </div>
@@ -632,7 +633,7 @@
             <div class="sub-title">方向 A · 感知与 3D 复杂地形（6 项代表突破）</div>
             <ul style="margin:0;padding-left:16px;font-size:12.3px;">
               <li><strong>Terrain-Grounded Imagination (TGI)</strong>：核心诀窍是<strong>世界模型不学地形几何</strong>，只预测机器人自身动力学，地形与障碍通过脚底高度图/激光点可微查询注入。<code>2.5D G1</code> 在 13 类地形（含 5 类训练留出地形）上 5 种子均达 <code>91.8%</code>（同条件 PPO 仅 <code>84.9%</code>），且已发布真机爬楼梯与软床垫视频；<code>3D G1</code> 单卡 5080 训 12.1h 无推扰 <code>2,048</code> 回合成功率 <code>99.7%</code>（能弯腰钻过低杆），<code>3D ANYmal-D</code> 四足达 <code>91.0%</code>。</li>
-              <li><strong>InstinctMJ</strong>：对比了从预测状态光线投射深度图（<code>Render</code>, 3090 训 2.7h 成功率 <code>94.9%</code>）与直接预测深度潜码（<code>Latent</code>, <code>96.9%</code>）。发现致命细节：<strong>编码器给 Actor 特征前必须加 <code>stop-grad</code></strong>，允许策略梯度反传编码器会让性能跌破随机编码器！</li>
+              <li><strong>InstinctMJ</strong>：对比了从预测状态光线投射深度图（<code>Render</code>, 3090 训 2.7h 成功率 <code>94.9%</code>）与直接预测深度潜码（<code>Latent</code>, <code>96.9%</code>）。发现致命细节：<strong>编码器给 Actor 特征前必须加 <code>stop-grad</code></strong>，允许策略梯度反传编码器会让性能跌破随机编码器。</li>
               <li><strong>XSoma</strong>：把 Amazon FAR 的 Holosoma 崎岖地形任务用 JAX 重写，1 秒想象视界且<strong>不用 Critic</strong>；为解决 MuJoCo Warp 在单一超大高度场边缘碰撞失效的底层 Bug，给每块地形单独建子高度场。4×H100 <code>0.77 min</code>（5M 步）即达标，比单卡 FastSAC（<code>9.44 min</code>, 40M 步）快 <code>12.3×</code>，而 PPO 60 分钟仍未达标。</li>
             </ul>
           </div>
@@ -640,7 +641,7 @@
           <div class="sub-panel">
             <div class="sub-title">方向 B · 机械臂与高自由度灵巧手操作（5 项代表突破）</div>
             <ul style="margin:0;padding-left:16px;font-size:12.3px;">
-              <li><strong>In-Hand Rotation mjlab</strong>：在辨识了真实舵机模型的 LEAP Hand 上对比世界模型与 PPO。掌心向上转方块任务，世界模型仅用 <strong><code>25 min</code>（1,800 万步）</strong>就追平 PPO 训练 <strong><code>6.5–7.4 小时</code>（2.62 亿步）</strong>的奖励，最终得分 <code>0.292 vs 0.261</code>；更惊艳的是掌心向下用指尖旋转 22 种物体，<strong>仅凭关节信息</strong>的世界模型策略计分旋转 <code>933°</code>、掉落仅 <code>4.0%</code>，远超教师蒸馏部署版 PPO 学生（<code>675° / 10.4%</code>），直逼特权 PPO 教师（<code>944° / 2.1%</code>）！</li>
+              <li><strong>In-Hand Rotation mjlab</strong>：在辨识了真实舵机模型的 LEAP Hand 上对比世界模型与 PPO。掌心向上转方块任务，世界模型仅用 <strong><code>25 min</code>（1,800 万步）</strong>就追平 PPO 训练 <strong><code>6.5–7.4 小时</code>（2.62 亿步）</strong>的奖励，最终得分 <code>0.292 vs 0.261</code>；更惊艳的是掌心向下用指尖旋转 22 种物体，<strong>仅凭关节信息</strong>的世界模型策略计分旋转 <code>933°</code>、掉落仅 <code>4.0%</code>，远超教师蒸馏部署版 PPO 学生（<code>675° / 10.4%</code>），直逼特权 PPO 教师（<code>944° / 2.1%</code>）。</li>
               <li><strong>Sharpa SuperMimic</strong>：22-DoF Sharpa Wave 灵巧手转圆柱，证明单阶段 SuperMimic 无需 HORA 教师-学生蒸馏即可直接训出 147 维纯观测策略（4090 <code>686 s</code>，240 固定场景回报 <code>43.59</code>、掉落 <code>2.08%</code>；特权教师为 <code>45.33 / 1.25%</code>），新分支已迭代入半隐式 WM 与混合 Muon。</li>
               <li><strong>supermimic_manipulation &amp; Dex-SuperMimic</strong>：前者将 OmniReset 分阶段起点与可微几何代理搬上 ARX5 机械臂五项任务（柠檬 <code>100%</code>、装箱 <code>94.9%</code>、挂杯 <code>96.9%</code>、螺母插装 <code>95.0%</code>、关抽屉 <code>90.2%</code>）；后者开源 Wuji Hand 转方块与转笔资产。</li>
             </ul>
@@ -1065,14 +1066,14 @@
       <!-- SECTION 5 -->
       <section class="card" id="sec-redteam">
         <div class="sec-head">
-          <h2>5. 红队硬核审计：社区狂飙背后的五大隐忧与排行榜避坑铁律</h2>
+          <h2>5. 红队边界审计：社区狂飙背后的五大隐忧与排行榜避坑铁律</h2>
           <span class="badge badge-muted">冷静看清泡沫 · 实证数据拆穿 5 个常见错觉</span>
         </div>
 
         <div class="callout callout-red">
           <div class="callout-title">严正警示：复用或复现社区仓库前必须守住的 5 条红线</div>
           <ul class="risk-list">
-            <li><strong>隐忧 1 · 训练集刷榜 ≠ 零样本泛化（跨库一测即露馅）：</strong>绝大多数分钟级 Speedrun（<code>BlinkMimic</code>、<code>InstantTrack</code>、<code>XMimic</code>、<code>BlinkMimic 2</code>、<code>Uni-SuperMimic</code>）汇报的都是 <code>40</code> 条 LAFAN1 训练集或 BONES-SEED 训练库自身的通关率，<strong>并未测量未见留出动作</strong>。一旦放到跨数据集留出集，<code>SuperMimicKit</code> 在 BONES 留出集只失败 <code>27/13,023</code>（<code>0.21%</code>），在 LaFAN 留出集却失败 <code>6/8</code>（<code>75%</code>），在 GRAIL 更是惨败 <strong><code>1,437 / 2,079</code>（高达 <code>69.1%</code> 失败）</strong>！少数汇报真实留出泛化的只有 <code>ScaleBFM_Plus</code>（<code>99.5%</code>）、<code>HoloMotion v2.1</code>（<code>90.04%</code>）、<code>muscle-supermimic</code>（<code>108</code> 段 KIT 留出）和 <code>TGI</code>（5 类留出地形）。</li>
+            <li><strong>隐忧 1 · 训练集刷榜 ≠ 零样本泛化（跨库一测即露馅）：</strong>绝大多数分钟级 Speedrun（<code>BlinkMimic</code>、<code>InstantTrack</code>、<code>XMimic</code>、<code>BlinkMimic 2</code>、<code>Uni-SuperMimic</code>）汇报的都是 <code>40</code> 条 LAFAN1 训练集或 BONES-SEED 训练库自身的通关率，<strong>并未测量未见留出动作</strong>。一旦放到跨数据集留出集，<code>SuperMimicKit</code> 在 BONES 留出集只失败 <code>27/13,023</code>（<code>0.21%</code>），在 LaFAN 留出集却失败 <code>6/8</code>（<code>75%</code>），在 GRAIL 更是惨败 <strong><code>1,437 / 2,079</code>（高达 <code>69.1%</code> 失败）</strong>。少数汇报真实留出泛化的只有 <code>ScaleBFM_Plus</code>（<code>99.5%</code>）、<code>HoloMotion v2.1</code>（<code>90.04%</code>）、<code>muscle-supermimic</code>（<code>108</code> 段 KIT 留出）和 <code>TGI</code>（5 类留出地形）。</li>
             <li><strong>隐忧 2 · 85% 以上项目停留在干净仿真，真机验证极度稀疏：</strong>46 个社区项目中，真正把策略跑在物理机器人上的只有官方仓、<code>MorphMimic</code>（仅自有弱腰配置 <code>g1_amber</code>，且 78k 后检查点出现训练指标无法暴露的站立摇晃）、<code>TGI</code>（2.5D G1 楼梯/床垫录像）、<code>NJU Repro-Sim2Real</code>（针对单段舞蹈微调）及 <code>supermimic_deploy</code>。<code>Bumi</code> 虽然做好了仿真与板上假 SDK 测试，但一换进 MuJoCo sim2sim 就有 <code>2</code> 段动作摔倒；<code>TrackerLab</code> 新步态转弯滑脚达 <code>0.107 m/s</code> 未通过作者画面验收。</li>
             <li><strong>隐忧 3 · 清洗子集、约束行数与计时口径分裂：</strong>同一套 BONES-SEED，不同作者清洗出 <code>128,904</code>、<code>128,961</code>、<code>129,398</code>、<code>129,487</code>、<code>129,491</code>、<code>129,514</code>、<code>129,943</code> 七种规模；<code>XMimic</code> 训练期把 MuJoCo 约束行数缩减为 <code>256</code>（BlinkMimic 与评测为 <code>500</code>）；有人含编译（<code>BlinkMimic 2</code>）、有人扣除编译（<code>Uni-SuperMimic</code> / <code>XMimic</code>）；<code>supermimic-m5</code> 回报按已走步数计算且失败后不补零——把数字直接排成天梯必然得出谬论。</li>
             <li><strong>隐忧 4 · 多种子统计学检验稀缺与临界脆弱性：</strong>除了 <code>InstantTrack v1.4</code>（15 配对种子，<code>p=0.10</code>）、<code>XMimic/XSoma</code>（4–8 次运行）、<code>TGI</code>（5 种子）及少数 3 种子工作外，大量项目仅凭<strong>单次运行（1 seed）</strong>报喜。<code>BlinkMimic</code> 把稳定门槛从连续 3 检查点升到 6 个，达标率就从 <code>3/3</code> 掉到 <code>2/3</code>；<code>backflip-5090</code> 甚至出现首次严格验收 1 帧穿模失败、复评才通过的临界抖动。</li>

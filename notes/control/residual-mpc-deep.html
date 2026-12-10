@@ -20,6 +20,7 @@
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
@@ -59,7 +60,7 @@
           <span class="badge badge-muted">MIT Humanoid · 24-DoF · 100 Hz</span>
         </div>
         <h1>Residual MPC 深度解读：从浮基动力学与 ADMM 到 GPU 并行残差强化学习</h1>
-        <p class="subtitle">这是一份写给聪明但零 MPC/QP/KKT/ADMM/人形控制背景读者的教科书级精讲。我们将从“为什么人形机器人躯干没人推也能走、为什么以前没人把 MPC 塞进 GPU 强化学习”讲起，用 1 维手算算例拆解 ADMM 与稀疏 <code>LDLᵀ</code> 分解复用，再逐符号打通 Eq. (3)–(27)、三种力矩融合的数学安全性证明，以及足底触地前“负向对抗缓冲”的物理本质。</p>
+        <p class="subtitle">面向机器人与控制工程师的 Residual MPC 深度解析：从欠驱动浮基动力学、单步 SQP-ADMM 与稀疏 <code>LDLᵀ</code> 分解复用出发，逐式拆解 Eq. (3)–(27)、三种力矩融合方案的稳定性证明，以及足底触地前“负向对抗缓冲”的物理机制。</p>
 
         <div class="kpi-grid">
           <div class="kpi-card">
@@ -96,13 +97,13 @@
           <li><strong>地面摩擦锥约束 <code>‖F_xy‖ ≤ μ F_z</code></strong>：地板只能向上顶（法向力 <code>F_z ≥ 0</code>），不能像强力胶一样把脚往下吸（不能拉）；同时水平蹬地的切向力 <code>‖F_xy‖</code> 不能超过静摩擦上限 <code>μ F_z</code>，否则一脚蹬滑直接劈叉摔倒。</li>
         </ul>
 
-        <h3>0.2 控制界两大门派：象棋大师 MPC vs 散打选手 PPO</h3>
+        <h3>0.2 控制范式对比：基于模型的 MPC 与无模型 PPO 的互补边界</h3>
         <div class="intuition-box">
-          <div class="intuition-title">门派直觉对比：为什么两个高手的缺点正好互补？</div>
+          <div class="intuition-title">机制互补：为什么基于模型预测与无模型试错的短板正好互为镜像</div>
           <ul style="margin:4px 0 0;">
-            <li><strong>模型预测控制（MPC）= 拿着物理课本往前算 12 步棋的象棋大师</strong>：每 <code>10 ms</code>（<code>100 Hz</code>）看一眼当前身体状态，用牛顿力学公式求解一次最优化问题，规划未来 <code>T = 12</code> 步（约零点几秒）身体该怎么倾、脚底该踩出多大反力才能既不打滑又能跟上目标速度，然后取第 1 步指令下发执行。<strong>优点</strong>：物理可解释极强、天然尊重摩擦锥、不用“摔一万次”也能迈出标准步态；<strong>缺点</strong>：一遇到未知坑洼地面（踏空或提前磕脚）、高转速下自己膝盖撞膝盖（碰撞未写进公式），或者建模稍有误差，预测轨迹立刻崩盘摔倒。</li>
-            <li><strong>无模型强化学习（End-to-End PPO）= 蒙眼摔一万次练出肌肉反射的散打选手</strong>：不背物理课本，直接在仿真器里靠试错拿奖励。<strong>优点</strong>：经过随机扰动锤炼后抗撞击、盲走崎岖地面极强；<strong>缺点</strong>：极其依赖工程师写几十条复杂“保姆级奖励”（抬脚多高、滞空多久、左右脚怎么轮流落地）。如果只给“往前走”的极简奖励，PPO 经常钻仿真器的物理漏洞——学出“双脚不离地、靠脚踝每秒抖动几十次像滑冰一样往前蹭”的畸形步态（根本不敢部署到真机上）。</li>
-            <li><strong>Residual MPC 的绝妙融合</strong>：让象棋大师 MPC 先输出一套规矩、物理可行的基准关节力矩 <code>τ_MPC</code>（充当强力先验 / Warm Start），旁边站一个<strong>零初始化</strong>的轻量小神经网络 <code>π_ψ</code> 只输出腿部微调修正量！刚起步时网络输出为 <code>0</code>，机器人稳稳按 MPC 迈步；训练过程中网络只花很少力气学会“在 MPC 算不准的地方轻轻修一把”（比如把重心抬高躲开膝盖碰撞、踩空时用脚踝卸力）。</li>
+            <li><strong>模型预测控制（MPC，显式物理滚动优化）</strong>：每 <code>10 ms</code>（<code>100 Hz</code>）基于当前状态求解一次有限视界（<code>T = 12</code> 步）约束优化，显式纳入多刚体动力学与摩擦锥约束并下发首步指令。<strong>优势</strong>：物理可解释性强、天然满足接触约束、无需大规模试错即可生成规范步态；<strong>缺点</strong>：面对未建模地形突变、未写入约束的自碰撞或惯量参数偏差时，预测轨迹易发生可行性崩溃。</li>
+            <li><strong>无模型强化学习（End-to-End PPO，闭环试错策略）</strong>：在域随机化仿真中通过大量交互直接优化累积回报。<strong>优势</strong>：对未建模地形扰动与外部冲击具备较强鲁棒性；<strong>缺点</strong>：高度依赖复杂的手工奖励塑形；若仅给极简速度跟踪奖励，策略极易利用仿真接触漏洞产生高频抖动、不可部署的异常步态。</li>
+            <li><strong>Residual MPC 的融合机制</strong>：由 MPC 提供物理可行的基准关节力矩 <code>τ_MPC</code> 作为强先验，并行叠加一个<strong>零初始化</strong>的轻量残差策略 <code>π_ψ</code> 输出腿部修正量。训练初期残差为零，系统沿 MPC 基准轨迹稳定行走；随后 PPO 仅需在 MPC 建模失配处（如自碰撞避让、踩空缓冲）学习低幅值局部修正。</li>
           </ul>
         </div>
 
@@ -111,7 +112,7 @@
         <ol style="margin:4px 0 10px;padding-left:18px;font-size:13px;">
           <li><strong>NLP → SQP（序列二次规划）</strong>：刚体旋转和碰撞是非线性的（非线性规划 NLP）。在真实机器人 <code>100 Hz</code> 控制下没有时间迭代几十轮，因此采用 <strong>Real-Time Iteration（实时迭代）</strong>：每控制步只做 <strong>1 次线性化</strong>（单步 SQP），把弯曲的问题变成一个标准的凸二次规划（<strong>QP</strong>）子问题。</li>
           <li><strong>为什么 QP 还不能直接写成一个矩阵求逆？</strong> 如果只有等式约束（比如牛顿方程），直接解一个大型线性方程组（<strong>KKT 矩阵</strong>）一步就能得出答案。但 MPC 里有大量<strong>不等式约束</strong>（摩擦锥 <code>‖F_xy‖ ≤ μ F_z</code>、关节限位 <code>q_min ≤ q ≤ q_max</code>），不能直接靠矩阵求逆一步解决。</li>
-          <li><strong>ADMM（交替方向乘子法，OSQP 的核心）如何破局？</strong> 像内点法（Interior-Point）每迭代一步都要改写矩阵并重新做昂贵的矩阵分解；而 ADMM 巧妙地把问题拆成两半交替做：<strong>一半只解等式线性系统（矩阵 <code>A_K</code> 全程固定不变！）</strong>，另一半只做极便宜的逐元素裁剪投影（把超出的力按摩擦锥/限位截断）。</li>
+          <li><strong>ADMM（交替方向乘子法，OSQP 的核心）如何破局？</strong> 像内点法（Interior-Point）每迭代一步都要改写矩阵并重新做昂贵的矩阵分解；而 ADMM 巧妙地把问题拆成两半交替做：<strong>一半只解等式线性系统（矩阵 <code>A_K</code> 全程固定不变）</strong>，另一半只做极便宜的逐元素裁剪投影（把超出的力按摩擦锥/限位截断）。</li>
         </ol>
 
         <div class="worked-box">
@@ -119,13 +120,13 @@
           <p style="margin:0 0 5px;">考虑一个极简 1 维带限制的二次规划：最小化 <code>f(x) = 0.5 x² − 3x</code>，约束为 <code>0 ≤ x ≤ 1.2</code>。不加约束时抛物线最低点在 <code>x = 3</code>；加上限后真正的最优解显然死死卡在右边界 <code>x* = 1.2</code>。</p>
           <p style="margin:0 0 5px;">ADMM 引入一个辅助复制变量 <code>z</code>（专门负责被裁剪进 <code>[0, 1.2]</code>）和惩罚/对偶记忆变量 <code>y</code>（记录“<code>x</code> 想冲出边界多远”，设罚因子 <code>ρ = 1</code>）：每轮迭代永远只做三步：</p>
           <ul style="margin:0;">
-            <li><strong>步骤 A（解固定线性方程）</strong>：解 <code>(1 + ρ) x_next = 3 + ρ z − y</code>，即 <code>2 x_next = 3 + z − y</code>。注意<strong>左边的系数矩阵 <code>2</code> 永远不变</strong>！</li>
+            <li><strong>步骤 A（解固定线性方程）</strong>：解 <code>(1 + ρ) x_next = 3 + ρ z − y</code>，即 <code>2 x_next = 3 + z − y</code>。注意<strong>左边的系数矩阵 <code>2</code> 永远不变</strong>。</li>
             <li><strong>步骤 B（简单裁剪投影）</strong>：<code>z_next = clip(x_next + y, 0, 1.2)</code>（相当于对摩擦锥/限位截断）。</li>
             <li><strong>步骤 C（更新记忆对偶项）</strong>：<code>y_next = y + (x_next − z_next)</code>。</li>
             <li><strong>代入数字手算（从 <code>z_0 = 1.2, y_0 = 0</code> 出发）</strong>：<br/>
               第 1 轮：<code>2 x_1 = 3 + 1.2 − 0 = 4.2 ⇒ x_1 = 2.1</code>（无约束想往外冲）→ 裁剪 <code>z_1 = clip(2.1, 0, 1.2) = 1.2</code> → 记账 <code>y_1 = 0 + (2.1 − 1.2) = +0.9</code>。<br/>
               第 2 轮：<code>2 x_2 = 3 + 1.2 − 0.9 = 3.3 ⇒ x_2 = 1.65</code> → 裁剪 <code>z_2 = 1.2</code> → 记账 <code>y_2 = 0.9 + (1.65 − 1.2) = +1.35</code>。<br/>
-              第 3 轮：<code>2 x_3 = 3 + 1.2 − 1.35 = 2.85 ⇒ x_3 = 1.425</code> → …… 连续跑 25 轮，左边系数 <code>2</code> 从未重算，<code>x</code> 几何级数收敛到 <code>1.2</code>，<code>y</code> 收敛到真实拉格朗日乘子 <code>1.8</code>！</li>
+              第 3 轮：<code>2 x_3 = 3 + 1.2 − 1.35 = 2.85 ⇒ x_3 = 1.425</code> → …… 连续跑 25 轮，左边系数 <code>2</code> 从未重算，<code>x</code> 几何级数收敛到 <code>1.2</code>，<code>y</code> 收敛到真实拉格朗日乘子 <code>1.8</code>。</li>
           </ul>
         </div>
       </section>
@@ -141,14 +142,14 @@
         <div class="two-col">
           <div class="sub-panel">
             <div class="sub-title">传统 CPU 方案的双重死穴（以 DTC 为例）</div>
-            <p style="margin:0;font-size:12.4px;"><code>2,048</code> 个环境 × <code>100 Hz</code> = <strong>每秒必须求解 204,800 次非线性 MPC 优化</strong>！如果用 CPU 求解（哪怕是 10 核 i9-10900K 并行），不仅算力远远不够，而且每 10 毫秒还要把 2,048 个机器人的状态从 GPU 显存拷到 CPU 内存、算完再拷回 GPU——PCIe 传输延迟直接拖垮吞吐。例如先驱工作 DTC（Jenelten et al.）只能动用大型 CPU 集群，且被迫把训练期 MPC 降频到 <code>2–3 Hz</code>，依然耗费数周才收敛。</p>
+            <p style="margin:0;font-size:12.4px;"><code>2,048</code> 个环境 × <code>100 Hz</code> = <strong>每秒必须求解 204,800 次非线性 MPC 优化</strong>。如果用 CPU 求解（哪怕是 10 核 i9-10900K 并行），不仅算力远远不够，而且每 10 毫秒还要把 2,048 个机器人的状态从 GPU 显存拷到 CPU 内存、算完再拷回 GPU——PCIe 传输延迟直接拖垮吞吐。例如先驱工作 DTC（Jenelten et al.）只能动用大型 CPU 集群，且被迫把训练期 MPC 降频到 <code>2–3 Hz</code>，依然耗费数周才收敛。</p>
           </div>
           <div class="sub-panel">
             <div class="sub-title">MIT 破局组合拳：CusADi + Ruiz + cuDSS</div>
             <ul style="margin:4px 0 0;font-size:12.3px;">
               <li><strong>1. CusADi 消除 PCIe 拷贝与分支</strong>：把 CasADi 符号计算图直接编译成无条件分支的 GPU CUDA C 内核（<code>f_init</code>, <code>f_param</code>, <code>f_KKT</code>, <code>f_Ruiz</code>, <code>f_ADMM</code>, <code>f_RNEA</code>），数千个环境全程在显存内原地并行。</li>
               <li><strong>2. Ruiz 矩阵平衡预条件</strong>：把尺度相差几个数量级的矩阵行/列缩放均衡，防止病态条件数让 GPU 浮点求解炸裂。</li>
-              <li><strong>3. NVIDIA cuDSS 批量稀疏 <code>LDLᵀ</code></strong>：CasADi 原生符号分解 KKT 矩阵会展开成数百万条指令导致编译爆内存；作者把最难的矩阵分解交给 GPU 稀疏直接求解库 <code>cuDSS</code>，每步只分解 <strong>1 次</strong>（<code>81.75 ms</code> / 1k envs），然后 <code>25</code> 轮 ADMM 全程复用三角因子做极快回代（单次 <code>12.72 ms</code>）！</li>
+              <li><strong>3. NVIDIA cuDSS 批量稀疏 <code>LDLᵀ</code></strong>：CasADi 原生符号分解 KKT 矩阵会展开成数百万条指令导致编译爆内存；作者把最难的矩阵分解交给 GPU 稀疏直接求解库 <code>cuDSS</code>，每步只分解 <strong>1 次</strong>（<code>81.75 ms</code> / 1k envs），然后 <code>25</code> 轮 ADMM 全程复用三角因子做极快回代（单次 <code>12.72 ms</code>）。</li>
             </ul>
           </div>
         </div>
@@ -238,7 +239,7 @@
             <text x="415" y="193" class="t-k" style="fill:var(--green);">STEP 2B · 安全 PD（式 23）</text>
             <text x="415" y="211" class="t-h">锚定固定站立角 q̂_leg</text>
             <text x="415" y="227" class="t-s">τ_res = K_p(a+q̂−q)−K_d q̇</text>
-            <text x="415" y="242" class="t-s">不依赖 q_MPC！即使 MPC</text>
+            <text x="415" y="242" class="t-s">不依赖 q_MPC。即使 MPC</text>
             <text x="415" y="257" class="t-s">算炸仍保物理弹簧安全回拉</text>
 
             <!-- Blending -->
@@ -287,14 +288,14 @@
         </div>
 
         <p><span class="step-badge">STEP 1</span><strong>GPU 批量 MPC 基准规划</strong>：读取当前本体状态 <code>q, q̇</code>、用户指令 <code>c</code> 和步态接触相位 <code>ϕ</code>，通过单步 SQP + 25 轮 ADMM 解出未来 <code>T = 12</code> 步最优轨迹，用 RNEA 逆动力学算出力矩 <code>τ_MPC ∈ ℝ¹⁸</code> 与代价标量 <code>V_MPC ∈ ℝ</code>。</p>
-        <p><span class="step-badge">STEP 2</span><strong>为什么残差网络只看标量 <code>V_MPC</code>，而不看 MPC 预测轨迹或 <code>τ_MPC</code>？</strong> 这是作者在 §IV 踩坑后总结出的核心经验：最初团队也曾把 MPC 的预测轨迹和输出力矩直接喂给神经网络，结果发现<strong>一做 Sim2Sim 或 Sim2Real 迁移就严重掉点</strong>！因为 <code>τ_MPC</code> 和轨迹的数值分布对 IsaacGym 的刚体接触解算器极其敏感。只传 1 个标量 <code>V_MPC</code>（它就像 MPC 的“焦虑指数表”：地形不对或受大扰动时 <code>V_MPC</code> 瞬间飙高），既能提醒网络“MPC 快扛不住了、该加大修正”，又彻底杜绝了策略对特定仿真器 MPC 数值分布的过拟合！</p>
+        <p><span class="step-badge">STEP 2</span><strong>为什么残差网络只看标量 <code>V_MPC</code>，而不看 MPC 预测轨迹或 <code>τ_MPC</code>？</strong> 这是作者在 §IV 踩坑后总结出的核心经验：最初团队也曾把 MPC 的预测轨迹和输出力矩直接喂给神经网络，结果发现<strong>一做 Sim2Sim 或 Sim2Real 迁移就严重掉点</strong>。因为 <code>τ_MPC</code> 和轨迹的数值分布对 IsaacGym 的刚体接触解算器极其敏感。只传 1 个标量 <code>V_MPC</code>（它就像 MPC 的“焦虑指数表”：地形不对或受大扰动时 <code>V_MPC</code> 瞬间飙高），既能提醒网络“MPC 快扛不住了、该加大修正”，又彻底杜绝了策略对特定仿真器 MPC 数值分布的过拟合。</p>
         <p><span class="step-badge">STEP 3</span><strong>力矩层融合与局部 PPO 更新</strong>：只对双腿 <code>10</code> 个自由度叠加 <code>λ = 0.1</code> 缩放的残差力矩（双臂 <code>8</code> 个自由度实测在 MPC 盒约束下几乎无需修改，直接沿用 <code>τ_MPC</code>），送入仿真器或真机执行。</p>
       </section>
 
       <!-- SECTION 3 -->
       <section class="card" id="sec-math">
         <div class="sec-head">
-          <h2>3. 张量内存布局与核心数学公式手把手精讲（含安全性数值证明）</h2>
+          <h2>3. 张量内存布局与核心数学公式推导（含安全性数值证明）</h2>
           <span class="badge badge-muted">arXiv:2510.12717v1 · Eq. (3)–(5), (16)–(27)</span>
         </div>
 
@@ -454,7 +455,7 @@
 
         <div class="intuition-box">
           <div class="intuition-title">物理直觉：为什么“只保留前 6 行浮基动力学”不是偷工减料，而是精确物理分离？</div>
-          <p style="margin:0;">回到 <code>Eq. (3)</code> 的 24 行方程：第 1–6 行<strong>完全不含 <code>τ</code></strong>，它是躯干必须严格遵守的牛顿-欧拉守恒律（“不管关节怎么扭，地面反力必须托住总动量”）；而第 7–24 行每一行都有一个独立的驱动电机力矩 <code>τ_j</code> 站在等号右边！这意味着只要前 6 行满足、且我们不追求超越电机极限的超人动作，给定任意运动学轨迹 <code>(q, q̇, q̈, F)</code>，第 7–24 行<strong>总能通过一次闭式代换（RNEA）直接算出所需电机力矩</strong>，根本不需要把 <code>τ ∈ ℝ¹⁸</code> 作为未知数塞进 QP 里多增 <code>18×13 = 234</code> 维决策变量！（缺点正如作者坦诚指出的：QP 看不到单个电机的力矩饱和上限——而这正好留给下游的残差 RL 策略去兜底！）</p>
+          <p style="margin:0;">回到 <code>Eq. (3)</code> 的 24 行方程：第 1–6 行<strong>完全不含 <code>τ</code></strong>，它是躯干必须严格遵守的牛顿-欧拉守恒律（“不管关节怎么扭，地面反力必须托住总动量”）；而第 7–24 行每一行都有一个独立的驱动电机力矩 <code>τ_j</code> 站在等号右边。这意味着只要前 6 行满足、且我们不追求超越电机极限的超人动作，给定任意运动学轨迹 <code>(q, q̇, q̈, F)</code>，第 7–24 行<strong>总能通过一次闭式代换（RNEA）直接算出所需电机力矩</strong>，根本不需要把 <code>τ ∈ ℝ¹⁸</code> 作为未知数塞进 QP 里多增 <code>18×13 = 234</code> 维决策变量。（缺点正如作者坦诚指出的：QP 看不到单个电机的力矩饱和上限——而这正好留给下游的残差 RL 策略去兜底）</p>
         </div>
 
         <h3>3.3 公式 (16–19)：KKT 线性系统与 cuDSS 1× 分解 + 25× 回代</h3>
@@ -517,7 +518,7 @@
           <p style="margin:0 0 5px;">根据原论文 Table II 实测单次调用耗时（ms）：预处理 <code>f_init (2.35) + f_param (8.03) + f_RNEA (0.27) = 10.65 ms</code>；KKT 与预条件 <code>f_KKT (27.46) + f_Ruiz (23.65) = 51.11 ms</code>；<code>cuDSS_fac</code> 一次性分解 <code>81.75 ms</code>；而单轮 ADMM 迭代只需 <code>f_ADMM (3.11) + cuDSS_solve (12.72) = 15.83 ms</code>。</p>
           <ul style="margin:0;">
             <li><strong>本方案（1× 分解 + 25 轮回代复用）</strong>：理论累加 <code>10.65 + 51.11 + 81.75 + 25 × 15.83 = 539.26 ms</code>，受 CUDA 执行优化/流水线重叠影响，Table II 实测总耗时为 <strong><code>492.82 ± 2.8 ms</code></strong>（其中原文报告 <code>70.7%</code> 即约 <code>348.5 ms</code> 落在 ADMM 迭代环内）。</li>
-            <li><strong>反面对比（如果不复用分解，如内点法每轮重分解）</strong>：哪怕仅跑 25 轮，光 <code>25 × 81.75 ms</code> 的分解就要耗掉 <strong><code>2,043.75 ms</code></strong>（总耗时暴涨至 <code>~2.45 s</code>/步），单次 PPO 更新直接慢到无法忍受！这就是为什么 ADMM + <code>cuDSS</code> 复用是打通 GPU 并行 MPC 的决定性枢纽。</li>
+            <li><strong>反面对比（如果不复用分解，如内点法每轮重分解）</strong>：哪怕仅跑 25 轮，光 <code>25 × 81.75 ms</code> 的分解就要耗掉 <strong><code>2,043.75 ms</code></strong>（总耗时暴涨至 <code>~2.45 s</code>/步），单次 PPO 更新直接慢到无法忍受。这就是为什么 ADMM + <code>cuDSS</code> 复用是打通 GPU 并行 MPC 的决定性枢纽。</li>
           </ul>
         </div>
 
@@ -610,8 +611,8 @@
           <div class="worked-title">安全性数值证明：为什么方案 1 (Joint-Joint) 与方案 2 (Joint-Torque) 曲线相近，作者却坚决选方案 2？</div>
           <p style="margin:0 0 5px;">假设在盲走不平地面时，左脚突然提前踩上一块砖头导致 MPC 接触时序失配、单步 QP 算飞，把左膝目标角吐成了极端的 <code>q_j,MPC = +2.5 rad</code>（正常膝关节弯曲是 <code>q_leg = +0.5 rad</code>，站立默认角 <code>q̂_leg = +0.4 rad</code>，设 <code>K_p = 100 N·m/rad</code>，<code>q̇ = 0</code>，残差网络想往回收腿给出 <code>a = −0.2 rad</code>，<code>λ = 0.1</code>）：</p>
           <ul style="margin:0;">
-            <li><strong>方案 1（Eq. 22 · 关节层叠加，危险！）</strong>：残差动作 <code>λ a = −0.02 rad</code> 是叠加在非平稳的 <code>q_j,MPC</code> 上面的！于是关节期望目标变成 <code>2.5 − 0.02 = +2.48 rad</code>，残差根本拉不住飞走的设定点，PD 项爆出 <code>100 × (2.48 − 0.5) = +198 N·m</code> 的极端拉扯。</li>
-            <li><strong>方案 2（Eq. 23–24 · 锚定默认姿态的力矩层融合，安全！）</strong>：残差力矩永远只相对于<strong>固定不变的安全微蹲姿态 <code>q̂_leg = 0.4</code></strong> 计算：<code>τ_residual = 100 × (−0.2 + 0.4 − 0.5) = −30 N·m</code>（完全不看 <code>q_j,MPC</code> 是否算炸！）。它像一根死死钉在地面安全姿态上的弹簧阻尼器，无论 MPC 瞬间抽风多少，这股力矩始终在把腿往安全站立方向拽。</li>
+            <li><strong>方案 1（Eq. 22 · 关节层叠加，不稳定）</strong>：残差动作 <code>λ a = −0.02 rad</code> 是叠加在非平稳的 <code>q_j,MPC</code> 上面的。于是关节期望目标变成 <code>2.5 − 0.02 = +2.48 rad</code>，残差根本拉不住飞走的设定点，PD 项爆出 <code>100 × (2.48 − 0.5) = +198 N·m</code> 的极端拉扯。</li>
+            <li><strong>方案 2（Eq. 23–24 · 锚定默认姿态的力矩层融合，稳定）</strong>：残差力矩永远只相对于<strong>固定不变的安全微蹲姿态 <code>q̂_leg = 0.4</code></strong> 计算：<code>τ_residual = 100 × (−0.2 + 0.4 − 0.5) = −30 N·m</code>（完全不看 <code>q_j,MPC</code> 是否算炸）。它像一根死死钉在地面安全姿态上的弹簧阻尼器，无论 MPC 瞬间抽风多少，这股力矩始终在把腿往安全站立方向拽。</li>
             <li><strong>方案 3（Eq. 25 · 纯力矩残差，为何收敛最差？）</strong>：直接让神经网络输出加速度级的力矩数值，不仅尺度比关节角度大得多、难以配合统一的动作变化率惩罚权重，而且缺少 PD 阻尼提供的局部物理稳定性，PPO 探索优势方差过大（Fig. 6 消融中明显垫底）。</li>
           </ul>
         </div>
@@ -624,20 +625,20 @@
           <span class="badge badge-muted">原文 §IV-A &amp; §V-B/D · Table I · Fig. 7, 8, 16, 17</span>
         </div>
 
-        <p>做过双足 RL 的工程师看到下面这套奖励一定会吃一惊：<strong>没有抬脚高度奖励（Foot clearance）、没有滞空时间奖励（Air time）、没有足底接触力追踪，只有 10 条最朴素的跟踪与惩罚项！</strong></p>
+        <p>做过双足 RL 的工程师看到下面这套奖励一定会吃一惊：<strong>没有抬脚高度奖励（Foot clearance）、没有滞空时间奖励（Air time）、没有足底接触力追踪，只有 10 条最朴素的跟踪与惩罚项。</strong></p>
 
         <div class="two-col">
           <div class="sub-panel">
             <div class="sub-title">同样用这 10 项极简奖励，两个选手学出了什么？</div>
             <p style="margin:0;font-size:12.3px;">在 <strong>Fig. 7–8</strong> 的受控对比中（1,000 轮 PPO 迭代）：<br/>
             • <strong>End-to-End RL</strong> 找不到“迈开双腿走路”的梯度提示，在 <code>~30 分钟</code> 内迅速钻了 IsaacGym 接触解算器的空子——学出<strong>双脚贴地、脚踝每秒高频震颤“滑行（gliding）”</strong>的诡异步态，虽然仿真里能向前移动，但关节速度/机械功率峰值极高，绝对不可能上真机。<br/>
-            • <strong>Residual MPC</strong> 因为从第 0 步起就由 MPC 牵着迈出规整步伐（UMAP 降维图 Fig. 9 显示整个训练轨迹都被锁在物理合理的流形附近），最终既拿下比端到端更高的总回报，又保持了清晰的迈步节奏与更低的力矩/功耗极值！</p>
+            • <strong>Residual MPC</strong> 因为从第 0 步起就由 MPC 牵着迈出规整步伐（UMAP 降维图 Fig. 9 显示整个训练轨迹都被锁在物理合理的流形附近），最终既拿下比端到端更高的总回报，又保持了清晰的迈步节奏与更低的力矩/功耗极值。</p>
           </div>
           <div class="sub-panel">
             <div class="sub-title">触地前 cos(ϑ) → −1 的物理真相（Fig. 16–17）</div>
             <p style="margin:0;font-size:12.3px;">在每个 <code>0.8 s</code> 步态周期的 <code>ϕ = 0.5</code> 时刻，MPC 严格假设“右脚掌<strong>平平地、零滑移地、准时在 <code>0.5</code> 拍砸到硬地板上</strong>”。但真实物理世界里（尤其是有起伏的盲走地形）：<br/>
-            • 就在预定触地前一刹那（<code>ϕ ≈ 0.4–0.5</code>），残差力矩占比 <code>‖τ_residual‖ / ‖τ_MPC‖</code> 急剧攀升，且夹角余弦 <code>cos(ϑ)</code> 跌向 <strong><code>−1.0</code>（几乎完全反向对抗 MPC！）</strong>。<br/>
-            • <strong>物理意义</strong>：残差策略大量调用<strong>踝关节</strong>主动抵抗 MPC 往下猛压的力矩，硬生生把 MPC 呆板的“平脚砸地”改造成人类一样的<strong>“脚跟先着地（<code>ϕ=0.48</code>）→ 脚尖后贴地（<code>ϕ=0.52</code>）+ 离地前蹬伸”</strong>两段式柔性缓冲（Fig. 17），从而抗住地形高低误差！</p>
+            • 就在预定触地前一刹那（<code>ϕ ≈ 0.4–0.5</code>），残差力矩占比 <code>‖τ_residual‖ / ‖τ_MPC‖</code> 急剧攀升，且夹角余弦 <code>cos(ϑ)</code> 跌向 <strong><code>−1.0</code>（几乎完全反向对抗 MPC）</strong>。<br/>
+            • <strong>物理意义</strong>：残差策略大量调用<strong>踝关节</strong>主动抵抗 MPC 往下猛压的力矩，硬生生把 MPC 呆板的“平脚砸地”改造成人类一样的<strong>“脚跟先着地（<code>ϕ=0.48</code>）→ 脚尖后贴地（<code>ϕ=0.52</code>）+ 离地前蹬伸”</strong>两段式柔性缓冲（Fig. 17），从而抗住地形高低误差。</p>
           </div>
         </div>
 
@@ -665,7 +666,7 @@
                 <tr><td>关节正则</td><td class="num">+1.0<sup>*</sup></td><td><math><mfrac><mn>1</mn><msub><mi>n</mi><mi>j</mi></msub></mfrac><munder><mo>∑</mo><mi>j</mi></munder><msup><mrow><mo>‖</mo><msub><mi>q</mi><mi>j</mi></msub><mo>−</mo><msub><mover><mi>q</mi><mo>^</mo></mover><mi>j</mi></msub><mo>‖</mo></mrow><mn>2</mn></msup></math>（<sup>*</sup>原文 Table I 误印为 <code>+1.0</code>，实际语义应为负惩罚 <code>−1.0</code> 或指数核）</td></tr>
                 <tr><td>一阶 / 二阶动作平滑</td><td class="num">−1e-3 / −1e-4</td><td>抑制相邻步与加速度级高频抖振</td></tr>
                 <tr><td>力矩功耗惩罚</td><td class="num">−1e-4</td><td><math><msup><mrow><mo>‖</mo><mi mathvariant="bold">τ</mi><mo>‖</mo></mrow><mn>2</mn></msup></math> 防止电机过载</td></tr>
-                <tr><td>自碰撞惩罚</td><td class="num">−1.0</td><td><math><msub><mn>𝟙</mn><mtext>collision</mtext></msub></math>（MPC 根本写不进的稀疏非可微项！）</td></tr>
+                <tr><td>自碰撞惩罚</td><td class="num">−1.0</td><td><math><msub><mn>𝟙</mn><mtext>collision</mtext></msub></math>（MPC 根本写不进的稀疏非可微项）</td></tr>
                 <tr><td>摔倒终止惩罚</td><td class="num">−100.0</td><td><math><msub><mn>𝟙</mn><mtext>terminate</mtext></msub></math>（倒地重罚）</td></tr>
               </tbody>
             </table>
@@ -686,7 +687,7 @@
             <ul style="margin:4px 0 0;font-size:12.3px;">
               <li><strong>可跟踪速度边界全面扩张（Fig. 10）</strong>：以跟踪误差 <code>&lt; 0.25 m/s</code> 为成功判据画出 <code>95% KDE</code> 包络，前向速度 <code>v_x</code> 扩张 <strong><code>+78%</code></strong>（如 <code>2.25 m/s</code> 前冲叠加 <code>−1.5 rad/s</code> 急转，纯 MPC 当场膝撞摔倒，残差稳稳跑过）、侧向 <code>v_y</code> 扩张 <strong><code>+12%</code></strong>、偏航 <code>ω_z</code> 扩张 <strong><code>+9%</code></strong>。</li>
               <li><strong>高速转向自碰撞清零（Fig. 11）</strong>：当以 <code>2.5 rad/s</code> 急转弯时，纯 MPC 双膝持续碰撞；残差策略自发学会<strong>略微抬高机身质心并外展摆动腿轨迹</strong>，将自碰撞惩罚压至几乎为 <code>0</code>。</li>
-              <li><strong>推理期零样本改 MPC 参数依然有效（Fig. 12–13）</strong>：训练时只在平地用单支撑 <code>0.8 s</code> 步态；测试时直接把 MPC 改为双支撑/腾空相（纯 MPC 立刻摔），或者遇到高差明显的离散地形时<strong>在部署现场把 MPC 摆腿抬脚高度 <code>z_swing</code> 从 <code>0.075 m</code> 调大到 <code>0.15 m</code></strong>，残差策略无需重新训练就能立刻跟从新抬脚高度翻越台阶！</li>
+              <li><strong>推理期零样本改 MPC 参数依然有效（Fig. 12–13）</strong>：训练时只在平地用单支撑 <code>0.8 s</code> 步态；测试时直接把 MPC 改为双支撑/腾空相（纯 MPC 立刻摔），或者遇到高差明显的离散地形时<strong>在部署现场把 MPC 摆腿抬脚高度 <code>z_swing</code> 从 <code>0.075 m</code> 调大到 <code>0.15 m</code></strong>，残差策略无需重新训练就能立刻跟从新抬脚高度翻越台阶。</li>
             </ul>
           </div>
 
@@ -781,7 +782,7 @@
                 <td class="num best">Stage 06</td>
                 <td>真机 100 Hz 同构部署</td>
                 <td>单线程 C++ <code>OSQP</code> + LibTorch/ONNX</td>
-                <td>真机不需要 <code>cuDSS</code>！单机器人直接跑 CPU <code>OSQP</code>（可达 <code>200–300 Hz</code>）+ MLP 推理，在独立高保真仿真器（如 MuJoCo）先做 Sim2Sim 校验再上机。</td>
+                <td>真机不需要 <code>cuDSS</code>。单机器人直接跑 CPU <code>OSQP</code>（可达 <code>200–300 Hz</code>）+ MLP 推理，在独立高保真仿真器（如 MuJoCo）先做 Sim2Sim 校验再上机。</td>
               </tr>
             </tbody>
           </table>

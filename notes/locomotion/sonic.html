@@ -18,6 +18,7 @@
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
@@ -83,7 +84,7 @@
       <section class="card" id="sec-overview">
         <h2>1. 核心矛盾、第一性原理与三轴 Scaling 账本</h2>
         <p><strong>第一性原理破局（§1 &amp; §2.6）</strong>：为什么 GPT 与视觉扩散模型能靠堆数据与算力涌现通才，而传统人形控制一旦扩算力就迅速饱和甚至退化？作者给出了两组直接实证：① <strong>专项手工奖励上限窄</strong>——专为速度跟踪调优的 OpenHomie 在 8 卡（<code>95.0%</code> 存活率、<code>0.18 m/s</code> 误差）见顶，扩至 32 卡反而退化至 <code>91.2%</code> 存活率与 <code>0.29 m/s</code> 误差（Fig. S6），且步行奖励对跳舞、起身或全身操作毫无信息量；② <strong>对抗模仿判别信号随多样性稀释</strong>——AMP / ASE / CALM 的判别器需在整个动作分布上区分真假，数据覆盖越广判别反馈越模糊，极易陷入模式坍缩（Mode Collapse）。</p>
-        <p><strong>SONIC 的核心答案</strong>：唯有<strong>逐帧稠密物理动作跟踪（Motion Tracking）</strong>像大语言模型的 Next-Token Prediction 一样——每新增一条人类动捕的每一帧都提供明确、不饱和的物理目标姿态监督，完全免除逐任务手工调奖！为把“纯动作复刻器”转化为真正通用的行为基础模型（BFM），SONIC 进一步补齐两大系统支柱：<strong>实时生成式运动学规划器</strong>（将高层导航/风格/下蹲/拳击指令在 <code>~12 ms</code> 内转为物理可跟踪的短视界参考轨迹）与 <strong>FSQ-32-32 通用运动 Token 空间</strong>（统一机器人关节、人类 SMPL 与稀疏三点混合指令，直接对接 VR 与 VLA 大模型）。</p>
+        <p><strong>SONIC 的核心答案</strong>：唯有<strong>逐帧稠密物理动作跟踪（Motion Tracking）</strong>像大语言模型的 Next-Token Prediction 一样——每新增一条人类动捕的每一帧都提供明确、不饱和的物理目标姿态监督，完全免除逐任务手工调奖。为把“纯动作复刻器”转化为真正通用的行为基础模型（BFM），SONIC 进一步补齐两大系统支柱：<strong>实时生成式运动学规划器</strong>（将高层导航/风格/下蹲/拳击指令在 <code>~12 ms</code> 内转为物理可跟踪的短视界参考轨迹）与 <strong>FSQ-32-32 通用运动 Token 空间</strong>（统一机器人关节、人类 SMPL 与稀疏三点混合指令，直接对接 VR 与 VLA 大模型）。</p>
 
         <div class="table-wrap">
           <table>
@@ -680,7 +681,7 @@
             <ul>
               <li><strong>抓胡萝卜（Carrot pickup）</strong>：FSQ Token <strong class="best">75%</strong> vs 显式 SMPL <code>60%</code>（<strong>+15 pp</strong>）。</li>
               <li><strong>单脚踩踏板开垃圾桶（Open trash can）</strong>：FSQ Token <strong class="best">70%</strong> vs 显式 SMPL <code>20%</code>（<strong>+50 pp</strong>）。</li>
-              <li><strong>捡易拉罐→导航→单脚踩开踏板→单手投桶（五连招）</strong>：FSQ Token <strong class="best">60%</strong> vs 显式 SMPL <strong style="color:var(--red)">0%</strong>（<strong>+60 pp</strong>）！</li>
+              <li><strong>捡易拉罐→导航→单脚踩开踏板→单手投桶（五连招）</strong>：FSQ Token <strong class="best">60%</strong> vs 显式 SMPL <strong style="color:var(--red)">0%</strong>（<strong>+60 pp</strong>）。</li>
               <li><strong>三任务平均提升 +42 个百分点（68% vs 27%）</strong>：显式 81 维连续 SMPL 姿态会把 VLA 的微小回归抖动直接放大为危险失衡与航向跑偏；而紧致离散的 64 维 FSQ Token 将动作限制在预训练验证过的自然全身协同流形内，并且人类编码器 <code>ℰ_h</code> 与机器人编码器 <code>ℰ_r</code> 仅差 <code>0.6 mm</code>（24.4 vs 23.8 mm）。</li>
             </ul>
           </div>
@@ -765,7 +766,7 @@
       <section class="card" id="sec-redteam">
         <div class="sec-head">
           <h2>6. 红方反证点评与四层证据溯源</h2>
-          <span class="badge badge-muted">原文实证边界 · 4 条硬核定量短板</span>
+          <span class="badge badge-muted">原文实证边界 · 4 条关键定量短板</span>
         </div>
         <div class="callout callout-amber">
           <ul class="risk-list">

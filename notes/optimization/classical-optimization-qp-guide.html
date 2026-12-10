@@ -8,7 +8,7 @@
   <meta name="description" content="系统梳理连续数值最优化与经典二次规划（QP）理论：从无约束正定二次型、病态条件数与共轭梯度法出发，推导等式鞍点系统、不等式 KKT 互补松弛与拉格朗日对偶，对比有效集、Mehrotra 原对偶内点法与算子分裂 ADMM 三大求解流派及七类经典工程 QP 原型，最后延伸至 Gauss-Newton / BFGS 序列二次规划（SQP）与冗余机械臂避障逆运动学本机实测。" />
   <meta name="category" content="optimization" />
   <meta name="archetype" content="monograph" />
-  <meta name="math-layout" content="inline" />
+  <meta name="math-layout" content="progressive" />
   <meta name="tags" content="Numerical Optimization, Quadratic Programming, KKT, Duality, Active-Set, Interior-Point, ADMM, Gauss-Newton, SQP" />
   <meta name="date" content="2026-12-09" />
   <meta name="arxiv" content="none" />
@@ -19,6 +19,7 @@
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
@@ -49,17 +50,19 @@
 
     <article>
       <header class="hero">
-        <div class="doc-eyebrow">TECHNICAL NOTE · NUMERICAL OPTIMIZATION &amp; QUADRATIC PROGRAMMING · BENCHMARKED ON i7-13700KF</div>
+        <div class="doc-eyebrow">NUMERICAL OPTIMIZATION MONOGRAPH · QUADRATIC PROGRAMMING, DUALITY &amp; SQP</div>
         <h1>数值最优化与二次规划（QP）：从二次型条件数、KKT 对偶到三大求解器与序列二次规划</h1>
-        <p class="doc-abstract">光滑连续最优化的理论地基建立在一个基本近似之上：任何二阶可微目标函数在局部邻域内的泰勒展开都是一个<strong>二次函数</strong>，而任何光滑非线性约束在局部的切空间近似都是<strong>仿射超平面与半空间</strong>。因此，<strong>二次规划（Quadratic Programming, <code>QP</code>）</strong>既是回归统计（岭回归、Lasso、核支持向量机）、金融资产配置（Markowitz 均值-方差模型）与模型预测控制的直接数学载体，也是求解一般非线性约束规划（序列二次规划 <code>SQP</code> 与内点法）每一步迭代的核心子问题。本文从经典数值最优化学科本身出发，依次梳理无约束二次型的谱几何与 Krylov 共轭梯度法、等式鞍点消元与不等式 KKT 对偶理论、凸 QP 三大求解器内核（有效集、原对偶内点法、算子分裂 ADMM）及非线性 SQP 扩展，并结合本机（<code>13th Gen Intel(R) Core(TM) i7-13700KF</code>）实测收敛曲线与机械臂非线性避障逆运动学算例加以印证；完整矩阵分块推导与代码实现均收纳于折叠面板按需查阅。</p>
+        <p class="doc-abstract">无论是求解岭回归与支持向量机、配置金融资产组合，还是在 1 kHz 机器人控制环里实时分配关节力矩与避障轨迹，打开这些算法的底层求解器，最后几乎都在反复解决同一个基础问题——<strong>二次规划（Quadratic Programming, <code>QP</code>）</strong>。原因很简单：在局部邻域内，任何二阶光滑目标都可以用二次型近似，任何光滑约束都可以用仿射超平面近似。本文按教科书脉络逐层展开：从二次型的谱几何与共轭梯度出发，打通等式鞍点消元、不等式 KKT 互补松弛与影子价格对偶，拆解有效集、内点法与 ADMM 三大求解器内核，最后延伸至非线性序列二次规划（<code>SQP</code>）与机械臂避障逆运动学实测。</p>
       </header>
 
       <!-- ==================== SECTION 1 ==================== -->
       <section class="card" id="sec-unconstrained">
-        <h2>1. 无约束二次型与局部二阶模型：正定性、条件数与共轭梯度法</h2>
+        <h2>1. 无约束二次型：谱几何、条件数与共轭梯度</h2>
 
-        <h3>1.1 二次型的谱几何：正定、半正定与病态条件数</h3>
-        <p>考虑无约束光滑极小化问题 <code>min<sub>x ∈ ℝⁿ</sub> f(x)</code>。在参考点 <code>x<sub>k</sub></code> 处做二阶泰勒展开，忽略高阶余项后即得到标准<strong>二次型（Quadratic Form）</strong>局部模型（常数项不影响最优解位置，前置系数 <code>1/2</code> 用于在求导时抵消平方因子 <code>2</code>）：</p>
+        <p>做数值优化时，工程师最常撞上的第一个反直觉现象是：明明目标函数是一个最简单的光滑凸碗，每一步也严格沿着最陡的负梯度方向做精确线搜索，迭代轨迹却像被困在狭长峡谷里一样左右锯齿横跳，跑上百步依然离谷底很远。要看透这个现象，以及为什么后来几乎所有高阶优化器都在和“曲率”打交道，最直接的入口就是无约束二次型。</p>
+
+        <h3>1.1 二次型的谱几何：正定性、特征值与病态条件数</h3>
+        <p>考虑无约束光滑极小化问题 <code>min<sub>x ∈ ℝⁿ</sub> f(x)</code>。在参考点 <code>x<sub>k</sub></code> 处做二阶泰勒展开，忽略高阶余项并丢弃不影响极小点位置的常数项，即得到标准<strong>二次型（Quadratic Form）</strong>局部模型（前置 <code>1/2</code> 用于在求导时抵消平方因子 <code>2</code>）：</p>
 
         <div class="math-box">
           <div class="eq-label"><span>无约束二次型目标与一阶平稳方程</span><span>Unconstrained Quadratic Model</span></div>
@@ -77,6 +80,7 @@
             </math>
           </div>
         </div>
+        <p class="where-line"><strong>符号说明：</strong><code>x ∈ ℝ<sup>n</sup></code> 为优化变量，<code>Q = Q<sup>T</sup> ∈ ℝ<sup>n×n</sup></code> 为对称海森矩阵，<code>c ∈ ℝ<sup>n</sup></code> 为线性梯度偏置项，<code>x*</code> 为一阶平稳驻点。</p>
 
         <p>其中对称海森矩阵 <code>Q = Q<sup>T</sup> ∈ ℝ<sup>n×n</sup></code> 的特征值分布 <code>λ<sub>1</sub> ≥ λ<sub>2</sub> ≥ … ≥ λ<sub>n</sub></code> 完全决定了该优化问题的几何形态与适定性：</p>
         <ul>
@@ -146,6 +150,7 @@
             </math>
           </div>
         </div>
+        <p class="where-line"><strong>符号说明：</strong><code>A ∈ ℝ<sup>m×n</sup></code> 为行满秩等式约束雅可比，<code>b ∈ ℝ<sup>m</sup></code> 为约束右端项，<code>ν* ∈ ℝ<sup>m</sup></code> 为最优等式拉格朗日乘子（物理上对应维持约束所需的法向约束力）。</p>
 
         <p>第一行 <code>Q x* + c + A<sup>T</sup> ν* = 0</code> 具有清晰的几何含义：在可行超平面交集 <code>A x = b</code> 上的极小点处，目标函数的负梯度 <code>−∇f(x*)</code> 必须完全垂直于可行子空间（即落在约束法向量张成的行空间 <code>range(A<sup>T</sup>)</code> 内），没有任何切向残余分量可以继续降低目标值。只要 <code>Q</code> 在零空间 <code>ker(A)</code> 上正定（即约化海森 <code>Z<sup>T</sup> Q Z ≻ 0</code>），该鞍点矩阵就非奇异且惯性指数恒为 <code>(n, m, 0)</code>。根据规模比例，工程上有三种等价解法：① 对整个对称不定阵做 Bunch-Kaufman <code>L D L<sup>T</sup></code> 分解（通用稀疏场景）；② 当 <code>Q ≻ 0</code> 易求逆且约束数 <code>m ≪ n</code> 时，先消去 <code>x</code> 解 <code>m × m</code> 正定 <strong>Schur 补系统</strong> <code>(A Q<sup>−1</sup> A<sup>T</sup>) ν* = −(A Q<sup>−1</sup> c + b)</code>；③ 当自由度 <code>n − m</code> 极小时，用 <code>A</code> 的零空间基 <code>Z</code> 参数化 <code>x = x<sub>p</sub> + Z z</code>，退化为 <code>(n − m)</code> 维无约束正定系统。</p>
 
@@ -179,6 +184,7 @@
             </math>
           </div>
         </div>
+        <p class="where-line"><strong>符号说明：</strong><code>G ∈ ℝ<sup>p×n</sup></code> 与 <code>h ∈ ℝ<sup>p</sup></code> 定义 <code>p</code> 条半空间不等式约束，<code>λ* ∈ ℝ<sub>≥0</sub><sup>p</sup></code> 为不等式对偶乘子，<code>G<sub>i</sub></code> 表示矩阵 <code>G</code> 的第 <code>i</code> 行。</p>
 
         <p>四条条件中前三者全部是线性的，唯独第四条<strong>互补松弛条件 <code>λ<sub>i</sub>* (G<sub>i</sub> x* − h<sub>i</sub>) = 0</code></strong> 是双线性非凸乘积——整个凸 QP 求解器设计的全部难点，本质上都围绕如何高效消解这一乘积展开。</p>
         <p>从对偶视角看，当 <code>Q ≻ 0</code> 且仅含不等式 <code>G x ≤ h</code> 时，先对 <code>L(x, λ)</code> 关于无约束 <code>x</code> 求极小（得 <code>x(λ) = −Q<sup>−1</sup>(c + G<sup>T</sup> λ)</code>）再最大化对偶函数 <code>g(λ)</code>，原问题将直接转化为一个只带有简单非负象限约束 <code>λ ≥ 0</code> 的<strong>对偶二次规划</strong>，且满足强对偶零间隙 <code>f(x*) = g(λ*)</code>。更重要的是，最优对偶乘子 <code>λ<sub>i</sub>*</code> 精确给出了约束边界扰动的<strong>一阶灵敏度（影子价格）</strong>：<code>∂f*(h) / ∂h<sub>i</sub> = −λ<sub>i</sub>*</code>——即把第 <code>i</code> 面边界向外放宽 <code>δh<sub>i</sub></code> 时，最优目标值可进一步下降 <code>λ<sub>i</sub>* δh<sub>i</sub></code>；若某项硬约束上的 <code>λ<sub>i</sub>*</code> 异常巨大，表明系统正承受极端边界应力。</p>
@@ -229,6 +235,7 @@
             </math>
           </div>
         </div>
+            <p class="where-line"><strong>符号说明：</strong><code>D<sub>B</sub></code> 为 Bunch-Kaufman 1×1/2×2 分块对角阵，<code>A<sup>T</sup> = [Y, Z][R; 0]</code> 为 QR 分解（<code>Y ∈ ℝ<sup>n×m</sup></code> 张成行空间、<code>Z ∈ ℝ<sup>n×(n−m)</sup></code> 为零空间正交基），<code>ℒ(x,λ,ν)</code> 为拉格朗日函数，<code>𝒟</code> 为原问题定义域。</p>
             <div class="math-box">
           <div class="eq-label"><span>Lagrangian Function, KKT Optimality Conditions &amp; Dual Problem</span><span>Karush (1939) · Kuhn-Tucker (1951)</span></div>
           <div class="eq-row">
@@ -354,6 +361,12 @@
           <div class="svg-caption">Fig. 2 · 同一道二维凸 QP 上三大求解器的实测几何轨迹与 KKT 残差曲线（<code>i7-13700KF</code>）。Active-Set 先撞上顶边再沿棱线一步滑入交点（3 步直达 <code>10<sup>−16</sup></code>）；Mehrotra 预测-校正内点法从多面体腹地沿光滑中心路径弯曲逼近（8 步达 <code>10<sup>−12</sup></code>）；ADMM 在前 15 步迅速进入 <code>10<sup>−3</sup></code> 邻域，随后呈现典型的一阶线性收敛斜率。</div>
         </div>
 
+        <div class="trace-box">
+          <div class="trace-title">直觉解码 · 从 Fig. 2 的数字亲眼看懂 KKT 影子价格与三条路径的本质分歧</div>
+          <p style="margin:0 0 6px;">把目标函数的等值线想象成一只倾斜的碗，碗底在可行多面体外的 <code>(2.2, 2.4)</code>，一颗弹珠滚到两条斜边界的交点 <code>x* = (1.529, 1.071)</code> 被彻底卡住。此时目标函数的拉力 <code>−∇f(x*)</code> 恰好被两堵墙的法向推力 <code>λ<sub>1</sub>* G<sub>1</sub><sup>T</sup> + λ<sub>2</sub>* G<sub>2</sub><sup>T</sup></code> 完美抵消（<code>λ* ≈ (1.8661, 0.0082, 0, 0)</code>）：第 1 堵墙承受了绝大部分推力（影子价格 <code>1.866</code>），若将其向外挪动 <code>0.01</code>，最优代价立刻下降 <code>0.0187</code>；第 3、4 堵墙根本没挨着弹珠，乘子严格为 <code>0</code>。</p>
+          <p style="margin:0;">三条求解器路径的性格也在 Fig. 2(a)(b) 中暴露无遗：<strong>Active-Set</strong> 像沿着多面体棱角摸墙走（撞到哪堵墙就把它写进等式组），在低维或热启动时 3 步就能飙到 <code>10<sup>−16</sup></code>；<strong>Mehrotra IPM</strong> 在每堵墙前加了一道排斥力场，始终贴着可行域腹地的“中心路径”优雅拐弯，不惧成千上万条约束的组合爆炸；<strong>ADMM / OSQP</strong> 则干脆把“解固定线性方程”和“往盒子上截断投影”拆成两步交替做，省掉每步矩阵分解，换来极快的粗糙收敛（前 15 步到 <code>10<sup>−3</sup></code>）与后续的线性拖尾。</p>
+        </div>
+
         <details class="fold">
           <summary>展开三大 QP 求解器单步核心迭代方程（Active-Set 工作集 EQP · Mehrotra 预测-校正法方程 · OSQP 分裂步）</summary>
           <div class="fold-body">
@@ -397,10 +410,11 @@
             </math>
           </div>
         </div>
+            <p class="where-line"><strong>符号说明：</strong><code>Λ = diag(λ)</code> 与 <code>S = diag(s)</code> 分别为对偶乘子与松弛变量对角阵，<code>Δx, Δλ, ΔS<sub>aff</sub>, Δλ<sub>aff</sub></code> 为牛顿/仿射预测步增量，<code>σ ∈ (0,1)</code> 为中心路径参数，<code>σ<sub>0</sub>, ρ &gt; 0</code> 为 ADMM 近端与增广拉格朗日步长。</p>
           </div>
         </details>
 
-        <h3>3.2 跨学科统揽：科学与工程中最经典的七类二次规划（QP）原型</h3>
+        <h3>3.2 为什么这么多学科的算法剥开外壳都是 QP？七类经典原型对照</h3>
         <p>不同领域文献里的大量专有算法，剥去外壳后都是标准凸 QP <code>min ½ x<sup>T</sup> Q x + c<sup>T</sup> x</code> 在特定矩阵结构与约束几何下的特例：</p>
 
         <div class="table-wrap">
@@ -492,6 +506,7 @@
             </math>
           </div>
         </div>
+        <p class="where-line"><strong>符号说明：</strong><code>d ∈ ℝ<sup>n</sup></code> 为第 <code>k</code> 步搜索增量，<code>B<sub>k</sub> ≻ 0</code> 为拉格朗日海森的正定近似，<code>J<sub>h</sub>(x<sub>k</sub>)</code> 与 <code>J<sub>g</sub>(x<sub>k</sub>)</code> 分别为非线性等式与不等式约束在当前点处的雅可比矩阵。</p>
 
         <p>这里有两个极易被忽视的理论要点：</p>
         <ol>
@@ -547,6 +562,7 @@
             </math>
           </div>
         </div>
+            <p class="where-line"><strong>符号说明：</strong><code>θ<sub>k</sub> ∈ (0, 1]</code> 为 Powell 阻尼系数（当曲率 <code>s<sub>k</sub><sup>T</sup> y<sub>ℒ,k</sub> &lt; 0.2 s<sub>k</sub><sup>T</sup> W<sub>k</sub> s<sub>k</sub></code> 时自动收缩以保 <code>W<sub>k+1</sub> ≻ 0</code>），<code>ρ<sub>M</sub></code> 为 <code>L<sub>1</sub></code> 精确罚因子。</p>
           </div>
         </details>
 
@@ -725,6 +741,17 @@ if __name__ == "__main__":
           </ul>
         </div>
       </section>
+
+      <nav class="chapter-nav" aria-label="专题连读导航">
+        <a class="chapter-link prev" href="../../index.html">
+          <span class="chapter-dir">← 返回目录</span>
+          <span class="chapter-name">技术专题与前沿论文精读库主页</span>
+        </a>
+        <a class="chapter-link next" href="../estimation/filtering-kalman-estimation-guide.html">
+          <span class="chapter-dir">VOL.02 · 下一卷 →</span>
+          <span class="chapter-name">卡尔曼滤波（Kalman Filter）：递推状态估计原理与实时实现</span>
+        </a>
+      </nav>
     </article>
   </div>
 

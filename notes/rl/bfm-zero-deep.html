@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BFM-Zero 深度解读：手把手读懂离策略无监督人形行为基础模型</title>
+  <title>BFM-Zero 深度解读：离策略无监督人形行为基础模型与 FB 分解推导</title>
   <meta name="note-title" content="BFM-Zero 深度解读：从后继特征手算推导到 Unitree G1 零样本可提示控制" />
   <meta name="description" content="面向跨方向工程师的 BFM-Zero (ICLR 2026) 教科书级全栈精讲：从传统 RL 为何陷入一任务一重训孤岛、人形 BFM 两大技术流派全景坐标、后继特征 3 状态走廊手算算例、超球面 SLERP 几何直觉，到 436/463 维张量拆解、四大核心方程推导与 LeCAR-Lab/BFM-Zero @ 05ad611 源码逐文件对账。" />
   <meta name="category" content="rl" />
@@ -20,6 +20,7 @@
       if (s) document.documentElement.setAttribute("data-theme", s);
       else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
         document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
     })();
   </script>
   <link rel="stylesheet" href="../../assets/note.css" />
@@ -97,7 +98,7 @@
         <h3>0.1 传统强化学习的死结：“一任务一奖励重训”为什么无法产生复利？</h3>
         <p>在大语言模型（LLM）时代，我们早已习惯“预训练一个基座模型，测试时换一句 Prompt 就能写代码、做翻译、改简历，完全不用重训网络权重”。但在人形机器人全身控制（Whole-Body Control, WBC）里，主流的<strong>在策略强化学习（On-Policy PPO）</strong>长期困在手工作坊模式：</p>
         <ul>
-          <li><strong>奖励在训练前就被焊死</strong>：想让 Unitree G1（全身 <code>29</code> 个关节电机，以 <code>50 Hz</code> 即每 <code>20 ms</code> 发送一次 PD 目标角 <code>a_t ∈ ℝ²⁹</code>）学会走路，工程师要手工调十几项奖励权重，在仿真器里跑几亿步；明天老板突然说“让它骨盆压低到离地 25 cm 蹲着走”或者“一边倒退一边把左手举过头顶”，对不起——旧策略的价值网络只认识旧奖励，你必须改完奖励代码、从零再烧几亿步仿真！</li>
+          <li><strong>奖励在训练前就被焊死</strong>：想让 Unitree G1（全身 <code>29</code> 个关节电机，以 <code>50 Hz</code> 即每 <code>20 ms</code> 发送一次 PD 目标角 <code>a_t ∈ ℝ²⁹</code>）学会走路，工程师要手工调十几项奖励权重，在仿真器里跑几亿步；明天老板突然说“让它骨盆压低到离地 25 cm 蹲着走”或者“一边倒退一边把左手举过头顶”，对不起——旧策略的价值网络只认识旧奖励，你必须改完奖励代码、从零再烧几亿步仿真。</li>
           <li><strong>纯动作跟踪器不是真正的“多面手”</strong>：近年大火的通用动作跟踪器（如 GMT、OmniH2O、BeyondMimic）虽然能模仿动捕视频，但它们的唯一接口是“喂一段完整的未来参考关节轨迹”。如果你手里没有现成的人类动捕片段，只给一个抽象目标（比如一个悬空静态姿势，或一行数学奖励 <code>r = 𝕀(手腕高度 &gt; 1m)</code>），跟踪器就束手无策；一旦机器人在真机上被踢倒偏离了参考时间步，跟踪器更会因为没见过倒地状态而疯狂抽搐报错。</li>
         </ul>
 
@@ -116,7 +117,7 @@
             <tbody>
               <tr>
                 <td><strong>流派 A · 无监督 RL + FB 度量分解</strong><br/><code>FB-CPR / MetaMotivo</code><br/>(ICLR 2025, 虚拟人)</td>
-                <td>训练期<strong>不给特定任务奖励</strong>！对策略的未来状态访问分布做前向-后向（FB）双线性分解 <code>M ≈ FᵀBρ</code>，加判别器 CPR 约束人类风格。</td>
+                <td>训练期<strong>不给特定任务奖励</strong>。对策略的未来状态访问分布做前向-后向（FB）双线性分解 <code>M ≈ FᵀBρ</code>，加判别器 CPR 约束人类风格。</td>
                 <td>无动作标签动捕库 + 离策略（Off-Policy）回放池高复用训练。</td>
                 <td>潜向量 <code>z</code> 严格对应线性奖励权重：<strong>零样本同时支持任意奖励函数闭式推断、单帧姿态到达、轨迹跟踪</strong>；但原版依赖上帝全状态，上不了真机。</td>
               </tr>
@@ -142,27 +143,27 @@
                 <td><strong>流派 B · 后训练适配扩展</strong><br/><code>ECHO</code> / <code>Ada-BFM</code></td>
                 <td>冻结预训练基础 BFM，外挂上下文动力学残差模块（ECHO）或场景接触轻量适配器（Ada-BFM）。</td>
                 <td>少量真机/新场景交互微调外挂小网络。</td>
-                <td>专门修补重物负载动力学偏移或解锁坐椅子等场景交互；对比来看，BFM-Zero 连外挂网络都不训，直接在 <code>256</code> 维球面上搜一个点 <code>z*</code> 即可抗 4 kg 负重！</td>
+                <td>专门修补重物负载动力学偏移或解锁坐椅子等场景交互；对比来看，BFM-Zero 连外挂网络都不训，直接在 <code>256</code> 维球面上搜一个点 <code>z*</code> 即可抗 4 kg 负重。</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <h3>0.3 剥开核心数学魔术：什么是“后继特征（Successor Features）”与 FB 分解？</h3>
+        <h3>0.3 核心解耦机制：后继度量（Successor Measure）与前向-后向（FB）双线性分解</h3>
         <div class="intuition-box">
-          <div class="intuition-title">生活直觉类比：把“路线怎么走（物理动力学）”和“去哪领奖金（任务奖励）”彻底拆开！</div>
-          <p style="margin:0 0 6px;">想象你是一位外卖骑手，城市里有成百上千个街区（机器人的状态 <code>s</code>）。传统强化学习只记一个总分 <code>Q(s, a)</code>：“在路口 <code>s</code> 往左拐 <code>a</code>，今天一共能赚 58 元”。一旦平台明天把奶茶店补贴改成火锅店补贴（奖励函数 <code>r(s)</code> 变了），你脑子里的“58 元”瞬间作废，必须重新跑几千单试错！</p>
-          <p style="margin:0;"><strong>后继度量（Successor Measure）换了一种聪明绝顶的记账法</strong>：我不记能赚多少钱，我只记一张<strong>“未来到访次数地图”<code>M(s' | s, a)</code></strong>——即“如果我按风格密码 <code>z</code> 骑车，未来会路过奶茶街几次、路过火锅街几次、路过写字楼几次”。到了第二天，不管老板临时宣布哪个街区发多少奖金 <code>r(s')</code>，我只需要拿<strong>【未来到访地图 <code>M</code>】×【今日各街区奖金表 <code>r</code>】做一次乘法相加</strong>，0.01 秒就能在脑子里直接算出哪种骑行密码 <code>z</code> 赚钱最多！而在连续高维空间里，<code>M</code> 是一张无穷大的表，<strong>前向-后向（FB）分解</strong>就是用两个神经网络的内积 <code>F(s, a, z)ᵀ B(s')</code> 把这张无穷大地图压缩成 <code>256</code> 维向量点积！</p>
+          <div class="intuition-title">动力学与奖励解耦：将长期状态占据度量 M(s' | s, a) 与任务奖励 r(s') 分离</div>
+          <p style="margin:0 0 6px;">传统强化学习将环境动力学与特定奖励函数耦合在单一标量值函数 <code>Q(s, a)</code> 中：一旦测试时更换任务奖励 <code>r(s)</code>，已学得的 <code>Q</code> 值即刻失效，必须重新交互训练。</p>
+          <p style="margin:0;"><strong>后继度量（Successor Measure）</strong>改为直接建模与奖励无关的长期折扣状态访问分布 <code>M(s' | s, a)</code>——即策略 <code>π_z</code> 从 <code>(s, a)</code> 出发在未来各状态上的期望占据密度。测试时面对任意新奖励 <code>r(s')</code>，只需计算期望内积 <code>Q(s, a) = ∫ M(ds' | s, a) r(s')</code> 即可零样本求值。在连续高维状态空间中，<strong>前向-后向（FB）分解</strong>通过两个神经网络的秩 <code>d = 256</code> 双线性内积 <code>F(s, a, z)ᵀ B(s')</code> 近似占据度量密度，从而将无限维积分压缩为 <code>256</code> 维向量点积。</p>
         </div>
 
         <div class="worked-box">
-          <div class="worked-title">3 状态玩具手算算例：亲手算一遍 FB 如何“零样本”秒解全新奖励！</div>
+          <div class="worked-title">3 状态玩具手算算例：亲手算一遍 FB 如何“零样本”秒解全新奖励。</div>
           <p style="margin:0 0 6px;">假设极简机器人只有 3 个离散状态：<code>S₁ = 站立</code>、<code>S₂ = 深蹲</code>、<code>S₃ = 举双手</code>，时间折扣因子 <code>γ = 0.5</code>，潜空间维度 <code>d = 2</code>。假设后向网 <code>B</code> 已经把三个状态编码成 2 维特征（且满足正交白化）：<code>B(S₁) = [1, 0]ᵀ</code>，<code>B(S₂) = [0, 1]ᵀ</code>，<code>B(S₃) = [0.6, 0.8]ᵀ</code>。</p>
           <ul style="margin:0;">
             <li><strong>第 1 步（看懂前向网 F 存的是什么）</strong>：假设在潜码 <code>z_A</code> 下，策略从 <code>S₁</code> 做动作 <code>a₁</code> 后的转移序列永远停留在深蹲：<code>t=0: S₂, t=1: S₂, t=2: S₂…</code>。那么累计折扣特征和就是 <code>F(S₁, a₁, z_A) = 1·B(S₂) + 0.5·B(S₂) + 0.25·B(S₂) + … = 2 × [0, 1]ᵀ = [0, 2]ᵀ</code>。而另一个动作 <code>a₂</code> 会永远停在举双手 <code>S₃</code>，于是 <code>F(S₁, a₂, z_B) = 2 × [0.6, 0.8]ᵀ = [1.2, 1.6]ᵀ</code>。</li>
-            <li><strong>第 2 步（测试时突然空降一个新任务奖励！）</strong>：现在用户临时写了一个从未见过的组合奖励：<strong>“既要深蹲又要举手”</strong>，给三个状态打分为 <code>r(S₁) = 0, r(S₂) = +1, r(S₃) = +2</code>。</li>
-            <li><strong>第 3 步（零样本算潜码 z_r 与价值 Q，全程不重训！）</strong>：按公式对各状态求加权和：<code>z_r_raw = 0·B(S₁) + 1·B(S₂) + 2·B(S₃) = [0, 1]ᵀ + [1.2, 1.6]ᵀ = [1.2, 2.6]ᵀ</code>。直接做点积预测真实回报（暂不缩放到球面以便核对精确值）：
-              对于动作 <code>a₁</code>（去深蹲）：<code>Fᵀ z_r_raw = [0, 2] · [1.2, 2.6]ᵀ = 5.2</code>；对于动作 <code>a₂</code>（去举手）：<code>Fᵀ z_r_raw = [1.2, 1.6] · [1.2, 2.6]ᵀ = 1.44 + 4.16 = 5.6</code>！策略一眼比出 <code>5.6 &gt; 5.2</code>，立刻零样本选择去往 <code>S₃</code> 的策略！</li>
+            <li><strong>第 2 步（测试时突然空降一个新任务奖励）</strong>：现在用户临时写了一个从未见过的组合奖励：<strong>“既要深蹲又要举手”</strong>，给三个状态打分为 <code>r(S₁) = 0, r(S₂) = +1, r(S₃) = +2</code>。</li>
+            <li><strong>第 3 步（零样本算潜码 z_r 与价值 Q，全程不重训）</strong>：按公式对各状态求加权和：<code>z_r_raw = 0·B(S₁) + 1·B(S₂) + 2·B(S₃) = [0, 1]ᵀ + [1.2, 1.6]ᵀ = [1.2, 2.6]ᵀ</code>。直接做点积预测真实回报（暂不缩放到球面以便核对精确值）：
+              对于动作 <code>a₁</code>（去深蹲）：<code>Fᵀ z_r_raw = [0, 2] · [1.2, 2.6]ᵀ = 5.2</code>；对于动作 <code>a₂</code>（去举手）：<code>Fᵀ z_r_raw = [1.2, 1.6] · [1.2, 2.6]ᵀ = 1.44 + 4.16 = 5.6</code>。策略一眼比出 <code>5.6 &gt; 5.2</code>，立刻零样本选择去往 <code>S₃</code> 的策略。</li>
           </ul>
         </div>
 
@@ -211,7 +212,7 @@
             <text x="366" y="110" class="t-s">   神经网络从未见过的“真空盲区（Out-of-Manifold）”。</text>
             <text x="366" y="132" class="t-s">3. 当 z₀ ⊥ z₁（夹角 Ω=90°）时，直线平均 0.5(z₀+z₁) 模长缩水为</text>
             <text x="366" y="149" class="t-s">   16 / √2 ≈ 11.31；而 SLERP 沿大圆弧以 sin(45°)/sin(90°) = 0.707</text>
-            <text x="366" y="165" class="t-s">   加权，始终贴紧半径 16 球面，零样本合成丝滑过渡动作！</text>
+            <text x="366" y="165" class="t-s">   加权，始终贴紧半径 16 球面，零样本合成丝滑过渡动作。</text>
           </svg>
         </div>
       </section>
@@ -227,11 +228,11 @@
         <div class="two-col">
           <div class="sub-panel">
             <div class="sub-title">破局 1 &amp; 2：非对称历史-特权架构 + 独立安全 Critic Q_R</div>
-            <p style="margin:0;font-size:12.4px;"><strong>演员蒙眼凭记忆、裁判开天眼判分</strong>：部署到真机的 Actor <code>π</code> 只准看真机 IMU 与关节编码器能测到的过去 <code>H=4</code> 步本体状态-动作历史 <code>o_t,H ∈ ℝ⁴³⁶</code>（通过历史隐式辨识当前地面滑不滑、身上有没有挂重物）；而只在仿真训练期存在的 <code>F, Q_D, Q_R, B, D</code> 全部开放上帝视角读取 <code>s_t ∈ ℝ⁴⁶³</code> 特权刚体状态。同时，<strong>绝不把关节限位/打滑惩罚硬塞进 FB 表示损失里破坏度量分解</strong>，而是单独训练第三路安全 Critic <code>Q_R</code> 在策略更新端做软约束护栏！</p>
+            <p style="margin:0;font-size:12.4px;"><strong>演员蒙眼凭记忆、裁判开天眼判分</strong>：部署到真机的 Actor <code>π</code> 只准看真机 IMU 与关节编码器能测到的过去 <code>H=4</code> 步本体状态-动作历史 <code>o_t,H ∈ ℝ⁴³⁶</code>（通过历史隐式辨识当前地面滑不滑、身上有没有挂重物）；而只在仿真训练期存在的 <code>F, Q_D, Q_R, B, D</code> 全部开放上帝视角读取 <code>s_t ∈ ℝ⁴⁶³</code> 特权刚体状态。同时，<strong>绝不把关节限位/打滑惩罚硬塞进 FB 表示损失里破坏度量分解</strong>，而是单独训练第三路安全 Critic <code>Q_R</code> 在策略更新端做软约束护栏。</p>
           </div>
           <div class="sub-panel">
             <div class="sub-title">破局 3 &amp; 4：大规模并行 UTD=16 离策略 + 30% 摔倒起跑</div>
-            <p style="margin:0;font-size:12.4px;">为什么在策略 <code>GMT</code> 要跑 <code>6,800M</code>（68 亿）步，而 BFM-Zero 只用 <code>≈192M–200M</code>（2 亿）步就全面反超、<strong>省下 <code>34×</code> 样本</strong>？因为在策略 PPO 每更新一次就把刚采的数据全扔掉；而 BFM-Zero 用 <code>1,024</code> 个并行环境把交互存入 <code>5M</code> 容量回放池 <code>𝒟</code>，每采一步连做 <code>UTD = 16</code> 次大批量（<code>1024</code>）梯度更新，且<strong>重新标记（Relabeling）不同潜码 <code>z</code> 反复榨干同一条物理轨迹的价值</strong>！外加 <code>30%</code> 概率随机摔倒姿势开局，逼着机器人在回放池里把“怎么像人一样从地上爬起来”练成了肌肉本能。</p>
+            <p style="margin:0;font-size:12.4px;">为什么在策略 <code>GMT</code> 要跑 <code>6,800M</code>（68 亿）步，而 BFM-Zero 只用 <code>≈192M–200M</code>（2 亿）步就全面反超、<strong>省下 <code>34×</code> 样本</strong>？因为在策略 PPO 每更新一次就把刚采的数据全扔掉；而 BFM-Zero 用 <code>1,024</code> 个并行环境把交互存入 <code>5M</code> 容量回放池 <code>𝒟</code>，每采一步连做 <code>UTD = 16</code> 次大批量（<code>1024</code>）梯度更新，且<strong>重新标记（Relabeling）不同潜码 <code>z</code> 反复榨干同一条物理轨迹的价值</strong>。外加 <code>30%</code> 概率随机摔倒姿势开局，逼着机器人在回放池里把“怎么像人一样从地上爬起来”练成了肌肉本能。</p>
           </div>
         </div>
 
@@ -247,7 +248,7 @@
           <h2>2. 非对称离策略训练与端侧推理闭环：一轮 UTD 更新里到底发生了什么？</h2>
           <span class="badge badge-muted">Alg. 1 &amp; fb_cpr_aux/agent.py · 440.5M 训练脚手架 → 31.9M 实机 ONNX</span>
         </div>
-        <p>很多读者第一次看到 Table 2 的参数表会被吓一跳：总参数量高达 <strong><code>440.5M</code></strong>（如果算上四套 EMA 目标网络甚至有 <code>846.2M</code>），机载小电脑怎么跑得动 <code>50 Hz</code> 实时控制？答案是：<strong>那 <code>408.6M</code> 全是训练期留在服务器上的“教练团脚手架”，真正导出成 ONNX 拷进 Unitree G1 肚子里的只有单个 <code>31.9M</code> 参数的 Actor <code>π</code>！</strong>下面我们用零交叉数据流图看清每一轮梯度迭代的精确五步闭环：</p>
+        <p>很多读者第一次看到 Table 2 的参数表会被吓一跳：总参数量高达 <strong><code>440.5M</code></strong>（如果算上四套 EMA 目标网络甚至有 <code>846.2M</code>），机载小电脑怎么跑得动 <code>50 Hz</code> 实时控制？答案是：<strong>那 <code>408.6M</code> 全是训练期留在服务器上的“教练团脚手架”，真正导出成 ONNX 拷进 Unitree G1 肚子里的只有单个 <code>31.9M</code> 参数的 Actor <code>π</code>。</strong>下面我们用零交叉数据流图看清每一轮梯度迭代的精确五步闭环：</p>
 
         <div class="diag-head">
           <div class="diag-legend">
@@ -319,7 +320,7 @@
             <rect x="14" y="196" width="712" height="68" class="box"/>
             <text x="26" y="215" class="t-k" style="fill:var(--accent);">ONLINE REPLAY BUFFER 𝒟 (5,000,000 步 · 每次采样 Batch n = 1,024) + OBS NORMALIZER</text>
             <text x="26" y="234" class="t-s">每采 1 个并行环境步连续执行 UTD = 16 轮上述 Step 1→5 更新；优先采样高 EMD 难动作片段：p(m) ∝ 2^(max(0.5, min(EMD(m), 2)) · 4)</text>
-            <text x="26" y="251" class="t-s">端侧推理彻底剥离 Step 1–4 全部 408.6M 特权模块，仅保留右上角 31.9M Actor π 以 50 Hz 闭环控制真机关节！</text>
+            <text x="26" y="251" class="t-s">端侧推理彻底剥离 Step 1–4 全部 408.6M 特权模块，仅保留右上角 31.9M Actor π 以 50 Hz 闭环控制真机关节。</text>
 
             <!-- Clean Horizontal Pipeline Arrows -->
             <line x1="176" y1="105" x2="200" y2="105" class="arr-dash" marker-end="url(#lp-p)"/>
@@ -336,14 +337,14 @@
 
         <div class="callout callout-green">
           <div class="callout-title">新手最易忽略的精妙设计：为什么后向网 B 和判别器 D 坚决不看“历史”也不看“动作”？</div>
-          <p style="margin:0;">仔细观察 Table 2：前向网 <code>F</code> 和两个辅助 Critic <code>Q_D, Q_R</code> 输入的都是 4 帧历史加动作 <code>(o_t,H, s_t, a_t, z)</code>，唯独<strong>后向网 <code>B</code>（<code>0.2M</code>）和判别器 <code>D</code>（<code>2.9M</code>）只吃干干净净的单帧状态 <code>(o_t, s_t)</code></strong>！原因有二：① 我们的参考动捕库 <code>ℳ</code> 是从人类动作重定向来的<strong>纯运动学姿态序列，根本没有机器人电机力矩或 PD 目标动作标签</strong>，如果 <code>B</code> 或 <code>D</code> 需要输入动作 <code>a_t</code>，动捕数据就喂不进去了；② 测试期做“单帧目标姿态到达”时，用户只给一张静态照片转换出的单帧姿态 <code>(o_g, s_g)</code>，根本没有前后历史帧，单帧输入设计让 <code>z_g = project_z(B(o_g, s_g))</code> 天然成立！</p>
+          <p style="margin:0;">仔细观察 Table 2：前向网 <code>F</code> 和两个辅助 Critic <code>Q_D, Q_R</code> 输入的都是 4 帧历史加动作 <code>(o_t,H, s_t, a_t, z)</code>，唯独<strong>后向网 <code>B</code>（<code>0.2M</code>）和判别器 <code>D</code>（<code>2.9M</code>）只吃干干净净的单帧状态 <code>(o_t, s_t)</code></strong>。原因有二：① 我们的参考动捕库 <code>ℳ</code> 是从人类动作重定向来的<strong>纯运动学姿态序列，根本没有机器人电机力矩或 PD 目标动作标签</strong>，如果 <code>B</code> 或 <code>D</code> 需要输入动作 <code>a_t</code>，动捕数据就喂不进去了；② 测试期做“单帧目标姿态到达”时，用户只给一张静态照片转换出的单帧姿态 <code>(o_g, s_g)</code>，根本没有前后历史帧，单帧输入设计让 <code>z_g = project_z(B(o_g, s_g))</code> 天然成立。</p>
         </div>
       </section>
 
       <!-- CHAPTER 3 -->
       <section class="card" id="sec-math">
         <div class="sec-head">
-          <h2>3. 张量内存布局条与核心数学公式手把手推导</h2>
+          <h2>3. 张量内存布局条与核心数学公式推导</h2>
           <span class="badge badge-muted">原文 §2.1–2.2 · Eq. (1)–(2) · Alg. 1 · 100% 零魔术数字</span>
         </div>
 
@@ -360,7 +361,7 @@
               <strong>2) 本体单帧 64d 与历史窗口 436d：</strong>单帧本体 <code>o_t ∈ ℝ⁶⁴</code> 含相对关节角 <code>29</code> + 关节角速度 <code>29</code> + 缩放根角速度 <code>3</code> + 投影重力 <code>3</code>（<code>29+29+3+3=64</code>）；<code>H=4</code> 历史窗口 <code>o_t,H ∈ ℝ⁴³⁶</code> 为过去 4 步状态动作对 <code>(64+29)×4 = 372</code> 加当前帧 <code>64</code>（<code>372+64=436</code>）。
             </div>
             <div class="contract-item">
-              <strong>3) 特权仿真状态 463d 精确破解：</strong>源自 <code>bfm_zero_obs.yaml:68</code>：G1 含 <code>30</code> 个刚体连杆 + <code>1</code> 个扩展体 = <code>31</code> 个局部刚体，每体拼 <code>[局部位置(3), 6D旋转(6), 线速度(3), 角速度(3)] = 15</code> 维，<code>15×31 − 3 − 1 + 1 = 462</code> 维（扣除骨盆自身局部位置零向量等 3+1 冗余）再加 <code>root_height(1)</code>，总计 <code>463</code> 维！
+              <strong>3) 特权仿真状态 463d 精确破解：</strong>源自 <code>bfm_zero_obs.yaml:68</code>：G1 含 <code>30</code> 个刚体连杆 + <code>1</code> 个扩展体 = <code>31</code> 个局部刚体，每体拼 <code>[局部位置(3), 6D旋转(6), 线速度(3), 角速度(3)] = 15</code> 维，<code>15×31 − 3 − 1 + 1 = 462</code> 维（扣除骨盆自身局部位置零向量等 3+1 冗余）再加 <code>root_height(1)</code>，总计 <code>463</code> 维。
             </div>
             <div class="contract-item">
               <strong>4) 超球面潜空间与目标网记号：</strong>潜码 <code>z ∈ Z = {z ∈ ℝ²⁵⁶ : ‖z‖₂ = √256 = 16}</code>；带顶横线的符号（<code>F̄, B̄, Q̄_D, Q̄_R</code>）统一表示无梯度回传（<code>stop-gradient</code>）的指数滑动平均目标网络。
@@ -453,7 +454,7 @@
 
         <div class="intuition-box">
           <div class="intuition-title">一分钟看懂式间衔接：为什么 Eq. (1) 两边积分就能推出 Q_r ≈ Fᵀ z_r？</div>
-          <p style="margin:0;">按强化学习定义，任意奖励 <code>r(s')</code> 的 Q 值就是“未来去往每个状态的折扣次数 × 那个状态的奖励”之和：<code>Q_r = ∫ M(ds'|s,a) r(s')</code>。把 Eq. (1) 的 <code>M ≈ F(s,a,z)ᵀ B(s') ρ(ds')</code> 直接代进去，因为 <code>F(s,a,z)</code> 跟积分变量 <code>s'</code> 无关，直接提到积分号外面：<code>Q_r ≈ F(s,a,z)ᵀ (∫ B(s') r(s') ρ(ds')) = F(s,a,z)ᵀ 𝔼_ρ[r(s') B(s')]</code>！看，括号里那团期望跟动作无关，它就是我们要找的零样本任务密码 <code>z_r = 𝔼_ρ[r(s') B(s')]</code>！</p>
+          <p style="margin:0;">按强化学习定义，任意奖励 <code>r(s')</code> 的 Q 值就是“未来去往每个状态的折扣次数 × 那个状态的奖励”之和：<code>Q_r = ∫ M(ds'|s,a) r(s')</code>。把 Eq. (1) 的 <code>M ≈ F(s,a,z)ᵀ B(s') ρ(ds')</code> 直接代进去，因为 <code>F(s,a,z)</code> 跟积分变量 <code>s'</code> 无关，直接提到积分号外面：<code>Q_r ≈ F(s,a,z)ᵀ (∫ B(s') r(s') ρ(ds')) = F(s,a,z)ᵀ 𝔼_ρ[r(s') B(s')]</code>。看，括号里那团期望跟动作无关，它就是我们要找的零样本任务密码 <code>z_r = 𝔼_ρ[r(s') B(s')]</code>。</p>
         </div>
 
         <h3>3.2 公式组 (2)：非对称 FB 时序差分、正交防坍缩与 Q 一致性损失（App. B · Eq. 2）</h3>
@@ -527,8 +528,8 @@
 
         <div class="worked-box">
           <div class="worked-title">为什么必须加 λ_ortho = 100 的正交正则项？不加会发生什么灾难？</div>
-          <p style="margin:0 0 5px;">如果只优化第一行 <code>ℓ_td</code>，假设网络耍赖皮直接输出全零：<code>F ≡ 0, B ≡ 0</code>——你会发现平方项 <code>(0 − 0)² = 0</code>，线性项 <code>−0 = 0</code>，梯度瞬间消失（表征坍缩）！或者 <code>B</code> 的 256 个维度全都学成一模一样的特征（秩坍缩为 1）。</p>
-          <p style="margin:0;">加上括号里的正交项 <code>(1/2) 𝔼[(B(s_i)ᵀ B(s_k))²] − 𝔼[‖B(s_i)‖²]</code> 后，对 <code>B</code> 的协方差矩阵 <code>C = 𝔼[B Bᵀ]</code> 求导，它的全局唯一极小值点恰好是单位矩阵 <strong><code>C = I_256</code></strong>（追踪一下 <code>(1/2)‖C − I‖_F² = (1/2)Tr(C²) − Tr(C) + const</code>，展开就和公式一模一样）！这不仅彻底堵死了全零坍缩，还顺带让 Eq. (1) 里的白化矩阵 <code>(𝔼[BBᵀ])⁻¹ ≈ I⁻¹ = I</code>，使测试期零样本姿态到达直接简化为 <code>z_g ∝ B(o_g, s_g)</code>，连矩阵求逆都省了！</p>
+          <p style="margin:0 0 5px;">如果只优化第一行 <code>ℓ_td</code>，假设网络耍赖皮直接输出全零：<code>F ≡ 0, B ≡ 0</code>——你会发现平方项 <code>(0 − 0)² = 0</code>，线性项 <code>−0 = 0</code>，梯度瞬间消失（表征坍缩）。或者 <code>B</code> 的 256 个维度全都学成一模一样的特征（秩坍缩为 1）。</p>
+          <p style="margin:0;">加上括号里的正交项 <code>(1/2) 𝔼[(B(s_i)ᵀ B(s_k))²] − 𝔼[‖B(s_i)‖²]</code> 后，对 <code>B</code> 的协方差矩阵 <code>C = 𝔼[B Bᵀ]</code> 求导，它的全局唯一极小值点恰好是单位矩阵 <strong><code>C = I_256</code></strong>（追踪一下 <code>(1/2)‖C − I‖_F² = (1/2)Tr(C²) − Tr(C) + const</code>，展开就和公式一模一样）。这不仅彻底堵死了全零坍缩，还顺带让 Eq. (1) 里的白化矩阵 <code>(𝔼[BBᵀ])⁻¹ ≈ I⁻¹ = I</code>，使测试期零样本姿态到达直接简化为 <code>z_g ∝ B(o_g, s_g)</code>，连矩阵求逆都省了。</p>
         </div>
 
         <h3>3.3 公式组 (3)：潜条件判别器 CPR、安全 Critic 与三路融合 Actor（§2.2 &amp; Alg. 1）</h3>
@@ -584,7 +585,7 @@
               <tr>
                 <td><math><mi>D</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>λ</mi><mtext>gp</mtext></msub><mo>,</mo><mspace width="0.2em"/><mi>GP</mi><mo>,</mo><mspace width="0.2em"/><msubsup><mi>r</mi><mi>i</mi><mi>D</mi></msubsup></math></td>
                 <td class="num">MLP (2.9M) → <math><mo>(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>)</mo></math>；<math><msub><mi>λ</mi><mtext>gp</mtext></msub><mo>=</mo><mn>10</mn></math></td>
-                <td><strong>潜条件</strong>判别器（注意它同时看状态 <math><mi>w</mi></math> 和意图 <math><mi>z</mi></math>，不仅要求动作像人，还要求动作和当前意图密码 <math><mi>z</mi></math> 对得上号！）；对数几率输出构成风格奖励 <math><msubsup><mi>r</mi><mi>i</mi><mi>D</mi></msubsup></math>。</td>
+                <td><strong>潜条件</strong>判别器（注意它同时看状态 <math><mi>w</mi></math> 和意图 <math><mi>z</mi></math>，不仅要求动作像人，还要求动作和当前意图密码 <math><mi>z</mi></math> 对得上号）；对数几率输出构成风格奖励 <math><msubsup><mi>r</mi><mi>i</mi><mi>D</mi></msubsup></math>。</td>
               </tr>
               <tr>
                 <td><math><msub><mi>Q</mi><mi>D</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>Q</mi><mo>¯</mo></mover><mi>D</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>Q</mi><mi>R</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mover><mi>Q</mi><mo>¯</mo></mover><mi>R</mi></msub></math></td>
@@ -650,12 +651,12 @@
               <tr>
                 <td><math><msub><mi>N</mi><mtext>inf</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>w</mi><mi>i</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>r</mi></msub></math></td>
                 <td class="num"><math><msub><mi>N</mi><mtext>inf</mtext></msub><mo>=</mo><mn>400,000</mn></math></td>
-                <td>零样本奖励推断：在 40 万个存盘状态上给新奖励 <math><mi>r</mi><mo>(</mo><msub><mi>s</mi><mi>i</mi></msub><mo>)</mo></math> 打分并加权平均 <math><mi>B</mi></math> 向量（源码取 <math><msub><mi>w</mi><mi>i</mi></msub><mo>=</mo><mtext>softmax</mtext><msub><mrow><mo>(</mo><mn>10</mn><mi>r</mi><mo>)</mo></mrow><mi>i</mi></msub></math> 聚焦高分帧），离线算好一个固定 <math><msub><mi>z</mi><mi>r</mi></msub></math> 即可上真机！</td>
+                <td>零样本奖励推断：在 40 万个存盘状态上给新奖励 <math><mi>r</mi><mo>(</mo><msub><mi>s</mi><mi>i</mi></msub><mo>)</mo></math> 打分并加权平均 <math><mi>B</mi></math> 向量（源码取 <math><msub><mi>w</mi><mi>i</mi></msub><mo>=</mo><mtext>softmax</mtext><msub><mrow><mo>(</mo><mn>10</mn><mi>r</mi><mo>)</mo></mrow><mi>i</mi></msub></math> 聚焦高分帧），离线算好一个固定 <math><msub><mi>z</mi><mi>r</mi></msub></math> 即可上真机。</td>
               </tr>
               <tr>
                 <td><math><mo>(</mo><msub><mi>o</mi><mi>g</mi></msub><mo>,</mo><msub><mi>s</mi><mi>g</mi></msub><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>g</mi></msub></math></td>
                 <td class="num"><math><msub><mi>z</mi><mi>g</mi></msub><mo>∈</mo><msup><mi>ℝ</mi><mn>256</mn></msup><mo>,</mo><mspace width="0.2em"/><msub><mrow><mo>‖</mo><msub><mi>z</mi><mi>g</mi></msub><mo>‖</mo></mrow><mn>2</mn></msub><mo>=</mo><mn>16</mn></math></td>
-                <td>零样本目标姿态到达：本质是把奖励设为脉冲函数 <math><mi>r</mi><mo>(</mo><mi>s</mi><mo>)</mo><mo>=</mo><msub><mn>1</mn><mrow><mi>s</mi><mo>=</mo><msub><mi>s</mi><mi>g</mi></msub></mrow></msub></math> 的特例，求和瞬间退化为单帧 <math><mi>B</mi><mo>(</mo><msub><mi>o</mi><mi>g</mi></msub><mo>,</mo><msub><mi>s</mi><mi>g</mi></msub><mo>)</mo></math>！</td>
+                <td>零样本目标姿态到达：本质是把奖励设为脉冲函数 <math><mi>r</mi><mo>(</mo><mi>s</mi><mo>)</mo><mo>=</mo><msub><mn>1</mn><mrow><mi>s</mi><mo>=</mo><msub><mi>s</mi><mi>g</mi></msub></mrow></msub></math> 的特例，求和瞬间退化为单帧 <math><mi>B</mi><mo>(</mo><msub><mi>o</mi><mi>g</mi></msub><mo>,</mo><msub><mi>s</mi><mi>g</mi></msub><mo>)</mo></math>。</td>
               </tr>
               <tr>
                 <td><math><msub><mi>H</mi><mtext>look</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>t</mi></msub></math></td>
@@ -688,8 +689,8 @@
         <p>在真机抗扰测试（§3.2 Fig. 5）中，研究人员给 Unitree G1 输入的指令全程<strong>只有一个静止站立 T-pose 的常向量 <code>z_T</code></strong>（既没有切换成“起身控制器”，也没有外部状态机干预）。但当人类上去猛踢它的小腿、重推胸口、甚至强行把它拽翻在地板上时，G1 展现出了高度拟人的顺应恢复：</p>
         <ul>
           <li><strong>受到猛推时</strong>：它不会像传统高刚度控制器那样死撑脚踝然后直挺挺拍在地上，而是本能地收拢双臂、连续迈出几步小跑缓冲卸力，稳住重心后再慢悠悠重新张开双臂回到 T-pose。</li>
-          <li><strong>被拽倒在地时</strong>：它主动放弃当前帧对 T-pose 的生硬模仿，先翻身屈膝、单手撑地像人类一样柔和站起，最后再恢复 T-pose！</li>
-          <li><strong>底层机理</strong>：因为 <code>Q_F = F(o_t,H, s_t, a_t, z_T)ᵀ z_T</code> 优化的是<strong>未来长期折扣访问 <code>z_T</code> 的总次数</strong>，加上训练时有 <code>30%</code> 摔倒开局与判别器 <code>Q_D</code> 的人类动作流形引力——在地板上时，唯有先调动技能库里的“人类撑地起身”过渡到站立态，才能在后续几百步持续拿到 T-pose 的高内积回报！</li>
+          <li><strong>被拽倒在地时</strong>：它主动放弃当前帧对 T-pose 的生硬模仿，先翻身屈膝、单手撑地像人类一样柔和站起，最后再恢复 T-pose。</li>
+          <li><strong>底层机理</strong>：因为 <code>Q_F = F(o_t,H, s_t, a_t, z_T)ᵀ z_T</code> 优化的是<strong>未来长期折扣访问 <code>z_T</code> 的总次数</strong>，加上训练时有 <code>30%</code> 摔倒开局与判别器 <code>Q_D</code> 的人类动作流形引力——在地板上时，唯有先调动技能库里的“人类撑地起身”过渡到站立态，才能在后续几百步持续拿到 T-pose 的高内积回报。</li>
         </ul>
 
         <figure class="paper-fig">
@@ -699,7 +700,7 @@
 
         <h3>4.2 少样本球面潜空间适配：挂载未建模 4 kg 胸前重物，不改一行权重怎么救场？</h3>
         <p>当真机遭遇超出训练域随机化范围的剧烈物理突变——比如往 G1 胸前刚性绑上一块 <strong><code>4 kg</code> 铁块</strong>并要求它做“金鸡独立（单腿站立，右脚离地 <code>&gt; 0.15 m</code> 且无碰撞）”时，原本在空载下算出的零样本潜码 <code>z_init</code> 因为重心严重前倾，不到 <strong><code>5 秒</code></strong>就会失衡撞上周围物体。</p>
-        <p>如果重训 <code>31.9M</code> 策略网络不仅耗时且容易破坏原有通用技能。BFM-Zero 直接把神经网络当成黑盒冻结，在半径 <code>16</code> 的 <code>256</code> 维超球面上启动<strong>交叉熵方法（CEM）提示词搜索</strong>：以 <code>z_init</code> 为球面高斯均值采样一批候选潜码 → 评估稀疏任务奖励减安全惩罚 <code>J(z)</code> → 取精英样本更新球面均值。仅需寥寥数轮迭代找到 <code>z*</code>（实质是在球面上找到了一个“身体微微后仰以抵消胸前 4 kg 铁块力矩”的等效平衡意图），真机单腿平衡立刻突破 <strong><code>15 秒</code></strong>！同理，在地面摩擦突变下的跳跃动作上，用双退火粒子轨迹优化（<code>N=2048</code> 粒子，温度 <code>β₁=0.85, β₂=0.9</code>，<code>M=6</code> 轮）微调潜码序列 <code>z_0..T-1</code>，关键点跟踪误差立降 <strong><code>29.1%</code></strong>。</p>
+        <p>如果重训 <code>31.9M</code> 策略网络不仅耗时且容易破坏原有通用技能。BFM-Zero 直接把神经网络当成黑盒冻结，在半径 <code>16</code> 的 <code>256</code> 维超球面上启动<strong>交叉熵方法（CEM）提示词搜索</strong>：以 <code>z_init</code> 为球面高斯均值采样一批候选潜码 → 评估稀疏任务奖励减安全惩罚 <code>J(z)</code> → 取精英样本更新球面均值。仅需寥寥数轮迭代找到 <code>z*</code>（实质是在球面上找到了一个“身体微微后仰以抵消胸前 4 kg 铁块力矩”的等效平衡意图），真机单腿平衡立刻突破 <strong><code>15 秒</code></strong>。同理，在地面摩擦突变下的跳跃动作上，用双退火粒子轨迹优化（<code>N=2048</code> 粒子，温度 <code>β₁=0.85, β₂=0.9</code>，<code>M=6</code> 轮）微调潜码序列 <code>z_0..T-1</code>，关键点跟踪误差立降 <strong><code>29.1%</code></strong>。</p>
 
         <figure class="paper-fig">
           <img src="../../assets/figs/bfm-zero/fig6_adaptation.webp" alt="BFM-Zero Fig. 6 胸挂4kg负重单腿站CEM少样本适配前后对比与跳跃轨迹优化误差下降曲线" loading="lazy" />
@@ -761,13 +762,13 @@
               <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--red)"></div></div>
               <span class="num">1.3989</span>
             </div>
-            <p style="margin:8px 0 0;font-size:11.8px;color:var(--muted);">把总 L2 误差 <code>1.1408 − 0.8041 = 0.3367</code> 均摊到 G1 的 <code>29</code> 个关节上，<strong>真机比仿真每个关节平均仅多偏了 <code>0.0117 rad</code>（不到 <code>0.7°</code>）</strong>！</p>
+            <p style="margin:8px 0 0;font-size:11.8px;color:var(--muted);">把总 L2 误差 <code>1.1408 − 0.8041 = 0.3367</code> 均摊到 G1 的 <code>29</code> 个关节上，<strong>真机比仿真每个关节平均仅多偏了 <code>0.0117 rad</code>（不到 <code>0.7°</code>）</strong>。</p>
           </div>
         </div>
 
         <figure class="paper-fig">
           <img src="../../assets/figs/bfm-zero/fig_scaling.webp" alt="BFM-Zero Rebuttal Fig. 12 MLP与ResNet在40M至680M参数及LAFAN1+AMASS不同混合比例下的跟踪与奖励扩展曲线" loading="lazy" />
-          <figcaption><strong>原论文 Rebuttal Fig. 12 · 模型架构（MLP vs ResNet）与动捕数据混合比例扩展律：</strong>上排为测试集动作跟踪误差 <code>E_mpjpe ↓</code>（越低越好），下排为基于 600k LAFAN1 样本的零样本奖励回报 <code>Return ↑</code>（越高越好）。左列纯 MLP 从 <code>40M</code> 扩至 <code>180M</code> 时不仅性能早早饱和，且多随机种子出现训练发散；右列 ResNet 从 <code>60M</code> 平滑扩展至 <code>680M</code>（3/6/9 残差块，1024/2048 宽度）。注意颜色图例揭示的数据规律：纯绿色线（仅用 <code>6.5h</code> AMASS）虽然跟踪尚可，但<strong>下排零样本奖励回报断崖垫底（~150–190）</strong>；而只要混入橙色 <code>2.4h</code> LAFAN1（如 <code>25%–100% mix</code> 蓝色系曲线），即可同时兼得约 <code>0.71</code> 的低跟踪误差与 <code>250–280</code> 的高奖励回报！</figcaption>
+          <figcaption><strong>原论文 Rebuttal Fig. 12 · 模型架构（MLP vs ResNet）与动捕数据混合比例扩展律：</strong>上排为测试集动作跟踪误差 <code>E_mpjpe ↓</code>（越低越好），下排为基于 600k LAFAN1 样本的零样本奖励回报 <code>Return ↑</code>（越高越好）。左列纯 MLP 从 <code>40M</code> 扩至 <code>180M</code> 时不仅性能早早饱和，且多随机种子出现训练发散；右列 ResNet 从 <code>60M</code> 平滑扩展至 <code>680M</code>（3/6/9 残差块，1024/2048 宽度）。注意颜色图例揭示的数据规律：纯绿色线（仅用 <code>6.5h</code> AMASS）虽然跟踪尚可，但<strong>下排零样本奖励回报断崖垫底（~150–190）</strong>；而只要混入橙色 <code>2.4h</code> LAFAN1（如 <code>25%–100% mix</code> 蓝色系曲线），即可同时兼得约 <code>0.71</code> 的低跟踪误差与 <code>250–280</code> 的高奖励回报。</figcaption>
         </figure>
       </section>
 
@@ -842,7 +843,7 @@
           </table>
         </div>
 
-        <h3>Paper-vs-Code 四大隐藏工程细节交叉审计表（复现成败胜负手！）</h3>
+        <h3>Paper-vs-Code 四大隐藏工程细节交叉审计表（复现成败胜负手）</h3>
         <div class="table-wrap">
           <table>
             <thead>
@@ -870,13 +871,13 @@
                 <td><strong>③ 真机安全惩罚权重 5× 放大与力矩锁</strong></td>
                 <td>Table 3 印出 <code>Action Rate = -0.1</code>，且全表无力矩惩罚项</td>
                 <td><code>reward_bfm_zero.yaml:11, 15, 27</code>：<code>penalty_action_rate: -0.5 # need to be tuned up to -0.5 for real robot</code>，并启用 <code>limits_torque: -5.0</code>（<code>soft_torque_limit: 0.95</code>）与 <code>penalty_torques: -1e-6</code></td>
-                <td>源码作者亲手留下的注释道破天机：仿真里 <code>-0.1</code> 看不出毛病，但真机电机遇到高频动作跳变会剧烈震颤发热，必须把动作变化率惩罚调猛 5 倍至 <code>-0.5</code> 并锁住 95% 峰值力矩！</td>
+                <td>源码作者亲手留下的注释道破天机：仿真里 <code>-0.1</code> 看不出毛病，但真机电机遇到高频动作跳变会剧烈震颤发热，必须把动作变化率惩罚调猛 5 倍至 <code>-0.5</code> 并锁住 95% 峰值力矩。</td>
               </tr>
               <tr>
                 <td><strong>④ Softmax 温度加权奖励推断与四元数重排</strong></td>
                 <td>§2.2 写为线性均值 <code>(1/N) ∑ r_i B(s_i)</code>；未提仿真器四元数惯例冲突</td>
                 <td><code>reward_inference.py:159</code> 指定 <code>reward_wr_inference</code>（<code>fb/model.py:150</code> 乘 <code>F.softmax(10 * reward, dim=0)</code>）；<code>tracking_inference.py:110</code> 执行 <code>ref_body_rots[[3, 0, 1, 2]]</code></td>
-                <td>稀疏任务在回放池里 99% 样本 <code>r ≈ 0</code>，乘 <code>softmax(10r)</code> 指数提纯高分样本防止噪声淹没信号；而动捕库四元数存 <code>xyzw</code>、IsaacSim 读 <code>wxyz</code>，漏掉下标重排会导致初始姿态瞬间拧麻花摔倒！</td>
+                <td>稀疏任务在回放池里 99% 样本 <code>r ≈ 0</code>，乘 <code>softmax(10r)</code> 指数提纯高分样本防止噪声淹没信号；而动捕库四元数存 <code>xyzw</code>、IsaacSim 读 <code>wxyz</code>，漏掉下标重排会导致初始姿态瞬间拧麻花摔倒。</td>
               </tr>
             </tbody>
           </table>
@@ -898,15 +899,15 @@
       <!-- CHAPTER 7 -->
       <section class="card" id="sec-redteam">
         <div class="sec-head">
-          <h2>7. 红方硬核定量反证、证据边界与进阶阅读路线</h2>
+          <h2>7. 红方关键定量反证、证据边界与进阶阅读路线</h2>
           <span class="badge badge-muted">审稿人挑刺视角 · 4 条带真实实验数字的硬伤边界</span>
         </div>
 
         <div class="callout callout-amber">
-          <div class="callout-title">入坑与改进前必读的 4 大硬核定量瓶颈（全部源自原论文 §3.1, §4 与 Rebuttal App. E）</div>
+          <div class="callout-title">入坑与改进前必读的 4 大关键定量瓶颈（全部源自原论文 §3.1, §4 与 Rebuttal App. E）</div>
           <ul class="risk-list">
-            <li><strong>① Sim-to-Real 评估指标倒挂悖论（App. E.2 · Fig. 15）：</strong>在仿真器里跑消融时，<strong>把安全辅助 Critic <code>Q_R</code> 彻底删掉，仿真得分居然全面上涨</strong>（Tracking 误差从 <code>0.9806</code> 降到更优的 <code>0.9572</code>，Goal 从 <code>0.9673</code> 降到 <code>0.9664</code>，Reward 从 <code>273.1</code> 涨到 <code>287.9</code>）！然而这个“仿真状元”一上 Unitree G1 真机就因大动作打满电机非线性死区、落脚歪斜而原地失控。这意味着<strong>光看仿真 MPJPE 调参会直接把算法往真机不可用的沟里带</strong>。</li>
-            <li><strong>② 稀疏奖励零样本推断被域随机化（DR）拖累暴跌 25.86%（§3.1 &amp; Fig. 13–14）：</strong>开启 DR 与非对称部分可观测后，跟踪仅掉 <code>2.47%</code>，但<strong>零样本奖励回报从 <code>299.3</code> 猛跌至 <code>221.9</code>（<code>−25.86%</code>）</strong>，在 <code>move-ego-0-0</code> 等稀疏任务上不同子采样批次甚至偶发崩溃。Rebuttal 揭开了原因：回放池样本混杂随机推搡与摩擦噪声污染了 <code>B(s_i)</code> 积分；若改用干净的 LAFAN1 专家缓冲做推断虽能追回高分，却又推不出“低姿蹲走 / 原地自转”等专家动捕里没录过的非常规动作！</li>
+            <li><strong>① Sim-to-Real 评估指标倒挂悖论（App. E.2 · Fig. 15）：</strong>在仿真器里跑消融时，<strong>把安全辅助 Critic <code>Q_R</code> 彻底删掉，仿真得分居然全面上涨</strong>（Tracking 误差从 <code>0.9806</code> 降到更优的 <code>0.9572</code>，Goal 从 <code>0.9673</code> 降到 <code>0.9664</code>，Reward 从 <code>273.1</code> 涨到 <code>287.9</code>）。然而这个“仿真状元”一上 Unitree G1 真机就因大动作打满电机非线性死区、落脚歪斜而原地失控。这意味着<strong>光看仿真 MPJPE 调参会直接把算法往真机不可用的沟里带</strong>。</li>
+            <li><strong>② 稀疏奖励零样本推断被域随机化（DR）拖累暴跌 25.86%（§3.1 &amp; Fig. 13–14）：</strong>开启 DR 与非对称部分可观测后，跟踪仅掉 <code>2.47%</code>，但<strong>零样本奖励回报从 <code>299.3</code> 猛跌至 <code>221.9</code>（<code>−25.86%</code>）</strong>，在 <code>move-ego-0-0</code> 等稀疏任务上不同子采样批次甚至偶发崩溃。Rebuttal 揭开了原因：回放池样本混杂随机推搡与摩擦噪声污染了 <code>B(s_i)</code> 积分；若改用干净的 LAFAN1 专家缓冲做推断虽能追回高分，却又推不出“低姿蹲走 / 原地自转”等专家动捕里没录过的非常规动作。</li>
             <li><strong>③ 潜空间维度 d 的“跟踪 vs 零样本奖励”跷跷板（App. E.3 · Table 6）：</strong>把潜空间维度从 <code>256</code> 扩到 <code>1024</code> 时，动作跟踪误差一路刷新最佳（<code>0.9806 → 0.9232 → 0.8986</code>），但零样本奖励推断在 <code>d = 512</code> 登顶（<code>307.40</code>）后，于 <strong><code>d = 1024</code> 突然跌回 <code>252.35</code></strong>。高维球面上一次蒙特卡洛回归的方差随维度急剧恶化，必须再跑 20 轮 × 1,024 种群的在线 CEM 搜索才能救回高维潜空间的真正潜力。</li>
             <li><strong>④ 仅 2.4 小时平地盲视感知天花板（§3, §4 &amp; Table 4）：</strong>主模型动捕先验仅靠 <code>2.4 小时</code> LAFAN1（862 个 10s 切片），且策略网络完全没有深度相机、激光雷达高程图或手部触觉输入——它是一个优秀的“平地盲视体操运动员”，但目前还看不见面前的台阶、桌椅和待抓取物体。</li>
           </ul>
