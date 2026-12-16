@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LoNG 深度解读：双时间尺度 PPO、SRU 跨视角记忆与事后凝视先验推导</title>
+  <meta name="note-title" content="LoNG 深度解读：双时间尺度 PPO、SRU 跨视角记忆与事后凝视先验推导" />
+  <meta name="description" content="面向机器人与强化学习工程师的 ETH Zurich LoNG (arXiv:2612.15247) 深度解析：从多时间尺度折扣失效与教师蒸馏盲区出发，结合 Python 验算数值算例、345 维 SRU 张量内存条、Eq. (1)–(9) &amp; Eq. (S2) 逐式推导、原图精析与真机 23.7 m 远距外推工程细节。" />
+  <meta name="category" content="locomotion" />
+  <meta name="archetype" content="paper" />
+  <meta name="tags" content="LoNG, ETH Zurich, Active Gaze, Multi-Horizon PPO, SRU, Muon, Unitree G1" />
+  <meta name="date" content="2026-12-10" />
+  <meta name="arxiv" content="2612.15247" />
+  <meta name="venue" content="深度解读 · 公式推导与数值算例" />
+  <meta name="edition" content="deep" />
+  <meta name="parent-note" content="notes/locomotion/long-eth.html" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="long-eth.html">← 切换至精华提炼</a>
+        <a class="chip-btn" href="forget-me-not-deep.html">姊妹篇深读：Forget-Me-Not →</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2612.15247" target="_blank" rel="noopener">arXiv:2612.15247</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">深读目录</div>
+      <ul>
+        <li><a href="#sec-prereq">0. 跨方向机制映射与折扣算例</a></li>
+        <li><a href="#sec-gaze">1. 事后凝视先验与深度重投影</a></li>
+        <li><a href="#sec-math">2. 张量内存条与完整方程推导</a></li>
+        <li><a href="#sec-figs">3. 原论文核心图精析与消融机理</a></li>
+        <li><a href="#sec-eng">4. 训练配方、远距外推与真机细节</a></li>
+        <li><a href="#sec-redteam">5. 红队边界与同期路线对比</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">深度解读</span>
+          <span class="badge badge-green">ETH Zurich RSL &amp; Flexion Robotics · arXiv:2612.15247</span>
+          <span class="badge badge-muted">Unitree G1 · 23+2 DoF · 50 Hz</span>
+          <span class="badge badge-muted">Muon + Adam · 2.6B Steps</span>
+        </div>
+        <h1>LoNG 深度解读：双时间尺度 PPO、SRU 跨视角记忆与事后凝视先验推导</h1>
+        <p class="subtitle">面向机器人控制与 RL 工程师的完整推导与工程拆解：通过精确数值算例定量剖析单一折扣因子为何在迷宫导航中必然失灵、头部主动转头如何通过显式几何重投影解耦视角变化、SRU 改进遗忘门如何扩展多时间尺度记忆常数，以及对数距离压缩与部分回合引导如何让 <code>10 m</code> 训练策略零样本走通 <code>23.7 m</code> 真机办公楼层。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">0.40 s vs 6.67 s</div>
+            <div class="kpi-lbl">稳定 Critic (γ=0.95) 与导航 Critic (γ=0.997) 等效回报视界</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">345d → 512d SRU</div>
+            <div class="kpi-lbl">84 本体 + 5 目标 + 256 网格嵌入，单层 512 维 SRU 融合变视角历史</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">τ = 1.2 s (60 步)</div>
+            <div class="kpi-lbl">自监督事后凝视回溯窗口，超过 0.9 s 步态周期避免头部随迈步晃动</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">90% 提前转向</div>
+            <div class="kpi-lbl">路径转弯 &gt;30° 时主动偏航指向转弯侧比例（无先验仅 56%）</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 0 -->
+      <section class="card" id="sec-prereq">
+        <h2>0. 跨方向机制映射与双时间尺度折扣算例</h2>
+        <p>传统足式机器人控制栈把“平衡—落脚—导航”拆成三个不同频率的模块（例如 <code>1 kHz</code> WBC + <code>50 Hz</code> 步态规划 + <code>2 Hz</code> A* 路径规划），本质是在<strong>执行层做时间尺度分离</strong>。但模块化接口会切断上游规划与下游全身自由度的耦合：例如穿过 <code>0.8 m</code> 窄道时，上层 2D 规划器只能按保守包络圆判定“不可通过”，无法调度机器人收拢单侧手臂贴身穿过。而若改用教师—学生蒸馏，特权教师读取全局高度图即可行走，完全没有动力转动颈部，学生自然无法从教师行为中学会主动凝视。</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:24%">传统分层控制 / 蒸馏概念</th><th style="width:28%">LoNG 单阶段端到端等价机制</th><th>解耦出的核心工程红利</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>底层 200 Hz 平衡控制器 vs 上层 2 Hz 路径规划</td><td>同一网络共享 <code>50 Hz</code> 动作，但在目标函数内分离 <code>V<sup>stab</sup> (γ=0.95)</code> 与 <code>V<sup>nav</sup> (γ=0.997)</code></td><td>单策略自由协调全身 25 DoF（含窄道自动收臂），同时保留长程绕行信用分配。</td></tr>
+              <tr><td>稠密方向引导势场（易卡死在 U/V 墙死胡同）</td><td>门控稀疏目标位姿核（不奖励朝向目标的瞬时速度）</td><td>允许策略在 U/V/L 墙前先背离目标探索绕行，迷宫成功率 <code>64.6% vs 29.0%</code>。</td></tr>
+              <tr><td>显式局部高程建图模块（依赖视觉里程计配准）</td><td>单帧无参深度重投影高度网格 + <code>512d</code> SRU 循环记忆 + 辅助地形重建损失 <code>L<sub>rec</sub></code></td><td>消除转头引起的像素平移，训练显存降 <code>31%</code>（<code>23.4 GB</code>），单卡 RTX 5090 可训。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">数值算例 1 · 50 Hz 控制频率下不同折扣因子 (γ, λ) 的信用衰减对比（Python 实算）</div>
+          <p style="margin:0 0 6px;">设控制周期 <code>Δt = 0.02 s</code>（<code>50 Hz</code>），Rollout 截断长度 <code>H = 64</code> 步（<code>1.28 s</code>）。对比三组 Critic 配置的等效回报视界 <code>H<sub>ret</sub> = 1/(1−γ)</code>、GAE 实测奖励有效迹长 <code>H<sub>GAE</sub> = 1/(1−γλ)</code>，以及 <code>5 s</code>（250 步）和 <code>10 s</code>（500 步）后稀疏目标奖励传回当前决策步的折扣系数 <code>γ<sup>k</sup></code>：</p>
+          <ul style="margin:4px 0 6px;">
+            <li><strong>稳定通道 <code>(γ=0.95, λ=0.95)</code></strong>：<code>H<sub>ret</sub> = 20.0</code> 步（<code>0.40 s</code>），<code>H<sub>GAE</sub> = 10.3</code> 步（<code>0.21 s</code>）；<code>5 s</code> 折扣 <code>2.70 × 10<sup>−6</sup></code>，<code>10 s</code> 折扣 <code>7.27 × 10<sup>−12</sup></code> → 长程目标信号彻底归零，但瞬时平衡梯度信噪比极高。</li>
+            <li><strong>常规单 Critic <code>(γ=0.99, λ=0.95)</code></strong>：<code>H<sub>ret</sub> = 100.0</code> 步（<code>2.00 s</code>），<code>H<sub>GAE</sub> = 16.8</code> 步（<code>0.34 s</code>）；<code>5 s</code> 折扣 <code>8.11 × 10<sup>−2</sup></code>，<code>10 s</code> 折扣仅剩 <code>6.57 × 10<sup>−3</sup></code> → 实测在 <code>6 m</code> 以上目标几乎全军覆没（总成功率仅 <code>20.2%</code>）。</li>
+            <li><strong>导航通道 <code>(γ=0.997, λ=0.97)</code></strong>：<code>H<sub>ret</sub> = 333.3</code> 步（<code>6.67 s</code>），<code>H<sub>GAE</sub> = 30.4</code> 步（<code>0.61 s</code>）；<code>5 s</code> 保留 <code>0.4718</code>，<code>10 s</code> 仍保留 <code>0.2226</code> → 跨越 <code>1.28 s</code> Rollout 的长程绕行信用完全由特权 <code>V<sup>nav</sup></code> 引导传递，全地形成功率跃升至 <code>80.9%</code>。</li>
+          </ul>
+          <p style="margin:0;color:var(--muted);font-size:13px;"><strong>关键结论</strong>：仅仅拆出两个 Critic 而不拉开折扣视界（Table III 中 <code>Separated reward, two critics @ γ=0.99</code>）成功率只有 <code>12.1%</code>；真正起决定作用的是 <code>0.40 s</code> 与 <code>6.67 s</code> 的视界分离，加上各自独立归一化避免稀有高额目标奖励与稠密步态项互相碾压。</p>
+        </div>
+      </section>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-gaze">
+        <h2>1. 事后凝视先验与深度重投影机制</h2>
+        <p>主动视觉的核心难题在于“鸡生蛋”：策略刚开始训练时连路都走不稳，如果颈部 2 个自由度随机乱晃，相机视野四处漂移，策略既学不会走路也学不会找路。LoNG 用一套渐进退火的软先验解决冷启动：</p>
+        <ul>
+          <li><strong>三项凝视先验分工（§S1.3）</strong>：① <strong>俯仰稳定项</strong>：相对重力方向将相机俯仰角锁定在水平线以下 <code>60°</code>，自动抵消上下楼梯时的躯干前倾/后仰摆动；② <strong>平滑项</strong>：惩罚高速转头运动；③ <strong>偏航事后项（Hindsight Yaw）</strong>：前 <code>1,000</code> 轮强制直视前方先学会稳健步态，在 <code>1,000 → 5,000</code> 轮线性过渡到滞后 <code>τ = 1.2 s</code> 的事后回溯方位角 <code>β<sub>t</sub></code>，并留出 <code>±0.15 rad</code>（约 <code>±8.6°</code>）自由死区允许策略自主微调。</li>
+          <li><strong>为什么 <code>τ = 1.2 s</code>？</strong>Unitree G1 正常步态周期约 <code>0.9 s</code>；若回溯窗口短于一个步态周期，机身左右重心摇摆会把伪侧向位移注入目标角，导致头部随步伐左右晃动。<code>1.2 s</code> 刚好平滑掉单步摆动，且与人类步行时提前 <code>~1.5 s</code> 扫视前方落脚区的生理特征高度吻合。</li>
+        </ul>
+
+        <div class="worked-box">
+          <div class="worked-title">数值算例 2 · 事后凝视方位角 β_t 计算与 23.7 m 远距对数压缩外推（Python 实算）</div>
+          <p style="margin:0 0 6px;"><strong>① 事后偏航监督</strong>：假设在 <code>t − τ</code>（<code>1.2 s</code> 前）机器人躯干航向 <code>ψ<sub>t−τ</sub> = 0.15 rad</code>（<code>8.59°</code>），随后 <code>1.2 s</code> 内在世界系前进位移 <code>(Δx, Δy) = (0.72, 0.48) m</code>。计算回溯方位角：<code>atan2(0.48, 0.72) = 0.5880 rad (33.69°)</code>，转至 <code>t − τ</code> 时刻躯干系得 <code>β<sub>t</sub> = 0.5880 − 0.15 = 0.4380 rad (25.10°)</code>（未触及 <code>±0.8 rad</code> 截断上限）。扣除 <code>0.15 rad</code> 自由死区后，若 <code>t − τ</code> 时刻头部正视前方（偏航 <code>0</code>），将产生 <code>0.2880 rad</code> 的惩罚偏差，并由 <code>V<sup>nav</sup></code>（视界 <code>6.67 s &gt; 1.2 s</code>）把负优势精准传回 <code>1.2 s</code> 前的颈部动作。</p>
+          <p style="margin:0;"><strong>② 远距对数外推</strong>：目标距离编码为 <code>log(1 + d<sub>t</sub> / d<sub>ref</sub>)</code>（<code>d<sub>ref</sub> = 1 m</code>）。训练最大距离 <code>d<sub>max</sub> = 10 m</code> 对应编码 <code>log(11) = 2.3979</code>；真机面对 <code>20 m</code> 目标时编码仅增至 <code>log(21) = 3.0445</code>（仅超出训练上限 <code>27.0%</code>）；真机办公室 <code>23.7 m</code> 目标编码为 <code>3.2068</code>（超出 <code>33.7%</code>），配合无限时域截断引导（策略不可见时间预算），策略平滑泛化至超过 <code>2×</code> 训练距离。</p>
+        </div>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-math">
+        <h2>2. 张量内存条与完整方程推导</h2>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>Actor 输入输出张量布局与网络维度契约（§III · §S1.1–S1.2）</span>
+            <span>SRU 输入 345d → 隐状态 512d → 动作 25d</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item"><strong>1) 深度网格 CNN 编码器：</strong>输入 <code>M<sub>t</sub> ∈ ℝ<sup>2×40×30</sup></code> 拼接 <code>4</code> 通道零初始化可学习位置特征成 <code>6×40×30</code> → 3 层 stride-2 <code>3×3</code> 卷积（ELU）压至 <code>96×5×4</code> → <code>1×1</code> 卷积 + Linear + LN + 展平网格线性跳连输出 <code>e<sub>t</sub> ∈ ℝ<sup>256</sup></code>。</div>
+            <div class="contract-item"><strong>2) 局部地形解码器（仅训练）：</strong>拼接 SRU 输出 <code>y<sub>t</sub> ∈ ℝ<sup>512</sup></code> 与 CNN 第二层中间特征图，重建 <code>24×20</code> 落脚窗（<code>x ∈ [−0.25, 0.95] m, |y| ≤ 0.5 m</code>）真实高度，SmoothL1 过渡阈值 <code>5 cm</code>（相邻高度差项 <code>2.5 cm</code>），边缘与危险落差加权。</div>
+          </div>
+        </div>
+
+        <div class="mem-strip">
+          <div class="mem-seg"><div class="mem-seg-k">v_b, ω_b, g_b (9d)</div><div class="mem-seg-v">躯干系线速度 3 + 角速度 3 + 投影重力 3</div></div>
+          <div class="mem-seg"><div class="mem-seg-k">q, q̇, a<sub>t−1</sub> (75d)</div><div class="mem-seg-v">25 关节角 + 25 关节速 + 25 上拍动作</div></div>
+          <div class="mem-seg" style="border-top-color:var(--green);"><div class="mem-seg-k">x_goal (5d)</div><div class="mem-seg-v">正则方向 2 + 对数距离 1 + 航向 cos/sin 2</div></div>
+          <div class="mem-seg" style="border-top-color:var(--purple);"><div class="mem-seg-k">e_t (256d)</div><div class="mem-seg-v">40×30 重投影网格 CNN 嵌入（总计 345d）</div></div>
+        </div>
+
+        <h3>2.1 目标向量编码与颈部有界动作映射（Eq. S1）</h3>
+        <p class="eq-bridge">方向分量在 <code>d<sub>t</sub> → 0</code> 时通过 <code>d<sub>0</sub> = 0.1 m</code> 正则化避免除零奇异，颈部动作通过双曲正切硬限幅在机械行程 <code>95%</code> 内：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>目标 5 维正则编码与颈部双曲正切限幅</span><span>Eq. (S1)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">5 维目标编码</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msubsup><mi>x</mi><mi>t</mi><mtext>goal</mtext></msubsup><mo>=</mo>
+                <mrow><mo>[</mo>
+                  <mfrac><msub><mi>d</mi><mrow><mi>x</mi><mo>,</mo><mi>t</mi></mrow></msub><msqrt><msubsup><mi>d</mi><mi>t</mi><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>d</mi><mn>0</mn><mn>2</mn></msubsup></msqrt></mfrac>
+                  <mo>,</mo><mspace width="0.3em"/>
+                  <mfrac><msub><mi>d</mi><mrow><mi>y</mi><mo>,</mo><mi>t</mi></mrow></msub><msqrt><msubsup><mi>d</mi><mi>t</mi><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>d</mi><mn>0</mn><mn>2</mn></msubsup></msqrt></mfrac>
+                  <mo>,</mo><mspace width="0.3em"/>
+                  <mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mfrac><msub><mi>d</mi><mi>t</mi></msub><msub><mi>d</mi><mtext>ref</mtext></msub></mfrac><mo>)</mo>
+                  <mo>,</mo><mspace width="0.3em"/>
+                  <mo>cos</mo><mi>Δ</mi><msub><mi>ψ</mi><mi>t</mi></msub>
+                  <mo>,</mo><mspace width="0.3em"/>
+                  <mo>sin</mo><mi>Δ</mi><msub><mi>ψ</mi><mi>t</mi></msub>
+                <mo>]</mo></mrow>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">颈部限幅映射</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msub><mi>q</mi><mtext>neck</mtext></msub><mo>=</mo>
+                <msub><mi>q</mi><mn>0</mn></msub>
+                <mo>+</mo><mi>Δ</mi><mi>q</mi><mspace width="0.15em"/><mi>tanh</mi><mo>(</mo><mi>η</mi><msub><mi>a</mi><mtext>neck</mtext></msub><mo>)</mo>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">符号</th><th style="width:30%">维度 / 取值</th><th>物理与算法含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><msub><mi>d</mi><mrow><mi>x</mi><mo>,</mo><mi>t</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>d</mi><mrow><mi>y</mi><mo>,</mo><mi>t</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>d</mi><mi>t</mi></msub></math></td><td class="num">躯干系平面偏移 (m)</td><td>目标点相对当前躯干的二维坐标与欧氏距离 <code>d<sub>t</sub> = √(d<sub>x,t</sub>² + d<sub>y,t</sub>²)</code>。</td></tr>
+              <tr><td><math><msub><mi>d</mi><mn>0</mn></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>d</mi><mtext>ref</mtext></msub></math></td><td class="num">d_0 = 0.1 m; d_ref = 1.0 m</td><td>零点平滑正则尺度与对数距离压缩参考尺度。</td></tr>
+              <tr><td><math><mi>Δ</mi><msub><mi>ψ</mi><mi>t</mi></msub></math></td><td class="num">[-π, π) rad</td><td>折叠后的目标航向误差，以 <code>(cos, sin)</code> 连续表示消除 ±π 跳变。</td></tr>
+              <tr><td><math><msub><mi>q</mi><mn>0</mn></msub><mo>,</mo><mspace width="0.2em"/><mi>Δ</mi><mi>q</mi><mo>,</mo><mspace width="0.2em"/><mi>η</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mtext>neck</mtext></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>q</mi><mtext>neck</mtext></msub></math></td><td class="num">Yaw: ±114°, η=0.5; Pitch: ±19°, η=1.0</td><td>默认俯视 <code>60°</code> 姿态 <code>q<sub>0</sub></code>、95% 机械限幅半程 <code>Δq</code>、饱和斜率 <code>η</code>、策略颈部动作与目标角（躯干关节采用线性 <code>q<sub>0</sub> + 0.5 a</code>）。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>2.2 空间增强循环单元 SRU 内部门控方程（Eq. S2）</h3>
+        <p class="eq-bridge">相比标准 LSTM，SRU 引入输入变换门与二次精化遗忘门 <code>f̂</code> 以拓宽可表达的记忆时间常数范围，并由 LoNG 增补输出层 LayerNorm 与输入线性残差：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>SRU 精化遗忘门与输入残差输出方程</span><span>Eq. (S2)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">输入变换与精化门</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <mover><mi>g</mi><mo>˜</mo></mover><mo>=</mo>
+                <mi>tanh</mi><mrow><mo>(</mo><mo>(</mo><msub><mi>W</mi><mi>x</mi></msub><mi>x</mi><mo>+</mo><msub><mi>b</mi><mi>x</mi></msub><mo>)</mo><mo>⊙</mo><mi>g</mi><mo>)</mo></mrow>
+                <mo>,</mo><mspace width="1.1em"/>
+                <mover><mi>f</mi><mo>^</mo></mover><mo>=</mo>
+                <mi>σ</mi><mo>(</mo><mi>i</mi><mo>)</mo><mo>⊙</mo><mrow><mo>(</mo><mn>1</mn><mo>−</mo><msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>σ</mi><mo>(</mo><mi>f</mi><mo>)</mo><mo>)</mo></mrow><mn>2</mn></msup><mo>)</mo></mrow>
+                <mo>+</mo>
+                <mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>σ</mi><mo>(</mo><mi>i</mi><mo>)</mo><mo>)</mo></mrow><mo>⊙</mo><mi>σ</mi><msup><mrow><mo>(</mo><mi>f</mi><mo>)</mo></mrow><mn>2</mn></msup>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">状态递推与残差输出</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msup><mi>c</mi><mo>′</mo></msup><mo>=</mo>
+                <mover><mi>f</mi><mo>^</mo></mover><mo>⊙</mo><mi>c</mi>
+                <mo>+</mo><mo>(</mo><mn>1</mn><mo>−</mo><mover><mi>f</mi><mo>^</mo></mover><mo>)</mo><mo>⊙</mo><mover><mi>g</mi><mo>˜</mo></mover>
+                <mo>,</mo><mspace width="0.9em"/>
+                <msup><mi>h</mi><mo>′</mo></msup><mo>=</mo><mi>σ</mi><mo>(</mo><mi>o</mi><mo>)</mo><mo>⊙</mo><mi>tanh</mi><mo>(</mo><msup><mi>c</mi><mo>′</mo></msup><mo>)</mo>
+                <mo>,</mo><mspace width="0.9em"/>
+                <mi>y</mi><mo>=</mo><mi>LN</mi><mo>(</mo><msup><mi>h</mi><mo>′</mo></msup><mo>)</mo><mo>+</mo><msub><mi>W</mi><mi>r</mi></msub><mi>x</mi>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">符号</th><th style="width:30%">维度 / 取值</th><th>物理与算法含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><mi>x</mi><mo>,</mo><mspace width="0.2em"/><mi>c</mi><mo>,</mo><mspace width="0.2em"/><msup><mi>c</mi><mo>′</mo></msup><mo>,</mo><mspace width="0.2em"/><msup><mi>h</mi><mo>′</mo></msup><mo>,</mo><mspace width="0.2em"/><mi>y</mi></math></td><td class="num">x ∈ ℝ³⁴⁵; c, h', y ∈ ℝ⁵¹²</td><td>当前步拼接输入、旧/新记忆胞状态（初值 <code>c<sub>0</sub> = h<sub>0</sub> = 0</code>）、新隐状态与带残差输出特征。</td></tr>
+              <tr><td><math><mi>i</mi><mo>,</mo><mspace width="0.2em"/><mi>f</mi><mo>,</mo><mspace width="0.2em"/><mi>o</mi><mo>,</mo><mspace width="0.2em"/><mi>g</mi><mo>,</mo><mspace width="0.2em"/><mover><mi>g</mi><mo>˜</mo></mover><mo>,</mo><mspace width="0.2em"/><mover><mi>f</mi><mo>^</mo></mover></math></td><td class="num">均 ∈ ℝ⁵¹²</td><td>门控前激活 <code>[i, f, o, g] = W[x; h] + b</code>、经输入线性变换调制的候选态 <code>g̃</code> 及二次精化耦合遗忘门 <code>f̂ ∈ (0, 1)</code>。</td></tr>
+              <tr><td><math><msub><mi>W</mi><mi>x</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>b</mi><mi>x</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>W</mi><mi>r</mi></msub></math></td><td class="num">W_x, W_r ∈ ℝ⁵¹²ˣ³⁴⁵</td><td>输入变换门权重/偏置与输出端输入直通残差投影阵；<code>σ</code> 为 Sigmoid，<code>LN</code> 为 LayerNorm。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-figs">
+        <h2>3. 原论文核心图精析与消融机理</h2>
+        <div class="fig-grid">
+          <figure class="paper-fig">
+            <img src="../../assets/figs/long/fig_overview.webp" alt="LoNG 双时间尺度视界与策略闭环（Fig. 2 &amp; Fig. 3）" loading="lazy" />
+            <figcaption><strong>Fig. 2 &amp; 3 深度拆解</strong>：<code>V<sup>stab</sup></code> 仅看 <code>0.4 s</code> 内步态与接触力，<code>V<sup>nav</sup></code> 额外拥有 <code>±3.2 m</code> 宽域高程图与剩余预算，弥补 <code>64</code> 步短 Rollout 无法直达终点的信用鸿沟。</figcaption>
+          </figure>
+          <figure class="paper-fig">
+            <img src="../../assets/figs/long/fig_reprojection.webp" alt="LoNG 深度重投影与头部偏转覆盖曲线（Fig. 4）" loading="lazy" />
+            <figcaption><strong>Fig. 4 深度拆解</strong>：转头 <code>30°</code> 时右侧可观测栅格显著跃升而地形坐标不动；对比原始深度图（显存 <code>33.8 GB</code> 且加先验零提升），重投影是主动凝视生效的几何前提。</figcaption>
+          </figure>
+        </div>
+        <div class="fig-grid">
+          <figure class="paper-fig">
+            <img src="../../assets/figs/long/fig_terrain.webp" alt="LoNG 仿真训练地形与迷宫（Fig. 5）" loading="lazy" />
+            <figcaption><strong>Fig. 5 深度拆解</strong>：V/U/L/交错墙体的无碰撞参考路线仅用于设定时间预算 <code>T<sub>g</sub></code>，从不暴露给策略；稠密方向引导在此类绕行地形骤降至 <code>41.1%</code>，LoNG 达 <code>87.6%</code>。</figcaption>
+          </figure>
+          <figure class="paper-fig">
+            <img src="../../assets/figs/long/fig_real_stairs.webp" alt="LoNG 校园楼梯 53.4m 真机实测（Fig. 6）" loading="lazy" />
+            <figcaption><strong>Fig. 6 深度拆解</strong>：53.4 m 户外跨两段楼梯连续 4 目标，俯仰先验将相机抖动压至 <code>1.2°</code>（躯干 <code>1.8°</code>），避免双目深度帧在上下梯瞬间丢失近景台阶。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-eng">
+        <h2>4. 训练配方、远距外推与真机细节</h2>
+        <ul>
+          <li><strong>Muon + Adam 混合优化器（Table S1）</strong>：所有隐层权重矩阵与卷积核采用 <strong>Muon</strong>（正交化动量更新），其余偏置/标量参数用 Adam；<code>2048</code> 并行环境 × <code>64</code> 步 Rollout × <code>20,000</code> 轮 = <code>2.6B</code> 步（约 1.7 年仿真经验，单张 RTX 5090 耗时 <code>136 h</code>）。</li>
+          <li><strong>颈部探索防早塌</strong>：前 <code>5,000</code> 轮将颈部偏航动作标准差下限锁在 <code>0.15</code>（<code>6,000</code> 轮释放），防止策略在学会走路前就把转头方差压死。</li>
+          <li><strong>涌现式窄道收臂（§S8）</strong>：仿真与真机统计均证实，障碍越接近躯干中面，对应侧手臂收拢越紧（如 <code>0.8 m</code> 椅柱间隙中左手距中面压至 <code>0.19 m</code>，显著低于自由步行的 <code>0.24–0.31 m</code>），而训练中并无任何“收臂塑形奖励”，完全由手臂碰障即终止的硬约束自然涌现。</li>
+          <li><strong>两项被果断舍弃的复杂化设计（Table V）</strong>：作者实测了“双时钟记忆（每 10 步写入的慢速循环单元）”与“稳定优先梯度投影（PCGrad/GCR-PPO 变体）”，二者分别仅带来 <code>+0.9 pp</code> 与 <code>+0.2 pp</code>（置信区间均跨零）却增加了物理失效率（<code>+1.0 pp</code> / <code>+1.8 pp</code>），因此主线果断剔除，体现极佳的工程克制。</li>
+        </ul>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-redteam">
+        <h2>5. 红队边界与同期路线对比</h2>
+        <div class="callout callout-amber">
+          <div class="callout-title">与同期 Amazon FAR Forget-Me-Not 的结构互补性</div>
+          <ul>
+            <li><strong>视点主动性 vs 记忆容量</strong>：ETH <code>LoNG</code> 用 2-DoF 主动颈部 + 重投影网格解决了“主动看哪里”与“双时间尺度控制导航耦合”，但其记忆底座是单层 <code>512d</code> SRU，擅长数秒级连续避障与迷宫局部记忆，却难以在原地等待数分钟后精准召回几十秒前的独立踏脚石；而 Amazon FAR <a href="forget-me-not-deep.html">Forget-Me-Not</a> 固定前向相机，却通过注意力非 FIFO <code>200</code> 槽记忆池 + 独立里程计实现了 <code>30 min</code> 级关键帧持久留存。</li>
+            <li><strong>真机定位依赖</strong>：LoNG 真机长程 <code>23.7 m</code> 依赖外置 LiDAR 状态估计器提供低漂移位姿；如何在脱离 LiDAR 的纯视觉/本体条件下维持重投影网格与全局目标精度，仍是下一步关键工程攻关点。</li>
+          </ul>
+        </div>
+      </section>
+
+      <nav class="chapter-nav" aria-label="深读导航">
+        <a class="chapter-link prev" href="long-eth.html">
+          <span class="chapter-dir">← 返回主卡</span>
+          <span class="chapter-name">LoNG 精华提炼：核心账本、评测与红队边界</span>
+        </a>
+        <a class="chapter-link next" href="forget-me-not-deep.html">
+          <span class="chapter-dir">同期姊妹篇深读 →</span>
+          <span class="chapter-name">Forget-Me-Not 深度解读：注意力淘汰、里程计与源码走读</span>
+        </a>
+      </nav>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js"></script>
+</body>
+</html>
