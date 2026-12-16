@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Forget-Me-Not：大规模 RL 驱动的分钟级长视界人形视觉记忆控制</title>
+  <meta name="note-title" content="Forget-Me-Not：大规模 RL 驱动的分钟级长视界人形视觉记忆控制" />
+  <meta name="description" content="Amazon FAR &amp; TU Darmstadt（arXiv:2612.12774，开源 @b67573a）。基于 Transformer-XL 的双频（10 Hz 记忆 / 50 Hz 动作）人形视觉记忆架构：用注意力分数淘汰替代 FIFO（40 短期 + 160 长期槽位）、对数非周期时间编码、独立学习里程计位姿标签与特权高度辅助头，在真实 Unitree G1 上实现 60 s 等待盲退踏脚石、抱箱全遮挡往返与 10 分钟低漂移避障动作跟踪。" />
+  <meta name="category" content="locomotion" />
+  <meta name="archetype" content="paper" />
+  <meta name="tags" content="Humanoid, Forget-Me-Not, Amazon FAR, Visual Memory, Transformer-XL, Odometer, MJX, Unitree G1" />
+  <meta name="date" content="2026-12-10" />
+  <meta name="arxiv" content="2612.12774" />
+  <meta name="venue" content="arXiv 2026 · Amazon FAR &amp; TU Darmstadt" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="long-eth.html">← 姊妹篇：ETH LoNG 主动凝视与导航</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2612.12774" target="_blank" rel="noopener">arXiv:2612.12774</a>
+        <a class="chip-btn" href="https://github.com/amazon-far/forget-me-not" target="_blank" rel="noopener">GitHub</a>
+        <a class="chip-btn" href="https://forget-me-not-rl.github.io/" target="_blank" rel="noopener">Project Page</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">目录导航</div>
+      <ul>
+        <li><a href="#sec-overview">1. 核心矛盾与三大破局机制</a></li>
+        <li><a href="#sec-arch">2. 10 Hz / 50 Hz 双频视觉记忆架构</a></li>
+        <li><a href="#sec-math">3. 状态契约与核心数学公式</a></li>
+        <li><a href="#sec-bench">4. 五维记忆基准与架构消融</a></li>
+        <li><a href="#sec-real">5. Unitree G1 真机实测与源码审计</a></li>
+        <li><a href="#sec-redteam">6. 红队边界审视与证据溯源</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">人形运动控制</span>
+          <span class="badge badge-green">Amazon FAR &amp; TU Darmstadt · arXiv:2612.12774</span>
+          <span class="badge badge-muted">Unitree G1 · 29-DoF · 10 Hz / 50 Hz</span>
+          <span class="badge badge-muted">JAX / MJX Warp · 8×L40S · Repo @ b67573a</span>
+        </div>
+        <h1>Forget-Me-Not: Long-horizon Visual Memory for Humanoid Control with Large-Scale RL</h1>
+        <p class="subtitle">仅凭一颗前向深度相机的人形机器人面临严重的部分可观测问题：一旦转身、原地等待几十秒或抱起大箱子完全遮挡镜头，标准 GRU / LSTM / 固定滑动窗口 Transformer 会在数秒内覆盖关键地形记忆。Forget-Me-Not 提出一种<strong>按注意力分数淘汰（非 FIFO）的 Transformer-XL 长时视觉记忆架构</strong>，配合独立学习里程计位姿标签、对数非周期时间编码与特权高度辅助监督，在 <code>8192</code> 并行环境中训练 <code>25.2B</code> 步，使真实 Unitree G1 实现 <code>60 s</code> 等待后盲退踏脚石、抱 <code>93 cm</code> 高箱全遮挡往返，以及 <code>10 min</code> 杂乱房间低漂移（<code>22 cm</code>）动作跟踪与 2 分钟后盲退避障。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">40 + 160 槽</div>
+            <div class="kpi-lbl">4 s 滑动窗 + 160 个注意力筛选长期槽（去程记忆可保留超 30 min）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">~80% @ 60 s</div>
+            <div class="kpi-lbl">训练仅 0–30 s 等待，零样本外推至 60 s 等待后盲退踏脚石（基线 0%）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">22 ± 2 cm</div>
+            <div class="kpi-lbl">真机 10 分钟（588.5 s）连续动作跟踪最终平面漂移（3/3 零摔倒）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">~100% @ 133.5 s</div>
+            <div class="kpi-lbl">物体离开视野超 2 分钟后倒退避障成功率（所有基线趋近 0%）</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-overview">
+        <h2>1. 核心矛盾与三大破局机制</h2>
+        <p><strong>核心瓶颈（§1 &amp; §3.2）</strong>：标准强化学习视觉记忆有两类经典局限——① <strong>固定容量循环状态（GRU / LSTM / Mamba-2 / DeltaNet）</strong>必须把过去所有深度图压进单一固定维向量，信息随步数指数稀释；② <strong>滑动窗口 Transformer-XL（FIFO）</strong>在 <code>10 Hz</code> 下 <code>200</code> 个槽位仅能覆盖最近 <code>20 s</code>，只要机器人在平台原地等待 <code>30 s</code>，去程看到的踏脚石就会被无意义的等待帧全部挤出窗口。此外，即使把旧深度图存了下来，机器人已经移动并转身，若不知道“存这张图时我在哪儿”，策略根本无法将旧记忆与当前机身对齐。</p>
+        <p><strong>三大破局设计</strong>：</p>
+        <ul>
+          <li><strong>注意力分数驱动的非 FIFO 记忆淘汰（Attention-Based Eviction）</strong>：将 <code>200</code> 个记忆槽拆为 <code>K = 40</code> 个受保护近期滑动窗（<code>4 s</code>）与 <code>C = 160</code> 个长期池。受 LLM KV Cache 剪枝（H2O / A2SF）启发，每条记忆维护指数衰减的累积注意力得分 <code>u<sub>j</sub></code>；旧条目滑出近期窗时，仅当其得分严格高于长期池最低分条目才替换之，否则丢弃。无需额外可学习参数，且在 PPO 多轮更新中通过<strong>回放掩码（Replay Mask）</strong>冻结淘汰索引以防重要性比率失真。</li>
+          <li><strong>独立学习里程计与相对位姿标签（Learned Odometer + Pose Tags）</strong>：训练一个轻量 GRU 里程计（仅输入本体观测，不看深度图），以 <code>50 Hz</code> 估计单步平面位移与航向变化，实时将记忆池中每条历史记录的位姿标签 <code>(x, y, yaw)</code> 变换至机器人当前躯干系（通过 24 维多尺度空间编码偏置注意力 logits，策略梯度在位姿标签处截断）。在动作跟踪任务中，里程计还与参考轨迹位移积分，直接将水平漂移从基线的 <code>3.5–9 m</code> 压至 <code>1.2 m</code>。</li>
+          <li><strong>对数非周期时间编码与特权辅助监督</strong>：长期池中相邻条目可能相隔数分钟，索引不再代表时间，改用非周期对数年龄编码 <code>τ<sub>j</sub> = log(age<sub>j</sub>) − n<sub>θ</sub>(m<sub>j</sub>)</code>（可泛化至训练范围 2 倍以上的等待时长）；训练期从记忆读出 <code>h<sub>k</sub></code> 挂接辅助头预测周围真实地形高度、速度、箱体/接触与碰撞状态（部署时可移除），强迫记忆表征编码几何结构而非纯奖励捷径。</li>
+        </ul>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/forget-me-not/fig_tasks.webp" alt="Forget-Me-Not 三大长时视觉记忆基准任务（Fig. 1）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 1</strong>：三大长视界部分可观测评测任务——无箱踏脚石（前走 → 等待最多 <code>30–60 s</code> → 盲退过石）、抱箱踏脚石（抱起 <code>34.5 cm</code> 小箱或 <code>93 cm</code> 全遮挡高箱转身退回）、以及 <code>10 min</code> 杂乱房间避障全身动作跟踪。</figcaption>
+        </figure>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-arch">
+        <h2>2. 10 Hz / 50 Hz 双频视觉记忆架构</h2>
+        <p>为了在保证 <code>50 Hz</code> 高频电机平衡响应的同时将记忆存储开销压缩 <code>5×</code>，Forget-Me-Not 将策略拆为异步双路：<strong>10 Hz 视觉记忆主干</strong>（3 层 CNN <code>[16, 32, 32]</code> 编码 <code>72 × 42</code> 深度图 + 6 层 8 头 <code>256</code> 维 Transformer-XL，总参数 <code>6.72M</code>）每 5 个控制步更新一次记忆读出 <code>h<sub>k</sub></code>；<strong>50 Hz 残差直通分支</strong>每步直接编码最新本体观测 <code>p<sub>t</sub></code>、指令 <code>c<sub>t</sub></code> 与最新深度特征输出 <code>z<sub>t</sub></code>，与保持 5 步的 <code>h<sub>k</sub></code> 拼接送入动作 MLP（<code>512-256-128</code>）输出 <code>29</code> 个关节目标位置。</p>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/forget-me-not/fig_method.webp" alt="Forget-Me-Not 10Hz/50Hz 双频记忆主干、注意力淘汰、里程计与辅助头架构（Fig. 2）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 2</strong>：完整数据流与梯度截断边界（<code>sg</code>）。记忆池每条记录绑定四元组（潜码 <code>m<sub>j</sub></code>、对数年龄 <code>τ<sub>j</sub></code>、里程计动态更新的当前系位姿标签、注意力得分 <code>u<sub>j</sub></code>）；辅助头与特权目标仅在训练期启用，里程计与策略一同部署上机。</figcaption>
+        </figure>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-math">
+        <h2>3. 状态契约与核心数学公式</h2>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>系统状态、双频节拍与记忆容量契约（§3 · Table 2 · Table 3）</span>
+            <span>Unitree G1 · 29-DoF · 50 Hz 动作 / 10 Hz 视觉</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item"><strong>1) 传感器与动作规格：</strong>前向单深度相机 <code>I<sub>t</sub> ∈ ℝ<sup>72×42</sup></code>（量程 <code>0.2–4.0 m</code>，<code>10 Hz</code>）；本体 <code>p<sub>t</sub></code> 含关节角/速、上拍动作、躯干角速度、投影重力（踏脚石另加步态时钟）；动作 <code>a<sub>t</sub> ∈ ℝ<sup>29</sup></code>（<code>50 Hz</code> 关节目标角）。</div>
+            <div class="contract-item"><strong>2) 记忆缓冲切分：</strong>总容量 <code>|ℬ<sub>k</sub>| = K + C = 40 + 160 = 200</code> 条（每条 <code>d = 256</code> 维）；近期窗 <code>𝒲<sub>k</sub></code> 覆盖最近 <code>4 s</code>，长期池 <code>ℒ<sub>k</sub></code> 存任意历史高分帧；扩展实验可扩至 <code>440</code> 槽。</div>
+            <div class="contract-item"><strong>3) 位姿标签 <code>24</code> 维多尺度编码：</strong>由当前系相对位姿 <code>(x, y, yaw)</code> 映射：<code>(sin yaw, cos yaw) (2)</code> + 对数缩放方向 <code>(x, y)/r · log(1 + r/2 m) (2)</code> + <code>5</code> 个空间尺度 <code>L ∈ {0.5, 2, 8, 32, 128} m</code> 的正余弦编码 <code>(5 × 4 = 20)</code>，合计 <code>2 + 2 + 20 = 24</code>。</div>
+            <div class="contract-item"><strong>4) 训练规模与截断梯度：</strong><code>8×L40S</code> GPU 上运行 <code>8192</code> 并行环境（JAX / MJX Warp），单次 Rollout <code>512</code> 步（<code>10.24 s</code>），Batch <code>4.2M</code>，共 <code>6000</code> 轮（<code>25.2B</code> 步，耗时 <code>50–65 h</code>）；跨 Rollout 历史记忆截断梯度，仅当前 Rollout 内最多 <code>62</code> 个新晋长期槽反传梯度。</div>
+          </div>
+        </div>
+
+        <h3>3.1 异步双频读出与高斯策略分布（Eq. 1–2）</h3>
+        <p class="eq-bridge">记忆主干以 <code>10 Hz</code> 聚合长时历史，残差直通编码器以 <code>50 Hz</code> 注入即时本体状态，两者在动作 MLP 处融合：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>双频记忆读出与 50 Hz 动作采样</span><span>Eq. (1)–(2)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">记忆主干与动作头</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msub><mi>h</mi><mi>k</mi></msub><mo>=</mo>
+                <msub><mi>f</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>m</mi><mi>k</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>ℬ</mi><mi>k</mi></msub><mo>)</mo>
+                <mo>,</mo><mspace width="1.3em"/>
+                <msub><mi>a</mi><mi>t</mi></msub><mo>∼</mo>
+                <mi>𝒩</mi><mrow><mo>(</mo><msub><mi>μ</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>h</mi><mi>k</mi></msub><mo>,</mo><msub><mi>z</mi><mi>t</mi></msub><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msubsup><mi>σ</mi><mi>θ</mi><mn>2</mn></msubsup><mo>)</mo></mrow>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">符号</th><th style="width:28%">维度 / 取值</th><th>物理与算法含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><msub><mi>m</mi><mi>k</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>ℬ</mi><mi>k</mi></msub></math></td><td class="num">m_k ∈ ℝ²⁵⁶; |ℬ_k| ≤ 200</td><td>第 <code>k</code> 帧相机观测潜码（<code>10 Hz</code>）及记忆库 <code>ℬ<sub>k</sub> = 𝒲<sub>k</sub> ∪ ℒ<sub>k</sub></code>（回合重置时清空）。</td></tr>
+              <tr><td><math><msub><mi>f</mi><mi>θ</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>h</mi><mi>k</mi></msub></math></td><td class="num">6 层 Transformer-XL; h_k ∈ ℝ²⁵⁶</td><td>参数为 <code>θ</code> 的视觉记忆主干及其输出的记忆读出向量（在连续 5 个 <code>50 Hz</code> 控制步内保持不变）。</td></tr>
+              <tr><td><math><msub><mi>z</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mi>t</mi></msub></math></td><td class="num">z_t ∈ ℝ²⁵⁶; a_t ∈ ℝ²⁹</td><td><code>50 Hz</code> 残差直通特征（绕过记忆主干编码最新本体/指令/深度特征）与采样得到的 29 维关节目标位置。</td></tr>
+              <tr><td><math><msub><mi>μ</mi><mi>θ</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>σ</mi><mi>θ</mi></msub></math></td><td class="num">MLP (512-256-128); σ_θ ∈ ℝ²⁹</td><td>策略动作均值网络与状态无关的可学习标准差向量。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.2 注意力分数淘汰与非周期对数年龄编码（Eq. 3–4）</h3>
+        <p class="eq-bridge">采用第一层多头注意力的平均权重累积更新条目存活分，并用对数时间偏移消除长期记忆中的周期性外推崩溃：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>衰减注意力淘汰得分与对数年龄编码</span><span>Eq. (3)–(4)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">注意力存活分</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msub><mi>u</mi><mi>j</mi></msub><mo>←</mo>
+                <mi>λ</mi><msub><mi>u</mi><mi>j</mi></msub>
+                <mo>+</mo>
+                <mfrac><mn>1</mn><mi>H</mi></mfrac>
+                <munderover><mo>∑</mo><mrow><mi>h</mi><mo>=</mo><mn>1</mn></mrow><mi>H</mi></munderover>
+                <msubsup><mi>α</mi><mrow><mi>k</mi><mo>,</mo><mi>j</mi></mrow><mrow><mo>(</mo><mi>h</mi><mo>)</mo></mrow></msubsup>
+                <mo>,</mo><mspace width="1.3em"/>
+                <msub><mi>τ</mi><mi>j</mi></msub><mo>=</mo>
+                <mo>log</mo><mo>(</mo><msub><mtext>age</mtext><mi>j</mi></msub><mo>)</mo>
+                <mo>−</mo><msub><mi>n</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>m</mi><mi>j</mi></msub><mo>)</mo>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">符号</th><th style="width:30%">维度 / 取值</th><th>物理与算法含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><msub><mi>u</mi><mi>j</mi></msub></math></td><td class="num">标量 ≥ 0（入库初值 u_j = 0）</td><td>历史记忆条目 <code>j</code> 的累积注意力存活分；条目离开 <code>𝒲<sub>k</sub></code> 时仅当得分高于 <code>ℒ<sub>k</sub></code> 最低分者才保留。</td></tr>
+              <tr><td><math><mi>λ</mi></math></td><td class="num">2^(−1/1320) 或 2^(−1/250)</td><td>固定衰减因子：踏脚石半衰期 <code>132 s</code>、动作跟踪半衰期 <code>25 s</code>（远慢于 LLM 剪枝）。</td></tr>
+              <tr><td><math><msubsup><mi>α</mi><mrow><mi>k</mi><mo>,</mo><mi>j</mi></mrow><mrow><mo>(</mo><mi>h</mi><mo>)</mo></mrow></msubsup><mo>,</mo><mspace width="0.2em"/><mi>H</mi></math></td><td class="num">H = 8 注意力头; α ∈ [0, 1]</td><td>第一层 Transformer-XL 中当前帧 <code>k</code> 在第 <code>h</code> 头对条目 <code>j</code> 的注意力权重（首层直接面向原始观测潜码）。</td></tr>
+              <tr><td><math><msub><mi>τ</mi><mi>j</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>n</mi><mi>θ</mi></msub></math></td><td class="num">标量; 单层线性映射</td><td>长期池条目的非周期相对年龄编码，由已存时长对数减去从潜码 <code>m<sub>j</sub></code> 预测的偏移量构成（阻止 40 s 以上周期混叠）。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.3 联合 PPO 与特权辅助监督目标（Eq. 5）</h3>
+        <p class="eq-bridge">辅助预测头仅连接记忆读出 <code>h<sub>k</sub></code>（严禁接触残差特征 <code>z<sub>t</sub></code>），迫使记忆主干显式保存盲区地形与障碍状态：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>PPO 与多任务特权辅助联合损失</span><span>Eq. (5)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">联合训练目标</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <mi>ℒ</mi><mo>(</mo><mi>θ</mi><mo>)</mo><mo>=</mo>
+                <msub><mi>ℒ</mi><mtext>PPO</mtext></msub><mo>(</mo><mi>θ</mi><mo>)</mo>
+                <mo>+</mo>
+                <munder><mo>∑</mo><mi>i</mi></munder>
+                <msub><mi>β</mi><mi>i</mi></msub>
+                <msub><mi>ℒ</mi><mi>i</mi></msub>
+                <mrow><mo>(</mo><msubsup><mi>g</mi><mi>θ</mi><mrow><mo>(</mo><mi>i</mi><mo>)</mo></mrow></msubsup><mo>(</mo><msub><mi>h</mi><mi>k</mi></msub><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msubsup><mi>y</mi><mi>k</mi><mrow><mo>(</mo><mi>i</mi><mo>)</mo></mrow></msubsup><mo>)</mo></mrow>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">符号</th><th style="width:30%">维度 / 取值</th><th>物理与算法含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><mi>ℒ</mi><mo>(</mo><mi>θ</mi><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msub><mi>ℒ</mi><mtext>PPO</mtext></msub></math></td><td class="num">标量（PPO clip = 0.1）</td><td>总训练损失与标准裁剪 PPO 替代目标（<code>γ = 0.99</code>，GAE <code>λ = 0.7</code> 踏脚石 / <code>0.95</code> 跟踪）。</td></tr>
+              <tr><td><math><msubsup><mi>g</mi><mi>θ</mi><mrow><mo>(</mo><mi>i</mi><mo>)</mo></mrow></msubsup><mo>(</mo><msub><mi>h</mi><mi>k</mi></msub><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msubsup><mi>y</mi><mi>k</mi><mrow><mo>(</mo><mi>i</mi><mo>)</mo></mrow></msubsup></math></td><td class="num">多头特权回归/分类</td><td>第 <code>i</code> 个辅助预测头及对应仿真真值：全任务含线速度、静止标志、周围高度采样；抱箱加箱体与双手接触；跟踪加相对位姿与 1 s 碰撞预警。</td></tr>
+              <tr><td><math><msub><mi>β</mi><mi>i</mi></msub></math></td><td class="num">0.5 ~ 15.0（Table 2）</td><td>辅助损失权重：高度采样在踏脚石取 <code>2.0</code>、在平地为主的跟踪任务提高至 <code>15.0</code>；跟踪位姿 <code>3.0</code>，速度/箱体 <code>1.0</code>，接触 <code>0.5</code>。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-bench">
+        <h2>4. 五维记忆基准与架构消融</h2>
+        <p>论文从<strong>定时（Timing）</strong>、<strong>容量（Capacity）</strong>、<strong>遮挡（Occlusion）</strong>、<strong>漂移（Drift）</strong>与<strong>持久度（Persistence）</strong>五个正交维度，将 Forget-Me-Not 与参数量对齐（<code>±2%</code>，约 <code>6.5–6.7M</code>）的 GRU、Teacher-Student、历史帧堆叠（10 帧）、普通 20 s 滑动窗 Transformer-XL，以及 Mamba-2、DeltaNet、LSTM 等替代主干做了全面对照：</p>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/forget-me-not/fig_waiting_stones.webp" alt="Forget-Me-Not 五维仿真记忆评测与消融曲线（Fig. 4）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 4</strong>：阴影区为训练范围，白底区为零样本外推。Forget-Me-Not 在等待 <code>60 s</code>（a）、<code>20</code> 块踏脚石（b）、大小箱全遮挡（d）、<code>10 min</code> 跟踪漂移（e, f）及 <code>133.5 s</code> 记忆避障（g）五项评测中全面逼近或追平特权 Oracle，所有常规记忆基线在超窗后骤降归零。</figcaption>
+        </figure>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:24%">记忆维度与评测条件</th>
+                <th style="width:24%">Forget-Me-Not (本文)</th>
+                <th style="width:26%">常规基线（GRU / T-S / 20s TxL）</th>
+                <th>消融揭示的决定性组件</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. 定时（Timing）</strong><br/>等待 0–60 s 后返程</td>
+                <td class="num best">~100% (0–30 s)<br/>~80% @ 60 s</td>
+                <td>20 s TxL 在接近 20 s 窗限时崩溃；周期正弦时间编码在 40 s 归零</td>
+                <td><strong>对数非周期年龄编码 <code>τ<sub>j</sub></code></strong> 是长时等待外推关键；30 min 内去程槽位 100% 保留。</td>
+              </tr>
+              <tr>
+                <td><strong>2. 容量（Capacity）</strong><br/>1–24 块踏脚石（训 2–10 块）</td>
+                <td class="num best">~100% (≤18 块)<br/>&gt;85% @ 20 块</td>
+                <td>所有基线在 10 块石已跌破 20%，12 块石全部 0%</td>
+                <td>移除<strong>注意力淘汰</strong>或<strong>位姿标签</strong>导致最大断崖掉点；扩至 440 槽可推至 32+ 块石。</td>
+              </tr>
+              <tr>
+                <td><strong>3. 遮挡（Occlusion）</strong><br/>抱 34.5 / 93 cm 箱往返</td>
+                <td class="num best">85–95%（训内）<br/>泛化至 18 块石</td>
+                <td>所有基线大幅失败（高箱将镜头有效景深压至 6%–14%）</td>
+                <td>闭眼返程实验（返程屏蔽全部深度图）仍达课程难度 1.0，证实纯记忆行走能力。</td>
+              </tr>
+              <tr>
+                <td><strong>4. 漂移（Drift）</strong><br/>10 min 连续动作跟踪</td>
+                <td class="num best">空房 ~1.2 m<br/>杂乱房 ~3.5 m</td>
+                <td>基线空房漂移 3.5–9 m；杂乱房远高于 Oracle</td>
+                <td><strong>独立学习里程计</strong>是空房低漂移唯一决定项（移除后漂移暴涨至 ~3.0 m）。</td>
+              </tr>
+              <tr>
+                <td><strong>5. 持久度（Persistence）</strong><br/>视野外 13.5–133.5 s 倒退避障</td>
+                <td class="num best">~100% @ 133.5 s</td>
+                <td>所有基线趋近 0%；20 s TxL 在 73.5 s 归零；GRU 在 133.5 s 跌至 53%</td>
+                <td>返程前手动清空长期记忆槽后避障率立即跌为 0%，证明记忆的因果作用。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="trace-box">
+          <div class="trace-title">记忆因果解剖（Fig. 15） · 注意力淘汰究竟留住了什么？</div>
+          <p style="margin:0;">在 <code>30 s</code> 等待实验结束瞬间检查 <code>200</code> 个记忆槽：策略保留了 <strong>100% 的去程踏脚石帧</strong>，并自动丢弃了一半以上的无信息等待帧；返程时第一层长期注意力几乎全部锁定在去程条目上。干预实验（<code>126</code> 回合）显示：抹掉去程条目或中和其位姿标签，成功率瞬间跌至 <code>0%</code>；将去程位姿标签人为平移 <code>0.3 m</code>，完成率从满额骤降至 <code>16/126</code>；而删掉近期帧或等待帧几乎毫无影响。</p>
+        </div>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-real">
+        <h2>5. Unitree G1 真机实测与源码审计</h2>
+        <p>策略与学习里程计完全部署在 Unitree G1 机载算力上（无外部动捕），在全部 7 组真机测试中实现 <strong><code>33 / 33</code> 零摔倒全通关</strong>：无箱踏脚石在 <code>10 s / 30 s / 60 s</code> 等待各 <code>5/5</code> 通过（定时误差分别为 <code>−0.35 s / −0.27 s / +1.15 s</code>）；小箱与 <code>93 cm</code> 高箱各 <code>6/6</code> 往返通过（返程相机仅剩 <code>6%–14%</code> 像素可见箱外场景）；<code>588.5 s</code>（近 10 分钟）杂乱房间动作跟踪 <code>3/3</code> 通过且实测最终漂移仅 <strong><code>22 ± 2 cm</code></strong>（里程计估计与实测偏差仅 <code>6 cm</code>）；真机持久度倒退避障 <code>5/5</code> 通过。</p>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/forget-me-not/fig_real.webp" alt="Forget-Me-Not 在 Unitree G1 真机上的全任务部署实拍（Fig. 5）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 5</strong>：Unitree G1 真机全栈实测——上三行依次为无箱、小箱、高箱踏脚石往返；底行左为 <code>10 min</code> 杂乱房间连续动作跟踪，底行右为倒退避开 <code>12–17 s</code> 前见过的障碍箱。</figcaption>
+        </figure>
+
+        <details class="fold">
+          <summary>Paper vs. Code 开源仓库核验（amazon-far/forget-me-not @ b67573a）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th style="width:34%">核心源码文件（@b67573a）</th><th style="width:24%">对应机制</th><th>核验发现与隐藏工程 Trick</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>forget_me_not/algorithms/ppo/jax_memory.py</code></td><td>双频步幅主干与显存重计算</td><td>通过 <code>JaxStridedBackbone</code>（<code>backbone_frame_stride</code>）实现 10 Hz/50 Hz 异步更新；内置 <code>HOLOSOMA_CORE_SCAN_REMAT</code> 与 <code>BLOCK_REMAT</code> 环境变量开启 <code>jax.checkpoint</code> 控显存。</td></tr>
+                <tr><td><code>forget_me_not/algorithms/ppo/odometer.py</code></td><td>独立学习里程计训练目标</td><td>内置 <code>sum_coef</code>（积分位姿误差权重，约为单步 <code>increment_coef</code> 的 10 倍）与 <code>reference_step</code> 切换；开启镜像对称时强制校验 <code>symmetry_replace</code> 模式。</td></tr>
+                <tr><td><code>forget_me_not/algorithms/modules/critic_memory.py</code></td><td>非对称特权 Critic 记忆池</td><td>Critic 拥有完全独立参数的 Transformer-XL 记忆池与真实位移位姿标签，这是 8 卡训练期峰值显存的最大增量来源（见论文 Fig. 9）。</td></tr>
+                <tr><td><code>patches/mujoco_warp-3.12.0-stable-affine.patch</code></td><td>仿真底座补丁</td><td>基于 <code>holosoma</code> + MuJoCo Warp 3.12.0，附带自定义仿射稳定性补丁，训练需先通过 <code>HOLOSOMA_BONES_ROOT</code> 自行准备 BONES-SEED 数据。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="sec-redteam">
+        <h2>6. 红队边界审视与证据溯源</h2>
+        <div class="callout callout-red">
+          <div class="callout-title">工程失效边界与局限性分析</div>
+          <ul class="risk-list">
+            <li><strong>静态世界假设（位姿标签无动态物体更新）：</strong>所有历史记忆都按里程计做刚体坐标变换并假定环境静止。一旦场景中有人走动、障碍箱被挪走或门被关上，长期池中的旧深度潜码会变成“过时幽灵障碍”，当前注意力淘汰机制没有显式的“视觉覆写/置信度失效”逻辑。</li>
+            <li><strong>长时间静止下的里程计缓慢漂移（Fig. 16）：</strong>虽然去程记忆在等待 <code>30 min</code> 后依然 <code>100%</code> 留在池中，但原地站立期间 IMU 恒定零偏随机化（<code>±0.1°/s</code>）会导致位姿标签误差持续累积——等待 <code>10–20 min</code> 时误差达 <code>0.2–0.75 m</code>，<code>30 min</code> 时达 <code>1.0–1.35 m</code>，超过 <code>0.3 m</code> 即会诱发返程踩空。</li>
+            <li><strong>高算力训练门槛：</strong>单任务需 <code>8×L40S</code> 连续训练 <code>50–65 h</code>（<code>25.2B</code> 环境步、<code>4.2M</code> 大 Batch）；缩到单卡 <code>1024</code> 环境时墙钟收敛速度显著放缓（Fig. 8）。</li>
+            <li><strong>无主动视点探索：</strong>相比同期 ETH <code>LoNG</code> 将 2-DoF 颈部纳入策略动作，Forget-Me-Not 使用固定前向相机，对障碍物的记忆高度依赖路径早段曾顺路扫过目标区域。</li>
+          </ul>
+        </div>
+
+        <details class="fold">
+          <summary>四层证据溯源边界（按需展开）</summary>
+          <ul>
+            <li><strong>论文实证（arXiv 2612.12774 TeX 核对）</strong>：五维仿真指标（60 s 定时 ~80%、20 石 &gt;85%、10 min 漂移 1.2 m/3.5 m、133.5 s 避障 ~100%）、6.72M 参数表（Table 4）与真机 33/33 实测表（Table 1）均直接核对自一手 TeX。</li>
+            <li><strong>作者宣称</strong>：辅助预测头输出不反馈给动作头、仅用于塑形记忆读出 <code>h<sub>k</sub></code>；抱高箱成功率略高于小箱归因于全遮挡移除了返程干扰视觉线索。</li>
+            <li><strong>源码实证（@b67573a）</strong>：已核验 <code>jax_memory.py</code> 的 <code>JaxStridedBackbone</code> 与 <code>jax.checkpoint</code> 开关、<code>odometer.py</code> 的积分/单步加权损失与 <code>symmetry_replace</code> 约束。</li>
+            <li><strong>审稿推论</strong>：将 ETH <code>LoNG</code> 的双视界主动凝视与 Amazon FAR <code>Forget-Me-Not</code> 的注意力非 FIFO 长时记忆结合，是下一代无地图、全自主小时级人形移动操作的自然演进方向。</li>
+          </ul>
+        </details>
+      </section>
+
+      <nav class="chapter-nav" aria-label="关联论文导航">
+        <a class="chapter-link prev" href="long-eth.html">
+          <span class="chapter-dir">← 同期姊妹篇 · ETH Zurich</span>
+          <span class="chapter-name">LoNG：单阶段统一学习人形运动控制、导航与主动凝视</span>
+        </a>
+        <a class="chapter-link next" href="../../index.html">
+          <span class="chapter-dir">返回目录 →</span>
+          <span class="chapter-name">技术专题与前沿论文精读库主页</span>
+        </a>
+      </nav>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js"></script>
+</body>
+</html>

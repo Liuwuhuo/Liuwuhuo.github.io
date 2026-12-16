@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LoNG：单阶段端到端统一学习人形运动控制、视觉导航与主动凝视</title>
+  <meta name="note-title" content="LoNG：单阶段端到端统一学习人形运动控制、视觉导航与主动凝视" />
+  <meta name="description" content="ETH Zurich RSL (Marco Hutter 组) &amp; Flexion Robotics（arXiv:2612.15247）。单策略、单阶段端到端联合学习 25-DoF 人形运动控制、迷宫绕行导航与主动头部凝视，无需人类动捕、教师策略或预训练模块。核心为双时间尺度分离 Critic（γ_stab=0.95 vs γ_nav=0.997）、自监督事后凝视先验（τ=1.2 s）与头部运动不变深度重投影高度网格。" />
+  <meta name="category" content="locomotion" />
+  <meta name="archetype" content="paper" />
+  <meta name="tags" content="Humanoid, LoNG, ETH Zurich, Active Gaze, Navigation, Multi-Horizon PPO, SRU, Unitree G1" />
+  <meta name="date" content="2026-12-10" />
+  <meta name="arxiv" content="2612.15247" />
+  <meta name="venue" content="arXiv 2026 · ETH Zurich RSL &amp; Flexion Robotics" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="forget-me-not.html">姊妹篇：Forget-Me-Not 长时视觉记忆 →</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2612.15247" target="_blank" rel="noopener">arXiv:2612.15247</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">目录导航</div>
+      <ul>
+        <li><a href="#sec-overview">1. 核心矛盾与第一性原理破局</a></li>
+        <li><a href="#sec-arch">2. 双视界闭环与深度重投影架构</a></li>
+        <li><a href="#sec-math">3. 状态契约与核心数学公式</a></li>
+        <li><a href="#sec-bench">4. 原文同基准评测与消融分析</a></li>
+        <li><a href="#sec-real">5. Unitree G1 真机实测与细节</a></li>
+        <li><a href="#sec-redteam">6. 红队边界审视与证据溯源</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">人形运动控制</span>
+          <span class="badge badge-green">ETH Zurich RSL &amp; Flexion Robotics · arXiv:2612.15247</span>
+          <span class="badge badge-muted">Unitree G1 · 23+2 DoF · 50 Hz</span>
+          <span class="badge badge-muted">Isaac Lab · Jetson Thor · ZED X</span>
+        </div>
+        <h1>LoNG: Learning Unified Humanoid Locomotion, Navigation, and Gaze</h1>
+        <p class="subtitle">复杂地形上的人形导航通常依赖固定接口的分层规划栈，或多阶段教师—学生蒸馏（特权教师无需转头即可看见全局，无法教会学生往哪看）。LoNG 将时间尺度抽象从控制层级转移到<strong>优化目标内部</strong>：单一策略、单一训练阶段、零动捕参考，通过双时间尺度分离 Critic（<code>γ<sub>stab</sub> = 0.95</code> vs <code>γ<sub>nav</sub> = 0.997</code>）、自监督事后凝视先验（<code>τ = 1.2 s</code>）与机器人中心深度重投影高度网格，在迷宫与障碍地形达到 <strong><code>80.9%</code></strong> 目标到达率，并在真实 G1 上零样本走通超过 <code>20 m</code>（训练距离 <code>2×</code>）的楼梯、障碍与狭窄办公通道。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">80.9% vs 20.2%</div>
+            <div class="kpi-lbl">全地形套件成功率：双视界分离 vs 同奖励单视界 PPO（失败率 6.6% vs 79.8%）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">64.6% vs 29.0%</div>
+            <div class="kpi-lbl">50 迷宫 800 目标绕行成功率：稀疏目标奖励 vs 稠密方向引导（Gallant）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">23.4 vs 33.8 GB</div>
+            <div class="kpi-lbl">深度重投影网格相对原始深度图训练显存直降 31%，单张 RTX 5090 可训</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">77 / 85 (23.7 m)</div>
+            <div class="kpi-lbl">三场地真机测试到达率；办公室单程绕行 27.1 m 抵达 23.7 m 远目标</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-overview">
+        <h2>1. 核心矛盾与第一性原理破局</h2>
+        <p><strong>经典两难（§I）</strong>：一台在视野外导航的人形机器人同时在三个截然不同的时间尺度上做决策——毫秒级步态平衡与足底接触（<code>0.02–0.4 s</code>）、跨步落脚与视线扫描（<code>0.5–1.5 s</code>）、以及绕过 V/U/L 形围墙与迷宫的数秒级路线选择（<code>5–20 s</code>）。传统模块化栈用“建图 → 路径规划 → 速度跟踪”硬接口切分三层，但上层规划器不知道底层全身姿态极限（例如过窄门时无法协调收拢单侧手臂）；而教师—学生蒸馏中，特权教师可直接读取完整地形高度图，无需转头即可行走，因此根本无法为学生提供主动凝视监督。</p>
+        <p><strong>第一性原理破局</strong>：LoNG 放弃在控制层级拆分子策略，而是把<strong>时间尺度抽象直接放进 PPO 目标函数</strong>，并用三项互补机制一次解决多尺度信用分配与无标签主动视觉：</p>
+        <ul>
+          <li><strong>双时间尺度分离 Critic（Horizon-Split Objective）</strong>：将奖励按响应延迟拆分为稠密稳定通道（<code>γ<sub>stab</sub> = 0.95</code>，等效视界 <code>0.4 s</code>）与稀疏导航通道（<code>γ<sub>nav</sub> = 0.997</code>，等效视界 <code>6.7 s</code>）。在 <code>50 Hz</code> 下，<code>10 s</code>（500 步）后的目标奖励在 <code>γ = 0.95</code> 下衰减为 <code>0.95<sup>500</sup> ≈ 10<sup>−11</sup></code>，在常规 <code>γ = 0.99</code> 下仅剩 <code>0.007</code>，而在 <code>γ = 0.997</code> 下仍保留 <code>0.22</code>。两路分别计算 GAE 并独立做 mini-batch 零均值单位方差归一化，既让长程稀疏目标不被稠密步态项淹没，又不让长程高方差噪声污染瞬时平衡梯度。</li>
+          <li><strong>自监督事后凝视先验（Hindsight Gaze Prior）</strong>：策略没有预设轨迹，无法在 <code>t</code> 时刻预先标注头部偏航角目标；但在 <code>τ = 1.2 s</code> 之后，机器人自身走过的轨迹已经回答了“刚才应该往哪看”。事后回溯目标方向 <code>β<sub>t</sub></code> 监督 <code>t − τ</code> 时刻的颈部偏航，并将其划归导航通道（因为 <code>τ = 1.2 s &gt; 0.4 s</code>），由循环导航 Critic 提前为转头动作分配信用。</li>
+          <li><strong>无参数机器人中心深度重投影（Explicit Height-Grid Reprojection）</strong>：若把原始深度图直接喂给策略，每次转头都会导致像素剧烈平移，策略必须同时学“往哪看”与“像素到躯干坐标的几何变换”。LoNG 利用相机内参、颈部运动学与姿态估计，将每帧深度显式重投影到躯干对齐的 <code>40 × 30</code> 网格，转头只改变“哪些格子被观测到”，不改变地形在躯干系中的坐标。</li>
+        </ul>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-arch">
+        <h2>2. 双视界闭环与深度重投影架构</h2>
+        <p>策略网络 <code>π<sub>θ</sub></code> 以 <code>50 Hz</code> 运行单阶段端到端闭环：CNN 编码重投影高度网格 <code>M<sub>t</sub> ∈ ℝ<sup>2×40×30</sup></code> 得到地形嵌入 <code>e<sub>t</sub> ∈ ℝ<sup>256</sup></code>，与本体观测 <code>x<sup>prop</sup><sub>t</sub> ∈ ℝ<sup>84</sup></code>、对数压缩目标 <code>x<sup>goal</sup><sub>t</sub> ∈ ℝ<sup>5</sup></code> 拼接送入单层 <code>512</code> 维空间增强循环单元（<strong>SRU</strong>），再由 MLP 头部同时输出 <code>23</code> 个躯干/四肢关节与 <code>2</code> 个颈部关节的目标位置（底层 <code>200 Hz</code> PD 跟踪）。训练期额外挂载两个独立特权 Critic 与一个 <code>24 × 20</code> 局部地形重建解码器（部署时全部移除）。</p>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/long/fig_overview.webp" alt="LoNG 双时间尺度视界与统一策略训练闭环架构（Fig. 2 &amp; Fig. 3）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 2 &amp; Fig. 3</strong>：上栏对比决策响应时间与双通道 Critic 视界（Rollout 仅 <code>64</code> 步 / <code>1.28 s</code>，长程信用由 <code>V<sup>nav</sup></code> 引导传递）；下栏展示 <code>π<sub>θ</sub></code> 闭环、颈部主动凝视回路（绿色）以及仅在训练期启用的双特权 Critic 与地形重建解码器（虚线框）。</figcaption>
+        </figure>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/long/fig_reprojection.webp" alt="LoNG 头部偏转 30 度前后的深度重投影高度网格不变性（Fig. 4）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 4</strong>：直视 vs 头部右转 <code>30°</code>。深度图（b）中楼梯剧烈偏移，但经显式重投影至机器人中心 <code>40 × 30</code> 网格（c，<code>5 cm</code> 栅格）后，楼梯坐标保持静止，仅右侧可观测栅格比例上升（e）。黑框（d）为训练期辅助地形重建解码器的 <code>24 × 20</code> 监督窗口。</figcaption>
+        </figure>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-math">
+        <h2>3. 状态契约与核心数学公式</h2>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>系统状态、自由度与张量维数契约（§III · Table II · §S1）</span>
+            <span>Unitree G1 · 50 Hz 策略 / 200 Hz PD</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item"><strong>1) 自由度与动作空间：</strong><code>a<sub>t</sub> ∈ ℝ<sup>25</sup> = 23</code> 躯干/腿/臂关节 + <code>2</code> 颈部关节（Yaw <code>±114°</code>, Pitch <code>±19°</code>，以 <code>tanh</code> 限幅至 <code>95%</code> 机械行程）。</div>
+            <div class="contract-item"><strong>2) 本体观测 <code>84</code> 维精确拆解：</strong>躯干线速度 <code>3</code> + 角速度 <code>3</code> + 投影重力 <code>3</code> + 关节位置 <code>25</code> + 关节速度 <code>25</code> + 上拍动作 <code>25</code>，合计 <code>3 + 3 + 3 + 25 + 25 + 25 = 84</code>。</div>
+            <div class="contract-item"><strong>3) 目标观测 <code>5</code> 维与重投影网格：</strong><code>x<sup>goal</sup><sub>t</sub> ∈ ℝ<sup>5</sup></code> 含正则化方向 <code>(2)</code> + 对数距离 <code>log(1 + d<sub>t</sub>/d<sub>ref</sub>) (1)</code> + 航向误差 <code>(cos Δψ<sub>t</sub>, sin Δψ<sub>t</sub>) (2)</code>；深度重投影网格 <code>M<sub>t</sub> ∈ ℝ<sup>2×40×30</sup></code> 覆盖前向 <code>[−0.4, 1.6] m</code>、侧向 <code>±0.75 m</code>。</div>
+            <div class="contract-item"><strong>4) 非对称双 Critic 特权输入：</strong><code>V<sup>stab</sup></code> 接收干净本体/目标 + 真实 <code>40×30</code> 高度网 + 双足下 <code>2×36</code> 高度采样 + <code>2</code> 维足底接触力；<code>V<sup>nav</sup></code> 额外接收干净深度网格、<code>32×32</code> 宽域高度图（<code>±3.2 m</code>）与 <code>1</code> 维剩余时间预算比例。</div>
+          </div>
+        </div>
+
+        <h3>3.1 稀疏目标捕获奖励与双通道拆分（Eq. 1–4）</h3>
+        <p class="eq-bridge">导航通道不设任何朝向目标的速度或距离进度奖励，仅通过带门控的双尺度位置核鼓励抵达并停稳在目标位姿，从而允许策略在 V/U/L 形障碍前先背离目标绕行：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>双尺度目标位置核与双通道奖励分解</span><span>Eq. (2)–(4)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">通道拆分</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msub><mi>r</mi><mi>t</mi></msub><mo>=</mo>
+                <msubsup><mi>r</mi><mi>t</mi><mtext>stab</mtext></msubsup>
+                <mo>+</mo>
+                <msubsup><mi>r</mi><mi>t</mi><mtext>nav</mtext></msubsup>
+                <mo>,</mo><mspace width="1.2em"/>
+                <msubsup><mi>r</mi><mi>t</mi><mtext>nav</mtext></msubsup><mo>=</mo>
+                <msubsup><mi>r</mi><mi>t</mi><mtext>goal</mtext></msubsup>
+                <mo>+</mo><msubsup><mi>r</mi><mi>t</mi><mtext>fail</mtext></msubsup>
+                <mo>+</mo><msubsup><mi>r</mi><mi>t</mi><mtext>gaze</mtext></msubsup>
+                <mo>+</mo><msubsup><mi>r</mi><mi>t</mi><mtext>reg</mtext></msubsup>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">门控双尺度核</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msubsup><mi>r</mi><mi>t</mi><mtext>pos</mtext></msubsup><mo>=</mo>
+                <msub><mi>g</mi><mi>t</mi></msub>
+                <mrow><mo>[</mo>
+                  <msub><mi>w</mi><mi>b</mi></msub><mi>κ</mi><mo>(</mo><msub><mi>d</mi><mi>t</mi></msub><mo>;</mo><msub><mi>s</mi><mi>b</mi></msub><mo>)</mo>
+                  <mo>+</mo>
+                  <msub><mi>w</mi><mi>s</mi></msub><mi>κ</mi><mo>(</mo><msub><mi>d</mi><mi>t</mi></msub><mo>;</mo><msub><mi>s</mi><mi>s</mi></msub><mo>)</mo>
+                <mo>]</mo></mrow>
+                <mo>,</mo><mspace width="1.1em"/>
+                <mi>κ</mi><mo>(</mo><mi>e</mi><mo>;</mo><mi>s</mi><mo>)</mo><mo>=</mo>
+                <mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><msup><mrow><mo>(</mo><mi>e</mi><mo>/</mo><mi>s</mi><mo>)</mo></mrow><mn>2</mn></msup></mrow></mfrac>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:20%">符号</th><th style="width:26%">维度 / 取值</th><th>物理与算法含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><msub><mi>r</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msubsup><mi>r</mi><mi>t</mi><mtext>stab</mtext></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mi>r</mi><mi>t</mi><mtext>nav</mtext></msubsup></math></td><td class="num">标量 ∈ ℝ</td><td>总奖励、稠密稳定通道奖励（步态/接触/力矩平滑）与稀疏导航通道奖励。</td></tr>
+              <tr><td><math><msubsup><mi>r</mi><mi>t</mi><mtext>goal</mtext></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mi>r</mi><mi>t</mi><mtext>fail</mtext></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mi>r</mi><mi>t</mi><mtext>gaze</mtext></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mi>r</mi><mi>t</mi><mtext>reg</mtext></msubsup></math></td><td class="num">标量 ∈ ℝ</td><td>导航通道四项：目标位姿项、物理失效惩罚（计入路线风险）、事后偏航凝视项与动作正则项。</td></tr>
+              <tr><td><math><msub><mi>g</mi><mi>t</mi></msub></math></td><td class="num">{0, 1} 二值门控</td><td>当进入目标半径 <code>d<sub>t</sub> ≤ ε<sub>p</sub> = 0.5 m</code> 或处于时间预算 <code>T<sub>g</sub></code> 末段时开启，否则关闭。</td></tr>
+              <tr><td><math><msub><mi>d</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>s</mi><mi>b</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>s</mi><mi>s</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>w</mi><mi>b</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>w</mi><mi>s</mi></msub></math></td><td class="num">s_b=2.5 m, s_s=0.25 m</td><td>平面剩余距离 <code>‖p<sub>g</sub> − p<sub>t</sub>‖<sub>2</sub></code>、宽/窄核带宽及对应权重；<code>κ(e; s)</code> 为有界逆二次核函数，<code>e</code> 为误差自变量，<code>s</code> 为带宽参数。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.2 双视界 GAE 与分离归一化 PPO 更新（Eq. 5–7）</h3>
+        <p class="eq-bridge">两个 Critic 各自按匹配的折扣因子计算时序差分与广义优势，在 mini-batch 内独立标准化后再合成统一 Actor 损失：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>双通道 GAE 与分离裁剪替代目标</span><span>Eq. (5)–(7)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">通道独立 GAE</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msubsup><mi>δ</mi><mi>t</mi><mi>k</mi></msubsup><mo>=</mo>
+                <msubsup><mi>r</mi><mi>t</mi><mi>k</mi></msubsup>
+                <mo>+</mo><msub><mi>γ</mi><mi>k</mi></msub><mo>(</mo><mn>1</mn><mo>−</mo><msub><mi>χ</mi><mi>t</mi></msub><mo>)</mo><msup><mi>V</mi><mi>k</mi></msup><mo>(</mo><msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo>
+                <mo>−</mo><msup><mi>V</mi><mi>k</mi></msup><mo>(</mo><msub><mi>s</mi><mi>t</mi></msub><mo>)</mo>
+                <mo>,</mo><mspace width="1.1em"/>
+                <msubsup><mover><mi>A</mi><mo>^</mo></mover><mi>t</mi><mi>k</mi></msubsup><mo>=</mo>
+                <msubsup><mi>δ</mi><mi>t</mi><mi>k</mi></msubsup>
+                <mo>+</mo><msub><mi>γ</mi><mi>k</mi></msub><msub><mi>λ</mi><mi>k</mi></msub><mo>(</mo><mn>1</mn><mo>−</mo><msub><mi>b</mi><mi>t</mi></msub><mo>)</mo><msubsup><mover><mi>A</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow><mi>k</mi></msubsup>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">双通道 Actor 损失</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msup><mi>L</mi><mi>k</mi></msup><mo>=</mo>
+                <msub><mi>𝔼</mi><mi>t</mi></msub>
+                <mrow><mo>[</mo>
+                  <mo>max</mo><mo>(</mo><mo>−</mo><msubsup><mover><mi>A</mi><mo>¯</mo></mover><mi>t</mi><mi>k</mi></msubsup><msub><mi>ω</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.3em"/>
+                  <mo>−</mo><msubsup><mover><mi>A</mi><mo>¯</mo></mover><mi>t</mi><mi>k</mi></msubsup><mi>clip</mi><mo>(</mo><msub><mi>ω</mi><mi>t</mi></msub><mo>,</mo><mn>1</mn><mo>−</mo><mi>ϵ</mi><mo>,</mo><mn>1</mn><mo>+</mo><mi>ϵ</mi><mo>)</mo><mo>)</mo>
+                <mo>]</mo></mrow>
+                <mo>,</mo><mspace width="1.0em"/>
+                <msub><mi>L</mi><mtext>actor</mtext></msub><mo>=</mo>
+                <msup><mi>L</mi><mtext>stab</mtext></msup><mo>+</mo><msup><mi>L</mi><mtext>nav</mtext></msup>
+                <mo>+</mo><msup><mi>L</mi><mtext>ent</mtext></msup>
+                <mo>+</mo><msub><mi>w</mi><mtext>rec</mtext></msub><msub><mi>L</mi><mtext>rec</mtext></msub>
+                <mo>+</mo><msub><mi>w</mi><mtext>sym</mtext></msub><msub><mi>L</mi><mtext>sym</mtext></msub>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">符号</th><th style="width:28%">维度 / 取值</th><th>物理与算法含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><msub><mi>γ</mi><mi>k</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>λ</mi><mi>k</mi></msub></math></td><td class="num">stab:(0.95,0.95); nav:(0.997,0.97)</td><td>通道 <code>k ∈ {stab, nav}</code> 的折扣因子与 GAE 系数（对应等效视界 <code>0.4 s</code> 与 <code>6.7 s</code>）。</td></tr>
+              <tr><td><math><msup><mi>V</mi><mi>k</mi></msup><mo>(</mo><msub><mi>s</mi><mi>t</mi></msub><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msubsup><mi>δ</mi><mi>t</mi><mi>k</mi></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mover><mi>A</mi><mo>^</mo></mover><mi>t</mi><mi>k</mi></msubsup></math></td><td class="num">标量 ∈ ℝ（终端步 <code>Â<sub>H</sub> = 0</code>）</td><td>特权状态 <code>s<sub>t</sub></code> 下的通道价值估计、TD 残差与原始 GAE 优势；<code>Ā<sup>k</sup><sub>t</sub></code> 为通道内独立标准化优势。</td></tr>
+              <tr><td><math><msub><mi>χ</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>b</mi><mi>t</mi></msub></math></td><td class="num">{0, 1} 标志位</td><td><code>χ<sub>t</sub> = 1</code> 仅标记真实物理失效终止；<code>b<sub>t</sub> = 1</code> 标记所有回合边界（超时/达标截断仅断 GAE 而不置零 <code>V(s<sub>t+1</sub>)</code>，实现无限时域引导）。</td></tr>
+              <tr><td><math><msub><mi>ω</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>ϵ</mi><mo>,</mo><mspace width="0.2em"/><mi>L</mi><mo>,</mo><mspace width="0.2em"/><mi>w</mi></math></td><td class="num">ε=0.2; w_rec=2.0; w_sym=0.5</td><td>策略重要性比 <code>π<sub>θ</sub>/π<sub>θ_old</sub></code>、PPO 裁剪半径，以及熵正则 <code>L<sup>ent</sup></code>、地形 SmoothL1 重建损失 <code>L<sub>rec</sub></code>、左右镜像对称损失 <code>L<sub>sym</sub></code> 及其权重。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.3 自监督事后凝视先验与空间增强循环单元 SRU（Eq. 8–9 &amp; Eq. S2）</h3>
+        <p class="eq-bridge">在无规划路径的前提下，滞后 <code>τ = 1.2 s</code> 回算机器人真实行进方位角以监督头部偏航，并由单层 SRU 融合变视角下的历史高度网格：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>事后凝视方位角目标与 SRU 状态更新</span><span>Eq. (8)–(9)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">事后凝视目标</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msub><mi>β</mi><mi>t</mi></msub><mo>=</mo>
+                <msub><mi>wrap</mi><mrow><mo>[</mo><mo>−</mo><mi>π</mi><mo>,</mo><mi>π</mi><mo>)</mo></mrow></msub>
+                <mrow><mo>(</mo>
+                  <mi>atan2</mi><mo>(</mo><msub><mi>y</mi><mi>t</mi></msub><mo>−</mo><msub><mi>y</mi><mrow><mi>t</mi><mo>−</mo><mi>τ</mi></mrow></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>x</mi><mi>t</mi></msub><mo>−</mo><msub><mi>x</mi><mrow><mi>t</mi><mo>−</mo><mi>τ</mi></mrow></msub><mo>)</mo>
+                  <mo>−</mo><msub><mi>ψ</mi><mrow><mi>t</mi><mo>−</mo><mi>τ</mi></mrow></msub>
+                <mo>)</mo></mrow>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">SRU 循环融合</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <mo>(</mo><msub><mi>y</mi><mi>t</mi></msub><mo>,</mo><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><msub><mi>c</mi><mi>t</mi></msub><mo>)</mo><mo>=</mo>
+                <mi>SRU</mi><mo>(</mo><msub><mi>z</mi><mi>t</mi></msub><mo>;</mo><mspace width="0.25em"/><msub><mi>h</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>c</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>)</mo>
+                <mo>,</mo><mspace width="1.1em"/>
+                <msub><mi>z</mi><mi>t</mi></msub><mo>=</mo>
+                <mrow><mo>[</mo><msubsup><mi>x</mi><mi>t</mi><mtext>prop</mtext></msubsup><mo>;</mo><msubsup><mi>x</mi><mi>t</mi><mtext>goal</mtext></msubsup><mo>;</mo><msub><mi>e</mi><mi>t</mi></msub><mo>]</mo></mrow>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">符号</th><th style="width:28%">维度 / 取值</th><th>物理与算法含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><msub><mi>β</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>τ</mi><mo>,</mo><mspace width="0.2em"/><mi>π</mi></math></td><td class="num">τ=1.2 s; 限幅 ±0.8 rad</td><td><code>t − τ</code> 时刻躯干坐标系下指向当前位置的事后方位角（设置 <code>±0.15 rad</code> 自由死区，允许策略微调凝视）；<code>wrap</code> 与 <code>atan2</code> 为角度折叠与四象限反正切。</td></tr>
+              <tr><td><math><msub><mi>x</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>y</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>ψ</mi><mrow><mi>t</mi><mo>−</mo><mi>τ</mi></mrow></msub></math></td><td class="num">世界系 (m, m, rad)</td><td>第 <code>t</code> 步躯干平面位置（注：第二式中的 <code>y<sub>t</sub> ∈ ℝ<sup>512</sup></code> 表 SRU 输出特征向量）与 <code>t − τ</code> 时刻躯干航向角。</td></tr>
+              <tr><td><math><msub><mi>z</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>e</mi><mi>t</mi></msub></math></td><td class="num">z_t ∈ ℝ³⁴⁵ (84+5+256)</td><td>SRU 输入拼接向量，由本体观测 <code>x<sup>prop</sup><sub>t</sub> (84)</code>、目标 <code>x<sup>goal</sup><sub>t</sub> (5)</code> 与 CNN 地形嵌入 <code>e<sub>t</sub> (256)</code> 组成。</td></tr>
+              <tr><td><math><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>c</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>SRU</mi></math></td><td class="num">h_t, c_t ∈ ℝ⁵¹²（初值 0）</td><td>空间增强循环单元及其隐状态/记忆胞（引入输入变换门、改进遗忘门与 LayerNorm + 输入线性残差）。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-bench">
+        <h2>4. 原文同基准评测与消融分析</h2>
+        <p>所有对照策略共享相同的 Actor 网络、任务分布、域随机化与采样预算（单卡 <code>20,000</code> 次更新、<code>2.6 × 10<sup>9</sup></code> 控制步，RTX 5090 耗时约 <code>136 h</code>），并在 5 个未见随机种子上评估<strong>全地形套件（1,252 个步行目标，覆盖 19 类地形/障碍/迷宫）</strong>与<strong>迷宫套件（50 个迷宫 800 个目标，绕行路径平均为直线距离的 2.4 倍）</strong>。</p>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/long/fig_terrain.webp" alt="LoNG 仿真训练地形簇与 V/U/L/交错迷宫（Fig. 5）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 5</strong>：<code>10 × 74</code> 块 <code>8 × 8 m</code> 训练网格，涵盖楼梯、孤岛、箱体、乱石、踏脚石、缝隙及需先背离目标再绕行的 V / U / L / 交错墙体与长达 <code>16 m</code> 的迷宫。</figcaption>
+        </figure>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:30%">目标与奖励配置（Table III）</th>
+                <th style="width:16%">(γ, λ)</th>
+                <th>全地形成功率 ↑</th>
+                <th>全地形失效 ↓</th>
+                <th>迷宫成功率 ↑</th>
+                <th>迷宫失效 ↓</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Directional guidance（Gallant 稠密引导）</td>
+                <td class="num">(0.99, 0.95)</td>
+                <td class="num">68.0%</td>
+                <td class="num">32.0%</td>
+                <td class="num">29.0%</td>
+                <td class="num">71.0%</td>
+              </tr>
+              <tr>
+                <td>Dense pose reward（Dugar et al.，放宽航向 0.5 rad）</td>
+                <td class="num">(0.99, 0.95)</td>
+                <td class="num">17.7%</td>
+                <td class="num">60.2%</td>
+                <td class="num">20.8%</td>
+                <td class="num">52.0%</td>
+              </tr>
+              <tr>
+                <td>本奖励 · 单 Critic 共享视界 PPO</td>
+                <td class="num">(0.99, 0.95)</td>
+                <td class="num">20.2%</td>
+                <td class="num">79.8%</td>
+                <td class="num">11.0%</td>
+                <td class="num">89.0%</td>
+              </tr>
+              <tr>
+                <td>本奖励 · 双 Critic 共享视界 PPO</td>
+                <td class="num">(0.99, 0.95)</td>
+                <td class="num">12.1%</td>
+                <td class="num">17.3%</td>
+                <td class="num">21.4%</td>
+                <td class="num">14.9%</td>
+              </tr>
+              <tr>
+                <td><strong>LoNG（双通道分离视界）</strong></td>
+                <td class="num">split</td>
+                <td class="num best">80.9%</td>
+                <td class="num best">6.6%</td>
+                <td class="num best">64.6%</td>
+                <td class="num best">9.8%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">全地形套件目标到达率对比（%，同量纲线性比例）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>LoNG（分离视界）</span><strong>80.9%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:80.9%;background:var(--accent);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Directional guidance（稠密）</span><strong>68.0%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:68.0%;background:var(--green);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>单 Critic 共享视界 (γ=0.99)</span><strong>20.2%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:20.2%;background:var(--amber);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>双 Critic 共享视界 (γ=0.99)</span><strong>12.1%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:12.1%;background:var(--red);"></div></div>
+            </div>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-title">迷宫套件绕行到达率对比（%，同量纲线性比例）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>LoNG（分离视界）</span><strong>64.6%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:64.6%;background:var(--accent);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Directional guidance（稠密）</span><strong>29.0%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:29.0%;background:var(--green);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>双 Critic 共享视界 (γ=0.99)</span><strong>21.4%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:21.4%;background:var(--amber);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>单 Critic 共享视界 (γ=0.99)</span><strong>11.0%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:11.0%;background:var(--red);"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <details class="fold">
+          <summary>展开深度感知、凝视先验与设计备选消融（Table IV &amp; Table V）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>消融组（Table IV &amp; V）</th><th>全地形成功率 ↑</th><th>物理失效 ↓</th><th>峰值显存 / 关键结论</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Full depth image · Fixed gaze</td><td class="num">79.7%</td><td class="num">7.8%</td><td>33.8 GB（超出 32 GB RTX 5090）</td></tr>
+                <tr><td>Full depth image · Learned w/o / w/ prior</td><td class="num">76.4% / 76.9%</td><td class="num">9.0% / 9.1%</td><td>像素随转头漂移，加先验无增益</td></tr>
+                <tr><td>Reprojected grid · Fixed gaze</td><td class="num">80.8%</td><td class="num">6.9%</td><td>23.4 GB；静态场景与主动凝视相近</td></tr>
+                <tr><td>Reprojected grid · Learned w/o prior</td><td class="num">74.8%</td><td class="num">8.5%</td><td>无监督随机转头显著掉点（−6.1 pp）</td></tr>
+                <tr><td><strong>Reprojected grid · Learned w/ prior (LoNG)</strong></td><td class="num best">80.9%</td><td class="num best">6.6%</td><td>路径转弯 &gt;30° 时 90% 提前看向转弯侧</td></tr>
+                <tr><td>移除地形重建损失 <code>L<sub>rec</sub></code></td><td class="num">−3.5 pp</td><td class="num">+3.8 pp</td><td>落脚区记忆退化，摔倒风险明显上升</td></tr>
+                <tr><td>SRU 替换为同宽度 LSTM</td><td class="num">−2.2 pp</td><td class="num">+1.5 pp</td><td>跨视角记忆整合能力弱于 SRU</td></tr>
+                <tr><td>+ 双时钟记忆 / + 稳定优先梯度投影</td><td class="num">+0.9 / +0.2 pp</td><td class="num">+1.0 / +1.8 pp</td><td>置信区间跨零且略增失效，主模型未采纳</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-real">
+        <h2>5. Unitree G1 真机实测与细节</h2>
+        <p>真机部署在加装 2-DoF 主动颈部与 ZED X 双目相机的 Unitree G1 上，策略与深度重投影以 <code>50 Hz</code> 运行在机载 <strong>Jetson Thor</strong>，由机载 LiDAR 状态估计器提供躯干位姿与速度。三个真实场地累计下达 <strong><code>85</code> 个目标、捕获 <code>77</code> 个</strong>（停滞 <code>4</code>、急停 <code>4</code>）：校园户外两段楼梯 <code>26/28</code>（单程连续 <code>53.4 m</code>，相机俯仰摆幅均值 <code>1.2°</code> 低于躯干 <code>1.8°</code>）、室内障碍场 <code>17/23</code>（一步跨越 <code>0.4 m</code> 箱缝步长 <code>0.81 m</code>；<code>0.20 m</code> 方形踏脚石 3 步通过）、办公楼层 <code>34/34</code>（绕墙与家具行走 <code>27.1 m</code> 抵达 <code>23.7 m</code> 远目标，超出训练最大距离 <code>10 m</code> 两倍以上；穿过 <code>0.8 m</code> 窄道时自发收拢靠椅一侧手臂至距中面 <code>0.19 m</code>）。</p>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/long/fig_real_stairs.webp" alt="LoNG 真机户外校园两段楼梯 53.4m 连续目标跟踪实测（Fig. 6）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 6</strong>：户外校园两段楼梯连续 4 目标（全长 <code>53.4 m</code>）。机载深度图（b）实时重投影为高度网格，颈部俯仰稳定先验使相机俯仰抖动（绿线）显著低于躯干摆动（黑线，c）。</figcaption>
+        </figure>
+
+        <details class="fold">
+          <summary>展开关键训练超参、优化器（Muon + Adam）与部分回合引导技巧（Table S1）</summary>
+          <ul>
+            <li><strong>混合优化器</strong>：隐层权重矩阵与卷积核使用 <strong>Muon</strong> 优化器，其余参数使用 Adam；学习率由 <code>10<sup>−3</sup></code> 指数衰减至 <code>1.7 × 10<sup>−5</sup></code>。</li>
+            <li><strong>远距泛化机理（20 m+ 零样本外推）</strong>：一是目标距离采用 <code>log(1 + d<sub>t</sub> / 1 m)</code> 压缩，距离翻倍至 <code>20 m</code> 时输入仅超出训练上限约 <code>25%</code>；二是策略不观测时间预算，超时与达标按截断（Partial-Episode Bootstrapping）保留 <code>V(s<sub>t+1</sub>)</code>，使策略学到“持续逼近直至站稳”而非依赖倒计时。</li>
+            <li><strong>非空记忆重置</strong>：训练期 <code>90%</code> 回合重置时从其他并行环境复制 SRU 隐状态，迫使策略学会在非零历史记忆下稳健工作。</li>
+          </ul>
+        </details>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="sec-redteam">
+        <h2>6. 红队边界审视与证据溯源</h2>
+        <div class="callout callout-red">
+          <div class="callout-title">工程失效边界与局限性分析</div>
+          <ul class="risk-list">
+            <li><strong>主动凝视在静态基准上的收益边界（Table IV）：</strong>在重投影高度网格上，固定前视凝视已达 <code>80.8%</code>（失效 <code>6.9%</code>），而带先验主动凝视是 <code>80.9%</code>（失效 <code>6.6%</code>）——统计上几乎持平。主动转头的真正优势尚未在当前静态中低速步行任务中拉开代差，作者也坦言需在更高动态跑酷或窄角遮挡场景进一步验证。</li>
+            <li><strong>强依赖外置 LiDAR 里程计与精确外参标定：</strong>单帧重投影不具备跨帧视觉配准，真机 <code>23.7 m</code> 长程导航依赖机载 LiDAR 状态估计器提供低漂移躯干位姿与姿态角；若脱离 LiDAR 仅靠 IMU+关节编码器，重投影网格与目标向量会随航向漂移迅速失准。</li>
+            <li><strong>局部网格截断与纯几何盲区：</strong>高度网格仅覆盖前方 <code>1.6 m</code>、侧向 <code>±0.75 m</code>，丢弃了远景深度语义（例如无法区分玻璃墙、反光水坑、松软草丛或可推开的门），且手臂目前只做碰撞回避而不支持主动支撑或操作交互。</li>
+            <li><strong>算力门槛与闭源现状：</strong>单次完整训练需在 RTX 5090 上连续跑 <code>136 h</code>（约 5.7 天，<code>2.6B</code> 步），且截至当前 arXiv v1 尚未释出官方训练代码与权重。</li>
+          </ul>
+        </div>
+
+        <details class="fold">
+          <summary>四层证据溯源边界（按需展开）</summary>
+          <ul>
+            <li><strong>论文实证（TeX 宏与表格直接核对）</strong>：全地形 <code>80.9%</code> / 迷宫 <code>64.6%</code> / 显存 <code>23.4 GB</code> / 真机 <code>77/85</code> 目标与 <code>23.7 m</code> 办公室实测均直接核对自 arXiv <code>2612.15247</code> TeX 源码。</li>
+            <li><strong>作者宣称</strong>：手臂在窄道自发收拢完全由碰撞惩罚涌现、无显式手臂避障奖励项；优化器采用 Muon + Adam 混合方案。</li>
+            <li><strong>源码实证</strong>：截至 <code>2026-12-10</code> 论文未公布开源仓库，无源码对账项。</li>
+            <li><strong>审稿推论</strong>：与同期 Amazon FAR <code>Forget-Me-Not</code> 相比，LoNG 胜在单阶段统一控制+导航+主动转头与双视界优化，但长程记忆容量受限于单层 512 维 SRU，尚不具备分钟级显式键值检索能力。</li>
+          </ul>
+        </details>
+      </section>
+
+      <nav class="chapter-nav" aria-label="关联论文导航">
+        <a class="chapter-link prev" href="../../index.html">
+          <span class="chapter-dir">← 返回目录</span>
+          <span class="chapter-name">技术专题与前沿论文精读库主页</span>
+        </a>
+        <a class="chapter-link next" href="forget-me-not.html">
+          <span class="chapter-dir">同期姊妹篇 · Amazon FAR →</span>
+          <span class="chapter-name">Forget-Me-Not：大规模 RL 驱动的长视界人形视觉记忆</span>
+        </a>
+      </nav>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js"></script>
+</body>
+</html>
