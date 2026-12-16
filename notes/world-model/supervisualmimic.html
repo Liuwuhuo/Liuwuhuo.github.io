@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Super Visual Mimic：单卡 7 小时单阶段可微世界模型视觉跑酷人形控制</title>
+  <meta name="note-title" content="Super Visual Mimic：单卡 7 小时单阶段可微世界模型视觉跑酷人形控制" />
+  <meta name="description" content="Yale × MIT × UCSD（supervisualmimic.github.io，开源 @42daf89）。将 SuperMimic 可微世界模型扩展至地形感知视觉控制：48 个身体中心碰撞几何探针（4×48=192d）、特权跟踪器与深度视觉策略共享解码器单阶段联合训练、解耦深度渲染梯度截断（2.2× 提速且梯度夹角 &lt;8°）与 Muon 优化器；在 PHP 基准 &lt;2 GPU-h 达成 40/40 碾压 41 GPU-h 基线，单卡 7 h 掌握 16 类高动态跑酷并零样本跨 MuJoCo/Genesis/Isaac Sim 迁移。" />
+  <meta name="category" content="world-model" />
+  <meta name="archetype" content="paper" />
+  <meta name="tags" content="Humanoid, SuperVisualMimic, World Model, Parkour, BPTT, Muon, MuJoCo Warp, Unitree G1" />
+  <meta name="date" content="2026-12-16" />
+  <meta name="arxiv" content="none" />
+  <meta name="venue" content="Yale × MIT × UCSD · 2026 · 开源 @42daf89" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="supervisualmimic-deep.html">深度解读 →</a>
+        <a class="chip-btn" href="supermimic.html">前作：SuperMimic</a>
+        <a class="chip-btn" href="https://supervisualmimic.github.io/" target="_blank" rel="noopener">Project Page</a>
+        <a class="chip-btn" href="https://supervisualmimic.github.io/SuperVisualMimic.pdf" target="_blank" rel="noopener">Paper PDF</a>
+        <a class="chip-btn" href="https://github.com/SuperVisualMimic/SuperVisualMimic" target="_blank" rel="noopener">GitHub</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">目录导航</div>
+      <ul>
+        <li><a href="#sec-overview">1. 核心矛盾与四大破局设计</a></li>
+        <li><a href="#sec-arch">2. 地形感知世界模型与联合训练闭环</a></li>
+        <li><a href="#sec-math">3. 状态契约与核心数学公式</a></li>
+        <li><a href="#sec-bench">4. 原文同基准评测与关键消融</a></li>
+        <li><a href="#sec-transfer">5. 跨仿真器迁移与源码核验</a></li>
+        <li><a href="#sec-redteam">6. 红队边界审视与证据溯源</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">世界模型与 WAM</span>
+          <span class="badge badge-green">Yale × MIT × UCSD · 2026</span>
+          <span class="badge badge-muted">Unitree G1 · 50 Hz · 58×87 Depth</span>
+          <span class="badge badge-muted">MuJoCo Warp · RTX PRO 6000 · @42daf89</span>
+        </div>
+        <h1>Super Visual Mimic: Learning Perceptive Humanoid Control in Hours</h1>
+        <p class="subtitle"><a href="supermimic.html">SuperMimic</a> 用可微世界模型将平地盲走动作跟踪压到小时级，但一旦进入高墙攀爬、撑越、跨栏与滚翻等接触密集跑酷地形，现有视觉方案（如 PHP）仍需数十卡时的多阶段专家训练 + 蒸馏 + RL 微调。Super Visual Mimic 在<strong>单阶段、单卡</strong>内联合训练特权动作跟踪器与深度视觉策略：通过<strong>48 个身体中心碰撞几何探针</strong>让世界模型感知 3D 垂直面接触，以<strong>渲染梯度截断（<code>sg(R(ŝ))</code>）</strong>在几乎零梯度偏差（夹角 <code>&lt; 8°</code>）下提速 <code>2.2×</code>，在 PHP 基准上仅用 <strong><code>1.3–1.6 GPU-h</code></strong> 达成 <code>40/40</code>（碾压 PHP <code>40.8 GPU-h</code>），单卡 <code>~7 h</code> 掌握全部 16 类高动态跑酷并零样本迁移至 MuJoCo / Genesis / Isaac Sim。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">1.3–1.6 GPU-h</div>
+            <div class="kpi-lbl">PHP 5 任务达成 40/40（同硬件复现 PHP 40.8 GPU-h 仅 ~27/40）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">166.7 / 185</div>
+            <div class="kpi-lbl">16 类高动态跑酷单卡 7.6 h 成绩（DAgger+PPO &gt;10 h 低于 130）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">267 ms (1.9×)</div>
+            <div class="kpi-lbl">相比盲走追踪（140 ms）视觉训练单步仅增 127 ms；渲染停梯度提速 2.2×</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">173 → 165.7 / 157.3 / 138.3</div>
+            <div class="kpi-lbl">零样本跨仿真器迁移：MuJoCo Warp → MuJoCo C / Genesis / Isaac Sim</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-overview">
+        <h2>1. 核心矛盾与四大破局设计</h2>
+        <p><strong>核心瓶颈（§1 &amp; §3.2）</strong>：把可微世界模型（SuperMimic）从平地扩展到高度接近机器人身高的 <code>1.34 m</code> 攀墙与跑酷障碍，会立刻撞上三个硬墙：① <strong>高度图（Height Map）无法表达垂直壁面与四肢接触关系</strong>——手掌撑墙、膝盖磕箱边取决于身体各碰撞体到障碍表面的 3D 距离与法向，常规以根部为中心的 2.5D 高度网格会让接触动力学预测误差飙升 <code>1.6×</code>；② <strong>可微渲染开销过大</strong>——在 <code>H = 32</code> 步想象展开里对光线投射深度渲染反向求导，会让单步迭代耗时翻倍以上；③ <strong>纯视觉冷启动极难学会高难动作</strong>——跳过特权参考直接从深度图学高位滚翻（High Roll）等复合动作极易陷入局部最优。</p>
+        <p><strong>四大破局设计</strong>：</p>
+        <ul>
+          <li><strong>48 探针身体中心地形表征（Body-Centric Terrain Probes）</strong>：在 G1 碰撞球中心与碰撞胶囊端点布设 <code>P = 48</code> 个探针，实时查询每个探针到最近障碍面的有符号距离 <code>d<sub>p</sub></code> 与表面法向 <code>n<sub>p</sub></code>（转换至躯干系并按 <code>ρ = 0.25 m</code> 截断衰减），拼接 <code>4P = 192</code> 维向量 <code>ϕ(ŝ<sub>t</sub>)</code> 喂给世界模型与特权 Critic。每步想象直接从预测状态通过正运动学重算 <code>ϕ(ŝ<sub>t</sub>)</code>，世界模型无需预测地形演化。</li>
+          <li><strong>单阶段双编码器共享解码器联合训练（Joint Training + Latent Alignment）</strong>：一半并行环境（<code>2048</code>）跑特权运动跟踪编码器 <code>E<sup>m</sup><sub>θ</sub>(g<sub>t</sub>)</code>，另一半（<code>2048</code>）跑深度视觉编码器 <code>E<sup>v</sup><sub>θ</sub>(I<sub>t</sub>, c<sub>t</sub>, h<sub>t</sub>)</code>，共用同一运动解码器 <code>D<sub>θ</sub>(z<sub>t</sub>, h<sub>t</sub>)</code> 与 <code>32</code> 维 <code>tanh</code> 潜空间。该设计一方面将需要渲染的环境数直接减半，另一方面通过潜空间对齐损失 <code>L<sub>align</sub></code> 稳定后期训练并打通高难度技能（如高台滚翻 3 种子全部 <code>≥15/19</code>）。</li>
+          <li><strong>解耦深度渲染梯度截断（Decoupled Stop-Gradient Rendering）</strong>：想象展开中实时光线投射渲染延迟 <code>3–4</code> 步的深度图 <code>I<sub>t</sub> = sg(R(ŝ<sub>t−ℓ</sub>))</code>，策略梯度仅穿透世界模型动力学与本体历史回传，不穿透渲染器。实测证明两者的策略梯度方向夹角始终 <code>&lt; 8°</code>、幅值差 <code>≤ 2.3%</code>（远小于不同 batch 的采样方差），而单次训练直接提速 <strong><code>2.2×</code></strong>（<code>1.9 h vs 4.2 h</code>）。</li>
+          <li><strong>MLP 层全线启用 Muon 优化器</strong>：世界模型、策略与 Critic 的全部 MLP 隐层权重使用 <strong>Muon</strong>（CNN 与其余参数留用 Adam），达到同等想象回报所需迭代次数比纯 Adam 减少 <strong><code>1.6–2.2×</code></strong>。</li>
+        </ul>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-arch">
+        <h2>2. 地形感知世界模型与联合训练闭环</h2>
+        <p>系统每轮在 <code>4,096</code> 个 MuJoCo Warp 并行环境中交替执行数据收集（A）、<code>K = 8</code> 步自回归世界模型拟合（B，平均每 5 个仿真步执行 2 轮更新）与 <code>H = 32</code> 步想象展开策略优化（C）。部署时彻底移除特权跟踪编码器、参考动捕、48 探针与世界模型，仅保留深度编码器 <code>E<sup>v</sup><sub>θ</sub></code> 与共享解码器 <code>D<sub>θ</sub></code> 直接响应 <code>58 × 87</code> 深度图、<code>15</code> 维方向指令与 <code>10</code> 步本体历史。</p>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/supervisualmimic/fig_overview.webp" alt="Super Visual Mimic 三阶段地形感知世界模型与双编码器联合训练闭环（Fig. 2）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 2</strong>：A. 仿真器内一半环境跑特权跟踪器、一半跑视觉策略共享解码器；B. 48 探针地形感知世界模型 <code>f<sub>ω</sub></code> 做 <code>K = 8</code> 步拟合；C. 想象展开中延迟渲染深度图并施加 <code>Stop gradient</code>，仅通过动力学 <code>f<sub>ω</sub></code> 与本体历史反传一阶解析策略梯度。</figcaption>
+        </figure>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/supervisualmimic/fig_probes.webp" alt="Super Visual Mimic 48 个身体中心碰撞几何探针示意图（Fig. 3）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 3</strong>：分布在 G1 全身碰撞球中心与胶囊端点的 <code>P = 48</code> 个探针（同刚体 <code>3 cm</code> 内合并），实时提取局部有符号距离 <code>d<sub>p</sub></code> 与表面法向 <code>n<sub>p</sub></code>，精准刻画手脚与垂直墙面的接触几何。</figcaption>
+        </figure>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-math">
+        <h2>3. 状态契约与核心数学公式</h2>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>系统感知、探针维度与联合训练规模契约（§3 · Table 4 · §B.2）</span>
+            <span>Unitree G1 · 50 Hz · 4,096 并行环境</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item"><strong>1) 深度相机与噪声建模：</strong><code>I<sub>t</sub> ∈ ℝ<sup>58×87</sup></code>，深度截断 <code>[0.3, 3.0] m</code>，视野内以胶囊渲染机身自身；模拟 <code>3–4</code> 步观测延迟、<code>3 cm</code> 像素噪声与偏置、边缘像素抖动/空洞及 <code>2.5 cm / 3°</code> 相机外参扰动。</div>
+            <div class="contract-item"><strong>2) 身体中心地形探针 <code>192</code> 维：</strong><code>P = 48</code> 个碰撞几何探针 × 每探针 <code>4</code> 维（<code>1</code> 维截断距离 + <code>3</code> 维衰减躯干系法向）= <code>4 × 48 = 192</code> 维，阈值 <code>ρ = 0.25 m</code>。</div>
+            <div class="contract-item"><strong>3) 双编码器与共享解码器：</strong>深度 CNN（<code>16-32-64</code> stride-2 ELU → <code>128d</code>）+ <code>15</code> 维独热方向指令（12 有效指令：站立、走/跑 5 转向、倒退）+ <code>10</code> 步本体历史 → MLP（<code>2048-1024-512-256</code>）→ <code>d = 32</code> 维 <code>tanh</code> 潜码 <code>z<sub>t</sub></code>。</div>
+            <div class="contract-item"><strong>4) 世界模型与想象窗口：</strong>确定性 MLP（<code>3 × 2048</code>，LN + GELU），输入 <code>(ŝ<sub>t</sub>, a<sub>t</sub>, ξ, ϕ(ŝ<sub>t</sub>))</code>；拟合窗口 <code>K = 8</code> 步，策略想象视界 <code>H = 32</code> 步（<code>γ = 0.99</code>, Critic <code>λ = 0.95</code>），潜对齐权重 <code>β = 0.1</code>。</div>
+          </div>
+        </div>
+
+        <h3>3.1 地形感知世界模型与身体中心探针编码（Eq. 1–3）</h3>
+        <p class="eq-bridge">每个探针将世界系障碍表面法向旋转至躯干局部系，并用 <code>clip(1 − c<sub>p</sub>, 0, 1)</code> 使超出 <code>0.25 m</code> 的远处表面法向严格衰减为零：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>地形感知动力学、48 探针几何特征与 K 步自回归拟合</span><span>Eq. (1)–(3)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">世界模型与探针</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo>
+                <msub><mi>f</mi><mi>ω</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>,</mo><mi>ξ</mi><mo>,</mo><mi>ϕ</mi><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>)</mo><mo>)</mo>
+                <mo>,</mo><mspace width="1.1em"/>
+                <msub><mi>c</mi><mi>p</mi></msub><mo>=</mo><mi>clip</mi><mo>(</mo><mfrac><msub><mi>d</mi><mi>p</mi></msub><mi>ρ</mi></mfrac><mo>,</mo><mo>−</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>)</mo>
+                <mo>,</mo><mspace width="0.9em"/>
+                <msub><mi>f</mi><mi>p</mi></msub><mo>=</mo>
+                <mrow><mo>[</mo><msub><mi>c</mi><mi>p</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>clip</mi><mo>(</mo><mn>1</mn><mo>−</mo><msub><mi>c</mi><mi>p</mi></msub><mo>,</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>)</mo><mi>R</mi><msup><mrow><mo>(</mo><mi>s</mi><mo>)</mo></mrow><mi>T</mi></msup><msub><mi>n</mi><mi>p</mi></msub><mo>]</mo></mrow>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">自回归拟合损失</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msub><mi>L</mi><mtext>WM</mtext></msub><mo>(</mo><mi>ω</mi><mo>)</mo><mo>=</mo>
+                <msub><mi>𝔼</mi><mi>ℬ</mi></msub>
+                <mrow><mo>[</mo>
+                  <munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover>
+                  <mi>ℓ</mi><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo>)</mo>
+                <mo>]</mo></mrow>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">符号</th><th style="width:28%">维度 / 取值</th><th>物理与算法含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>s</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>a</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>ξ</mi></math></td><td class="num">初值 ŝ_0 = s_0</td><td>预测/真实机器人状态、关节目标动作与单局物理域随机化上下文（足底摩擦、关节标定偏置、躯干质心偏移）。</td></tr>
+              <tr><td><math><msub><mi>f</mi><mi>ω</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>ϕ</mi><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>)</mo></math></td><td class="num">3×2048 MLP; ϕ ∈ ℝ¹⁹²</td><td>参数为 <code>ω</code> 的确定性世界模型与拼接 <code>P = 48</code> 个探针得到的身体中心局部地形向量 <code>[f<sub>1</sub>, …, f<sub>P</sub>]</code>。</td></tr>
+              <tr><td><math><msub><mi>d</mi><mi>p</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>ρ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>c</mi><mi>p</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>f</mi><mi>p</mi></msub></math></td><td class="num">ρ = 0.25 m; c_p ∈ [-1, 1]; f_p ∈ ℝ⁴</td><td>第 <code>p</code> 个探针到最近障碍面的有符号距离、截断距离阈值、归一化距离与 4 维局部几何特征。</td></tr>
+              <tr><td><math><mi>R</mi><mo>(</mo><mi>s</mi><mo>)</mo><mo>,</mo><mspace width="0.2em"/><msub><mi>n</mi><mi>p</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>L</mi><mo>,</mo><mspace width="0.2em"/><mi>ℬ</mi><mo>,</mo><mspace width="0.2em"/><mi>K</mi><mo>,</mo><mspace width="0.2em"/><mi>ℓ</mi></math></td><td class="num">R ∈ SO(3); n_p ∈ S²; K = 8</td><td>躯干旋转阵、世界系最近表面单位法向、世界模型损失 <code>L<sub>WM</sub></code>、回放缓冲区、8 步自回归视界与单步状态预测损失 <code>ℓ</code>。</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.2 双编码器共享解码器、渲染截断与潜空间对齐（Eq. 4–7）</h3>
+        <p class="eq-bridge">视觉策略与特权跟踪器共享同一运动解码器与软存活跟踪回报，视觉编码器额外受单向潜对齐正则约束以防后期漂移：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>共享解码器参数化、解耦渲染、软存活回报与潜对齐损失</span><span>Eq. (4)–(7)</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">编码器与渲染截断</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msubsup><mi>z</mi><mi>t</mi><mtext>m</mtext></msubsup><mo>=</mo><mi>tanh</mi><mo>(</mo><msubsup><mi>E</mi><mi>θ</mi><mtext>m</mtext></msubsup><mo>(</mo><msub><mi>g</mi><mi>t</mi></msub><mo>)</mo><mo>)</mo>
+                <mo>,</mo><mspace width="0.8em"/>
+                <msubsup><mi>z</mi><mi>t</mi><mtext>v</mtext></msubsup><mo>=</mo><mi>tanh</mi><mo>(</mo><msubsup><mi>E</mi><mi>θ</mi><mtext>v</mtext></msubsup><mo>(</mo><msub><mi>I</mi><mi>t</mi></msub><mo>,</mo><msub><mi>c</mi><mi>t</mi></msub><mo>,</mo><msub><mi>h</mi><mi>t</mi></msub><mo>)</mo><mo>)</mo>
+                <mo>,</mo><mspace width="0.8em"/>
+                <msub><mi>I</mi><mi>t</mi></msub><mo>=</mo><mi>sg</mi><mo>(</mo><mi>ℛ</mi><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>t</mi></msub><mo>)</mo><mo>)</mo>
+                <mo>,</mo><mspace width="0.8em"/>
+                <msub><mi>a</mi><mi>t</mi></msub><mo>=</mo><msub><mi>D</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>z</mi><mi>t</mi></msub><mo>,</mo><msub><mi>h</mi><mi>t</mi></msub><mo>)</mo>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">想象回报与潜对齐</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <mi>J</mi><mo>(</mo><mi>θ</mi><mo>)</mo><mo>=</mo>
+                <mi>𝔼</mi><mrow><mo>[</mo>
+                  <munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+                  <msup><mi>γ</mi><mi>t</mi></msup><msub><mi>S</mi><mi>t</mi></msub><mi>r</mi><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>a</mi><mi>t</mi></msub><mo>)</mo>
+                  <mo>+</mo><msup><mi>γ</mi><mi>H</mi></msup><msub><mi>S</mi><mi>H</mi></msub><msub><mi>V</mi><mi>ψ</mi></msub><mo>(</mo><msub><mover><mi>s</mi><mo>^</mo></mover><mi>H</mi></msub><mo>)</mo>
+                <mo>]</mo></mrow>
+                <mo>,</mo><mspace width="0.9em"/>
+                <msub><mi>L</mi><mtext>align</mtext></msub><mo>=</mo>
+                <mi>β</mi><munderover><mo>∑</mo><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>H</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+                <mfrac><mn>1</mn><mi>d</mi></mfrac>
+                <msup><mrow><mo>∥</mo><msubsup><mi>z</mi><mi>t</mi><mtext>v</mtext></msubsup><mo>−</mo><mi>sg</mi><mo>(</mo><msubsup><mi>z</mi><mi>t</mi><mtext>m</mtext></msubsup><mo>)</mo><mo>∥</mo></mrow><mn>2</mn></msup>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:22%">符号</th><th style="width:28%">维度 / 取值</th><th>物理与算法含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><math><msubsup><mi>E</mi><mi>θ</mi><mtext>m</mtext></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mi>E</mi><mi>θ</mi><mtext>v</mtext></msubsup><mo>,</mo><mspace width="0.2em"/><msub><mi>D</mi><mi>θ</mi></msub></math></td><td class="num">MLP (2048-1024-512-256)</td><td>参数集 <code>θ</code> 下的特权跟踪编码器、深度视觉编码器与共享运动解码器。</td></tr>
+              <tr><td><math><msubsup><mi>z</mi><mi>t</mi><mtext>m</mtext></msubsup><mo>,</mo><mspace width="0.2em"/><msubsup><mi>z</mi><mi>t</mi><mtext>v</mtext></msubsup><mo>,</mo><mspace width="0.2em"/><msub><mi>z</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>d</mi></math></td><td class="num">均 ∈ (−1, 1)³²; d = 32</td><td>跟踪潜码、视觉潜码、当前主控策略潜码及其潜空间维度。</td></tr>
+              <tr><td><math><msub><mi>g</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>I</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>c</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><msub><mi>h</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>ℛ</mi></math></td><td class="num">I_t ∈ ℝ⁵⁸ˣ⁸⁷; c_t ∈ {0,1}¹⁵; h_t 10 步</td><td>前瞻参考动作、延迟深度图（由光线投射渲染器 <code>ℛ</code> 生成并截断梯度）、方向指令与本体历史。</td></tr>
+              <tr><td><math><mi>J</mi><mo>,</mo><mspace width="0.2em"/><mi>H</mi><mo>,</mo><mspace width="0.2em"/><mi>γ</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>S</mi><mi>t</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>r</mi><mo>,</mo><mspace width="0.2em"/><msub><mi>V</mi><mi>ψ</mi></msub><mo>,</mo><mspace width="0.2em"/><mi>β</mi></math></td><td class="num">H=32; γ=0.99; β=0.1; S_0=1</td><td>想象总回报 <code>J(θ)</code>、累积软存活概率 <code>S<sub>t</sub></code>、动作跟踪奖励 <code>r</code>、参数为 <code>ψ</code> 的共享特权 Critic 与潜对齐权重 <code>β</code>（总目标最大化 <code>J(θ) − L<sub>align</sub></code>）。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-bench">
+        <h2>4. 原文同基准评测与关键消融</h2>
+        <p>所有实验在单张 <strong>NVIDIA RTX PRO 6000 Blackwell (96 GB)</strong> 上以 <code>4,096</code> 并行环境跑 3 个随机种子：在 PHP 5 任务基准（40 评测）上 <strong><code>1.3–1.6 GPU-h</code> 全部 <code>40/40</code> 通过</strong>（同硬件复现 PHP 两阶段流程耗时 <code>40.8 GPU-h</code> 仅达 <code>~27/40</code>）；在自建 16 类高动态跑酷主基准（<code>1,322</code> 训练片段 / <code>185</code> 未见障碍与地形评测）上 <code>7.6 GPU-h</code> 达到 <strong><code>166.7/185</code></strong>，全面碾压两阶段 DAgger / DAgger+PPO（<code>&gt;10 h</code> 仍低于 <code>130</code>）以及单阶段 Model-Based / Model-Free PPO。</p>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/supervisualmimic/fig_efficiency.webp" alt="Super Visual Mimic 跨学习范式效率对比与单步耗时拆解（Fig. 5 &amp; Fig. 6）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 5 &amp; Fig. 6</strong>：左图展示单阶段解析梯度对两阶段蒸馏与 PPO 基线的压倒性效率优势；右图拆解单次迭代耗时——盲走追踪 <code>140 ms</code>（采集 <code>21</code> + WM <code>46</code> + 更新 <code>73</code>），加入视觉仅增 <code>127 ms</code>（深度渲染 <code>41</code> + 后处理 <code>19</code> + 视觉编码更新 <code>67</code>），总计 <code>267 ms</code>（<code>1.9×</code>）。</figcaption>
+        </figure>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:36%">地形表征消融（Table 1 · 3 种子均值）</th>
+                <th>主基准得分 (of 185) ↑</th>
+                <th>无接触 8 步误差 (cm) ↓</th>
+                <th>障碍接触 8 步误差 (cm) ↓</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Body-centric 48 probes（本文）</strong></td>
+                <td class="num best">166.7 [164.4, 167.9]</td>
+                <td class="num">0.21</td>
+                <td class="num best">0.37</td>
+              </tr>
+              <tr>
+                <td>Critic 改用 Height map（WM 仍用探针）</td>
+                <td class="num">163.4 [162.1, 165.8]</td>
+                <td class="num best">0.20</td>
+                <td class="num best">0.35</td>
+              </tr>
+              <tr>
+                <td>世界模型改用 Height map</td>
+                <td class="num">155.8 [154.1, 157.2]</td>
+                <td class="num">0.26</td>
+                <td class="num">0.58（+1.6×）</td>
+              </tr>
+              <tr>
+                <td>世界模型移除全部地形输入</td>
+                <td class="num">67.0 [61.8, 69.9]</td>
+                <td class="num">0.30</td>
+                <td class="num">1.10（+3.0×）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/supervisualmimic/fig_stopgrad.webp" alt="Super Visual Mimic 渲染梯度截断提速与策略梯度夹角实测（Fig. 8 &amp; Fig. 9）" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 8 &amp; Fig. 9</strong>：对渲染器反向求导耗时从 <code>1.9 h</code> 暴增至 <code>4.2 h</code>（<code>2.2×</code>）却无任何性能提升；同 batch 实测表明，截断渲染梯度前后的策略梯度夹角始终 <code>&lt; 8°</code>、幅值差 <code>≤ 2.3%</code>，远小于不同 batch 间采样方差；而在 48 探针处停梯度则会明显拖慢收敛。</figcaption>
+        </figure>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-transfer">
+        <h2>5. 跨仿真器零样本迁移与源码核验</h2>
+        <p>导出最优种子策略（无需微调）直接部署到三个不同物理引擎：在 <code>185</code> 个未见障碍测试中，MuJoCo Warp 训练引擎通过 <strong><code>173/185</code></strong>，零样本迁移至 MuJoCo C 达 <strong><code>165.7/185</code></strong>（单障碍 <code>80.3/83</code>）、Genesis 达 <strong><code>157.3/185</code></strong>（单障碍 <code>80.0/83</code>）、Isaac Sim 达 <strong><code>138.3/185</code></strong>（单障碍 <code>72.3/83</code>）；无速度跟踪奖励下指令响应稳态误差约 <code>5%</code>、阶跃稳定时间约 <code>0.85 s</code>。</p>
+
+        <details class="fold">
+          <summary>Paper vs. Code 开源仓库核验（SuperVisualMimic/SuperVisualMimic @ 42daf89）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th style="width:36%">源码路径（@42daf89）</th><th style="width:22%">核心模块</th><th>核验发现与工程细节</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>src/supervisualmimic/terrain/features.py</code></td><td><code>TerrainProbe</code> / <code>HeightMap</code></td><td>从 MuJoCo 碰撞体球心与胶囊两端自动采样探针，并对同一刚体 <code>_MERGE_DISTANCE = 0.03 m</code> 内探针做去重合并，恰好得到 G1 的 <code>P = 48</code>。</td></tr>
+                <tr><td><code>src/supervisualmimic/terrain/depth.py</code> &amp; <code>boxes.py</code></td><td>光线投射渲染与解析距离</td><td>基于解析盒体集合（单环境最多 <code>16</code> 个 Box）与胶囊机身做高速 GPU 光线投射，使 <code>4,096</code> 环境深度渲染仅耗 <code>41 ms/iter</code>。</td></tr>
+                <tr><td><code>src/supervisualmimic/learners/policy_learner.py</code></td><td>联合想象 BPTT 更新</td><td>支持梯度全局范数裁剪 <code>1.0</code> + 逐元素裁剪 <code>0.1</code>，MLPs 统一走 Muon（<code>lr = 2×10<sup>−4</sup></code>），CNN 与其余参数走 Adam。</td></tr>
+                <tr><td><code>src/supervisualmimic/scripts/sim2sim.py</code> &amp; <code>export_vision.py</code></td><td>跨仿真器评测与导出</td><td>支持一键导出 ONNX 视觉策略并在 MuJoCo C / Genesis / Isaac Sim 上复现 Table 2；项目主页提供浏览器端实时 Web 交互 Demo。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="sec-redteam">
+        <h2>6. 红队边界审视与证据溯源</h2>
+        <div class="callout callout-red">
+          <div class="callout-title">工程失效边界与局限性分析</div>
+          <ul class="risk-list">
+            <li><strong>尚未完成真机硬件验证（纯仿真 + 跨仿真器迁移）：</strong>论文 Impact Statement 明确声明所有策略仅在仿真器（MuJoCo Warp / MuJoCo C / Genesis / Isaac Sim）中测试，尚未在真实 Unitree G1 硬件上实测高动态撑越与滚翻落地冲击。</li>
+            <li><strong>解析盒体世界假设（最多 16 个 Box）：</strong>单步 <code>41 ms</code> 极速渲染与精确解析 <code>48</code> 探针查询高度依赖场景由少量轴对齐/定向长方体（<code>≤ 16</code> 个 Box）构成；若推广到非结构化三角网格（不规则岩石、楼梯栏杆、室内杂乱家具），光线投射与 SDF 探针查询的耗时将大幅上升。</li>
+            <li><strong>无长视界记忆机制（仅 10 步 / 0.2 s 本体历史）：</strong>视觉编码器仅看单帧延迟深度图 <code>I<sub>t</sub></code> 与 <code>0.2 s</code> 本体历史，不具备 <code>Forget-Me-Not</code> 式的分钟级视觉记忆或 <code>LoNG</code> 式的主动转头凝视，遇到全遮挡或视野外回头路径时会迅速失明。</li>
+            <li><strong>Isaac Sim 迁移多障碍连招掉点（173 → 138.3 / 185）：</strong>单障碍迁移保持高水准（<code>72.3/83</code>），但在 2–3 连续障碍组合课程中从 <code>90/102</code> 降至 <code>66.0/102</code>，暴露了高动态连续接触链路对不同物理引擎接触求解器刚度与摩擦建模的敏感性。</li>
+          </ul>
+        </div>
+
+        <details class="fold">
+          <summary>四层证据溯源边界（按需展开）</summary>
+          <ul>
+            <li><strong>论文实证（PDF 全文核对）</strong>：PHP <code>1.3–1.6 GPU-h (40/40)</code> vs <code>40.8 GPU-h (~27/40)</code>、主基准 <code>166.7/185</code>、耗时 <code>140 vs 267 ms</code>、梯度夹角 <code>&lt;8°</code> / 幅值差 <code>≤2.3%</code>、跨仿真器 Table 2 与全部超参 Table 4 均直接核对自官方 PDF。</li>
+            <li><strong>作者宣称</strong>：无速度跟踪奖励下仅凭方向指令与运动匹配参考即可实现约 <code>5%</code> 稳态速度跟踪误差与 <code>0.85 s</code> 响应；Muon 相对 Adam 提速 <code>1.6–2.2×</code>。</li>
+            <li><strong>源码实证（@42daf89）</strong>：已核验 <code>terrain/features.py</code>（<code>_MERGE_DISTANCE = 0.03</code> 探针合并）、<code>policy_learner.py</code>、<code>scripts/sim2sim.py</code> 与 <code>Parkour16 (90k, 6.9h) / PHP5 (20k, 1.6h)</code> 复现配置。</li>
+            <li><strong>审稿推论</strong>：Super Visual Mimic 补齐了 SuperMimic 体系的“3D 接触视觉感知”拼图，若进一步结合 <code>LoNG</code> 的主动凝视或 <code>Forget-Me-Not</code> 的注意力长期记忆，将形成小时级训练的通用视觉全身控制底座。</li>
+          </ul>
+        </details>
+      </section>
+
+      <nav class="chapter-nav" aria-label="关联论文导航">
+        <a class="chapter-link prev" href="supermimic.html">
+          <span class="chapter-dir">← 前作基石</span>
+          <span class="chapter-name">SuperMimic：单卡 3 小时平地可微世界模型全身控制</span>
+        </a>
+        <a class="chapter-link next" href="supervisualmimic-deep.html">
+          <span class="chapter-dir">深度解读 →</span>
+          <span class="chapter-name">Super Visual Mimic 深度解读：48 探针算例、渲染梯度与源码走读</span>
+        </a>
+      </nav>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js"></script>
+</body>
+</html>
