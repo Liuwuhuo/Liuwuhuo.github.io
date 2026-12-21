@@ -6,5 +6,6 @@
   "rl": "强化学习与 Sim2Real",
   "motion": "动作先验与重定向",
   "world-model": "世界模型与 WAM",
+  "vla": "具身 VLA 与策略学习",
   "quantum": "量子计算"
 }

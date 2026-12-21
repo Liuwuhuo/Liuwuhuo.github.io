@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>卡尔曼滤波（Kalman Filter）：递推状态估计原理、矩阵推导与实时实现</title>
-  <meta name="note-title" content="卡尔曼滤波（Kalman Filter）：递推状态估计原理、矩阵推导与实时实现" />
-  <meta name="description" content="系统阐述线性卡尔曼滤波：从状态估计问题演进与基础线性代数工具出发，结合 1 kHz 机器人旋转关节测速问题解析方差收缩、交叉协方差跨维状态恢复与频域零滞后互补机理，完整推导任意维度下的最小均方误差最优解与极大后验等价性，并给出单精度 Joseph 保正定实现、新息一致性检验与算法拓展谱系。" />
+  <title>卡尔曼滤波（Kalman Filter）：从一维信任天平、跨维状态恢复到实时矩阵实现</title>
+  <meta name="note-title" content="卡尔曼滤波（Kalman Filter）：从一维信任天平、跨维状态恢复到实时矩阵实现" />
+  <meta name="description" content="以 1 kHz 机器人旋转伺服关节测速为线索，从一维方差倒数信任天平与手算算例出发，用校准后的二维高斯椭圆切面与首拍手算拆解交叉协方差如何仅凭位置编码器恢复未知角速度，无跳步推导一般维度下的 LMMSE 与高斯 MAP/MMSE 等价性，并给出统一 Q 口径的双精度 Joseph 形式 C++17 实时实现、独立干净/飞点仿真对比与 NIS 一致性诊断。" />
   <meta name="category" content="estimation" />
   <meta name="archetype" content="monograph" />
   <meta name="math-layout" content="progressive" />
-  <meta name="tags" content="Kalman Filter, State Estimation, Covariance, Riccati, Disturbance Observer, Joseph Form, NIS, C++" />
-  <meta name="date" content="2026-12-09" />
+  <meta name="tags" content="Kalman Filter, State Estimation, Covariance, Riccati, Joseph Form, NIS, C++" />
+  <meta name="date" content="2026-12-21" />
   <meta name="arxiv" content="none" />
   <meta name="venue" content="Technical Monograph · 状态估计与现代控制基础" />
   <script>
@@ -40,76 +40,42 @@
     <aside class="toc">
       <div class="toc-title">Contents</div>
       <ul>
-        <li><a href="#sec-prelim">1. 状态估计问题与预备知识</a></li>
-        <li><a href="#sec-example">2. 物理系统建模：1 kHz 伺服关节</a></li>
-        <li><a href="#sec-analysis">3. 滤波机制：方差收缩与跨维修正</a></li>
-        <li><a href="#sec-derivation">4. 多变量卡尔曼滤波的最优性推导</a></li>
-        <li><a href="#sec-applications">5. 数值实现细节与方法拓展</a></li>
+        <li><a href="#sec-dilemma">1. 1 kHz 关节测速困局与递推估计思路</a></li>
+        <li><a href="#sec-model">2. 旋转关节的离散状态空间与噪声建模</a></li>
+        <li><a href="#sec-mechanism">3. 从一维信任天平到跨维度恢复角速度</a></li>
+        <li><a href="#sec-derivation">4. 一般 n 维系统的最优性无跳步推导</a></li>
+        <li><a href="#sec-implementation">5. 数值稳定实现、1 kHz 仿真与方法拓展</a></li>
       </ul>
     </aside>
 
     <article>
       <header class="hero">
-        <div class="doc-eyebrow">STATE ESTIMATION MONOGRAPH · THEORY, DERIVATION &amp; REAL-TIME C++17 IMPLEMENTATION</div>
-        <h1>卡尔曼滤波（Kalman Filter）：递推状态估计原理、矩阵推导与实时实现</h1>
-        <p class="doc-abstract">在反馈控制与机器人系统中，控制律通常需要依赖完整的内部物理状态（如位置、速度、姿态或未知外部扰动力），而传感器往往只能提供部分维度的带噪测量。卡尔曼滤波（Kalman Filter）给出了线性动态系统下的最优递推估计框架：它将物理演化模型与实时传感器观测结合起来，仅通过维护当前时刻的状态均值向量与误差协方差矩阵，就能在不引入额外相位滞后的前提下抑制测量噪声，并借助变量间的动态耦合恢复出未直接测量的隐藏状态。</p>
+        <div class="doc-eyebrow">STATE ESTIMATION MONOGRAPH · INTUITION, MATRIX DERIVATION &amp; REAL-TIME C++17</div>
+        <h1>卡尔曼滤波（Kalman Filter）：从一维信任天平、跨维状态恢复到实时矩阵实现</h1>
+        <p class="doc-abstract">一台运行在 1 kHz 的机器人关节只装了一颗位置编码器，控制律却需要干净且低延迟的角速度来做阻尼反馈。直接差分会把编码器量化噪声放大上千倍，串接低通滤波又会拖出约 9 ms 群延迟。本文沿着这道工程矛盾层层推进：先用一维“方差倒数信任天平”与可心算数字例建立最优融合直觉，再用校准后的倾斜协方差椭圆切面与首拍二维手算讲清“只测位置为何能推算出角速度”，随后自然升维至一般维度的完整矩阵推导，最后落到口径完全一致的双精度（<code>double</code>）Joseph 形式 C++17 实时实现、独立干净/飞点仿真对比与新息一致性诊断。</p>
       </header>
 
       <!-- ==================== SECTION 1 ==================== -->
-      <section class="card" id="sec-prelim">
-        <h2>1. 状态估计问题与预备知识</h2>
+      <section class="card" id="sec-dilemma">
+        <h2>1. 1 kHz 关节测速困局与递推估计思路</h2>
 
-        <p>面对一串夹杂着随机抖动的传感器采样值，最常见的处理方式是在时间轴上做局部平滑——例如取最近若干采样点的滑动平均，或者串接一个低通滤波器。这类纯信号处理方法把读数看作一条孤立的数值曲线，不关心背后被测对象遵循怎样的物理规律：当读数突然上升时，滤波器无从分辨这究竟是一次偶然的噪声毛刺，还是执行器刚刚收到加速指令开始运动，只能等待趋势持续数拍之后才慢慢跟上。因此，单靠平滑历史测量数据，降噪与低延迟天然难以兼得。</p>
+        <p>考虑人形机器人膝关节或髋关节的一台旋转执行器：底层位置—速度控制环运行在 <code>1 kHz</code>（采样周期 <code>Δt = 0.001 s</code>），折算到输出轴的等效转动惯量为 <code>J = 0.045 kg·m<sup>2</sup></code>，粘滞摩擦阻尼为 <code>b = 0.15 N·m·s/rad</code>。受体积与成本限制，输出轴上只装有一颗 <code>14-bit</code> 磁编码器来读取角度 <code>θ</code>，没有独立的测速电机。</p>
 
-        <p>要打破这一限制，自然的思路是把系统自身的运动方程引入估计过程。早在 1795 年，Gauss 在仅掌握少量带噪天文观测的条件下，正是结合天体轨道动力学建立<strong>最小二乘法（Least Squares）</strong>才重新定位了谷神星；但批处理最小二乘需要保存全部历史观测并反复求解不断膨胀的法方程，无法放入每毫秒刷新一次的实时控制环。1940 年代 Wiener 提出了基于功率谱密度的<strong>维纳最优滤波</strong>，虽能连续在线运行，却依赖无限长平稳随机过程假设，很难处理多变量时变耦合系统。</p>
+        <p>控制器的阻尼项 <code>−K<sub>d</sub> ω</code> 每毫秒都需要实时角速度 <code>ω</code>。只靠这串角度读数 <code>z<sub>k</sub></code>，工程师最先想到的两种纯信号处理办法都会立刻撞墙：</p>
+        <ul>
+          <li><strong>相邻两帧直接差分 <code>(z<sub>k</sub> − z<sub>k−1</sub>) / Δt</code>，噪声被放大 <code>1414</code> 倍</strong>：<code>14-bit</code> 量化步长 <code>Δ<sub>lsb</sub> = 2π / 16384 ≈ 3.835 × 10<sup>−4</sup> rad</code>，叠加电路热噪声 <code>σ<sub>elec</sub> = 7.5 × 10<sup>−4</sup> rad</code> 后，单次角度测量方差为 <code>R = σ<sub>elec</sub><sup>2</sup> + Δ<sub>lsb</sub><sup>2</sup> / 12 = 5.748 × 10<sup>−7</sup> rad<sup>2</sup></code>（标准差仅 <code>0.043°</code>）。但相邻两拍独立误差相减令方差翻倍，再除以 <code>Δt = 10<sup>−3</sup> s</code>，速度噪声标准差瞬间放大 <code>√2 / Δt = 1414</code> 倍至 <strong><code>1.072 rad/s</code></strong>，电机电流会出现高频啸叫与额外温升。</li>
+          <li><strong>串接 <code>25 Hz</code> 二阶 Butterworth 低通滤波，降噪却拖出约 <code>9 ms</code> 延迟</strong>：把高频毛刺抹平的代价是滤波器必须等趋势持续多拍才肯跟上，低频群延迟约 <code>√2 / (2π f<sub>c</sub>) ≈ 9.0 ms</code>（9 个控制周期）。关节高速摆腿换向时，滞后的阻尼力矩会侵蚀闭环相位裕度、诱发振荡。</li>
+        </ul>
 
-        <p>1960 年，R. E. Kalman 将最优估计问题重新表述在<strong>时域状态空间</strong>之中：只要当前时刻的物理状态足以决定系统未来的演化（马尔可夫性），过去所有历史观测所蕴含的统计信息，就可以无损地浓缩为当前时刻的<strong>状态估计向量 <code>x̂<sub>k</sub></code></strong> 与<strong>误差协方差矩阵 <code>P<sub>k</sub></code></strong>。每当新测量到达，只需在“物理模型前推一步的预测值”与“传感器当拍读数”之间做一次按不确定度加权的线性修正，历史原始数据即可当场丢弃。凭借极低的单步计算与内存开销，这套递推算法在发表次年便被移植至阿波罗飞船导航计算机，成为现代控制与机器人状态估计的基础模块。</p>
+        <p>纯信号滤波之所以在“降噪”与“低延迟”之间两难，是因为它把读数视作孤立数字序列，读数跳高时分不清这究竟是噪声毛刺还是电机刚收到加速指令。而控制器其实握着一张底牌：<strong>在下一帧编码器到达前，控制器完全知道自己上一拍下发的电流指令力矩 <code>u<sub>k−1</sub> = τ<sub>cmd,k−1</sub></code></strong>，也知道刚体转动遵循 <code>J ω̇ = τ<sub>cmd</sub> − b ω</code>。</p>
+
+        <p><strong>卡尔曼滤波（Kalman Filter）</strong>正是把这张物理底牌引入估计：每拍先用运动方程向前推演一步，得到先验预测；新读数到达后，再按不确定度在“模型预测”与“传感器读数”间做线性加权修正。这里需要划清理论边界：单靠马尔可夫性本身并不足以让均值与协方差无损浓缩整个后验分布；当<strong>线性动力学、线性观测、高斯初始先验与独立高斯白噪声</strong>同时满足时（充分条件），每步后验严格保持高斯分布，当前一对量 <strong><code>(x̂<sub>k</sub>, P<sub>k</sub>)</code></strong> 即是全部历史观测的无损充分统计量；若放宽噪声的高斯假设、仅保留二阶矩条件，维护 <code>(x̂<sub>k</sub>, P<sub>k</sub>)</code> 则恰好足以递推求得<strong>线性最小均方误差估计（LMMSE）</strong>，且无需保存任何历史原始采样。</p>
 
         <details class="fold">
-          <summary>预备数学工具（按需展开）：协方差椭圆切面、线性夹心传播法则与矩阵迹求导</summary>
-          <p>后文的分析与完整矩阵推导仅用到以下三条线性代数与概率性质（已熟悉的读者可直接略过）：</p>
-          <ol>
-            <li><strong>误差协方差矩阵 <code>P ∈ ℝ<sup>n×n</sup></code> 与非对角相关性</strong>：设零均值估计误差向量为 <code>e = x̂ − x ∈ ℝ<sup>n</sup></code>（<code>𝔼[e] = 0</code>），其协方差矩阵定义为 <code>P = 𝔼[e e<sup>T</sup>] = P<sup>T</sup> ⪰ 0</code>。主对角元素 <code>P<sub>ii</sub> = 𝔼[e<sub>i</sub><sup>2</sup>]</code> 为第 <code>i</code> 分量的方差；非对角元素 <code>P<sub>ij</sub> = 𝔼[e<sub>i</sub> e<sub>j</sub>]</code> 度量分量 <code>i</code> 与分量 <code>j</code> 误差的线性相关性。如下方二维高斯等密度椭圆所示：当 <code>P<sub>12</sub> = 0</code>（图 a）时椭圆主轴平行于坐标轴，测出 <code>x<sub>1</sub> = z</code> 对推断 <code>x<sub>2</sub></code> 毫无帮助；当 <code>P<sub>12</sub> &gt; 0</code>（图 b）时椭圆倾斜，沿 <code>x<sub>1</sub> = z</code> 截取的条件分布重心会自动顺着倾斜脊线上移 <code>Δx<sub>2</sub> = (P<sub>21</sub> / P<sub>11</sub>)(z − μ<sub>1</sub>)</code>。</li>
-            <li><strong>线性变换下的协方差“夹心传播法则”</strong>：若随机向量满足仿射映射 <code>y = A x + b</code>（<code>A</code> 为确定性矩阵，<code>b</code> 为确定性常向量），常向量平移不改变离散程度，输出协方差满足 <code>Cov(y) = A Cov(x) A<sup>T</sup></code>。</li>
-            <li><strong>矩阵迹（Trace）及两条矩阵求导恒等式</strong>：协方差的迹 <code>Tr(P) = ∑<sub>i=1</sub><sup>n</sup> P<sub>ii</sub> = 𝔼[‖e‖<sub>2</sub><sup>2</sup>]</code> 等于全状态均方误差之和，且满足循环移位不变性 <code>Tr(M N) = Tr(N M)</code>。对任意矩阵 <code>K ∈ ℝ<sup>n×m</sup></code> 及对称阵 <code>M = M<sup>T</sup></code>，有一次项导数 <code>∂Tr(K B) / ∂K = B<sup>T</sup></code> 与二次型导数 <code>∂Tr(K M K<sup>T</sup>) / ∂K = 2 K M</code>。</li>
-          </ol>
-
-          <div class="plot-wrap">
-            <svg class="plot-svg" viewBox="0 0 780 236" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="协方差椭圆倾斜角与条件观测跨维修正几何图解">
-  <rect x="42" y="34" width="320" height="170" fill="var(--code-bg)" stroke="var(--border)" />
-  <text x="202" y="20" text-anchor="middle" font-size="11.3" font-weight="600" fill="var(--text)">(a) 零相关对角协方差 (P₁₂ = 0)：测 x₁ 无法提供 x₂ 信息</text>
-  <line x1="62" y1="134" x2="342" y2="134" stroke="var(--border)" stroke-width="0.9" stroke-dasharray="3,3" />
-  <line x1="182" y1="46" x2="182" y2="194" stroke="var(--border)" stroke-width="0.9" stroke-dasharray="3,3" />
-  <ellipse cx="182" cy="134" rx="76" ry="44" fill="rgba(59, 130, 246, 0.10)" stroke="#0284c7" stroke-width="1.8" />
-  <ellipse cx="182" cy="134" rx="42" ry="24" fill="none" stroke="#0284c7" stroke-width="1.0" stroke-dasharray="3,2" />
-  <line x1="226" y1="48" x2="226" y2="192" stroke="#d97706" stroke-width="1.6" stroke-dasharray="4,2.5" />
-  <circle cx="182" cy="134" r="3.5" fill="var(--muted)" />
-  <circle cx="226" cy="134" r="4.2" fill="#16a34a" />
-  <text x="232" y="64" font-size="9.6" fill="#d97706">观测切面 x₁ = z</text>
-  <text x="233" y="149" font-size="9.6" font-weight="600" fill="#16a34a">切面中心 x̂₂⁺ = μ₂ (零位移)</text>
-  <text x="202" y="222" text-anchor="middle" font-size="10" fill="var(--muted)">主轴平行于坐标轴 · 竖直截面重心高度不变</text>
-
-  <rect x="424" y="34" width="320" height="170" fill="var(--code-bg)" stroke="var(--border)" />
-  <text x="584" y="20" text-anchor="middle" font-size="11.3" font-weight="600" fill="var(--text)">(b) 正交叉协方差 (P₁₂ &gt; 0)：倾斜椭圆切面自动上移 x̂₂⁺</text>
-  <line x1="444" y1="134" x2="724" y2="134" stroke="var(--border)" stroke-width="0.9" stroke-dasharray="3,3" />
-  <line x1="564" y1="46" x2="564" y2="194" stroke="var(--border)" stroke-width="0.9" stroke-dasharray="3,3" />
-  <g transform="translate(564,134) rotate(-29)">
-    <ellipse cx="0" cy="0" rx="86" ry="30" fill="rgba(59, 130, 246, 0.11)" stroke="#0284c7" stroke-width="1.8" />
-    <ellipse cx="0" cy="0" rx="48" ry="16" fill="none" stroke="#0284c7" stroke-width="1.0" stroke-dasharray="3,2" />
-  </g>
-  <line x1="500" y1="169.5" x2="646" y2="88.5" stroke="#16a34a" stroke-width="1.3" stroke-dasharray="3,2" />
-  <line x1="612" y1="48" x2="612" y2="192" stroke="#d97706" stroke-width="1.6" stroke-dasharray="4,2.5" />
-  <circle cx="564" cy="134" r="3.5" fill="var(--muted)" />
-  <circle cx="612" cy="107.4" r="4.5" fill="#16a34a" />
-  <path d="M 612 134 L 612 111" stroke="#16a34a" stroke-width="1.8" />
-  <text x="618" y="64" font-size="9.6" fill="#d97706">观测切面 x₁ = z</text>
-  <text x="619" y="106" font-size="9.6" font-weight="600" fill="#16a34a">新中心上移 Δx₂ = (P₂₁/P₁₁)(z−μ₁)</text>
-  <text x="584" y="222" text-anchor="middle" font-size="10" fill="var(--muted)">绿虚线为条件均值回归脊线 (斜率 P₂₁ / P₁₁)</text>
-</svg>
-          </div>
-
+          <summary>预备代数工具（按需展开）：协方差线性“夹心传播法则”与矩阵迹求导恒等式</summary>
+          <p>后文第 2 章的过程噪声推导与第 4 章的一般矩阵证明仅用到以下两条线性代数恒等式（已熟悉的读者可直接略过）：</p>
           <div class="math-box">
-            <div class="eq-label"><span>协方差夹心传播与矩阵迹偏导数验证</span><span>Sandwich Rule &amp; Trace Derivatives</span></div>
+            <div class="eq-label"><span>协方差夹心传播法则与矩阵迹求导</span><span>Sandwich Rule &amp; Trace Derivatives</span></div>
             <div class="eq-row">
               <span class="eq-tag">协方差夹心传播</span>
               <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
@@ -137,33 +103,27 @@
                   <mo>⟹</mo>
                   <mfrac><mrow><mo>∂</mo><mi>Tr</mi><mrow><mo>(</mo><mi>K</mi><mi>B</mi><mo>)</mo></mrow></mrow><mrow><mo>∂</mo><mi>K</mi></mrow></mfrac><mo>=</mo><msup><mi>B</mi><mi>T</mi></msup>
                   <mo>,</mo><mspace width="1.1em"/>
-                  <mfrac><mrow><mo>∂</mo><mi>Tr</mi><mrow><mo>(</mo><mi>K</mi><mi>M</mi><msup><mi>K</mi><mi>T</mi></msup><mo>)</mo></mrow></mrow><mrow><mo>∂</mo><mi>K</mi></mrow></mfrac><mo>=</mo><mi>K</mi><mrow><mo>(</mo><mi>M</mi><mo>+</mo><msup><mi>M</mi><mi>T</mi></msup><mo>)</mo></mrow><mo>=</mo><mn>2</mn><mi>K</mi><mi>M</mi>
+                  <mfrac><mrow><mo>∂</mo><mi>Tr</mi><mrow><mo>(</mo><mi>K</mi><mi>M</mi><msup><mi>K</mi><mi>T</mi></msup><mo>)</mo></mrow></mrow><mrow><mo>∂</mo><mi>K</mi></mrow></mfrac><mo>=</mo><mn>2</mn><mi>K</mi><mi>M</mi>
                 </mrow>
               </math>
             </div>
           </div>
-          <p class="where-line"><strong>符号说明：</strong> <code>x̃ = x − 𝔼[x]</code> 为中心化随机偏差，下标 <code>α, β</code> 遍历矩阵 <code>K</code> 的行列元素，<code>M = M<sup>T</sup></code> 为实对称矩阵。</p>
+          <p class="where-line"><strong>符号说明：</strong> <code>x̃ = x − 𝔼[x]</code> 为中心化随机偏差，<code>A, B</code> 为确定性常矩阵，<code>b</code> 为确定性常向量，下标 <code>α, β</code> 遍历矩阵 <code>K</code> 的行列元素，<code>M = M<sup>T</sup></code> 为实对称矩阵。</p>
         </details>
       </section>
 
       <!-- ==================== SECTION 2 ==================== -->
-      <section class="card" id="sec-example">
-        <h2>2. 物理系统建模：1 kHz 旋转伺服关节的速度估计</h2>
+      <section class="card" id="sec-model">
+        <h2>2. 旋转关节的离散状态空间与噪声建模</h2>
 
-        <h3>2.1 编码器差分噪声与低通滤波的相位滞后</h3>
-        <p>下面结合一个具体的机器人伺服控制问题来观察上述矛盾。考虑人形机器人膝关节或髋关节处的一台旋转执行器，底层位置—速度控制环运行在 <code>1 kHz</code>（采样周期 <code>Δt = 0.001 s</code>），折算至关节输出轴的等效转动惯量为 <code>J = 0.045 kg·m<sup>2</sup></code>，粘滞摩擦阻尼系数为 <code>b = 0.15 N·m·s/rad</code>。</p>
-        <p>受体积与成本限制，关节输出轴通常只装有一颗测量角度 <code>θ</code> 的 <code>14-bit</code> 磁编码器，没有安装独立的测速电机，也没有昂贵的关节扭矩传感器：</p>
-        <ul>
-          <li><strong>角度测量噪声特征</strong>：<code>14-bit</code> 分辨率对应的最小量化步长为 <code>Δ<sub>lsb</sub> = 2π / 16384 ≈ 3.835 × 10<sup>−4</sup> rad</code>，叠加采集电路热噪声（标准差 <code>σ<sub>elec</sub> = 7.5 × 10<sup>−4</sup> rad</code>）后，单次角度测量噪声总方差为 <code>R = σ<sub>elec</sub><sup>2</sup> + Δ<sub>lsb</sub><sup>2</sup> / 12 = 5.748 × 10<sup>−7</sup> rad<sup>2</sup></code>（对应标准差 <code>0.000758 rad ≈ 0.043°</code>）。</li>
-          <li><strong>直接差分求速度的噪声放大</strong>：控制器阻尼项 <code>−K<sub>d</sub> ω</code> 需要实时角速度 <code>ω</code>。若直接对相邻两帧角度做后向差分 <code>ω<sub>diff,k</sub> = (z<sub>k</sub> − z<sub>k−1</sub>) / Δt</code>，两次独立噪声相减令方差翻倍，再除以 <code>Δt = 10<sup>−3</sup> s</code>，速度噪声标准差会放大 <code>√2 / Δt = 1414</code> 倍至 <strong><code>1.07 rad/s</code></strong>，直接引起电机高频电流啸叫与温升。</li>
-          <li><strong>串接低通滤波的相位代价</strong>：若在差分速度后串接截止频率 <code>f<sub>c</sub> = 25 Hz</code> 的二阶 Butterworth 低通滤波器，高频毛刺虽能平抑，却会引入约 <strong><code>10 ms</code>（10 个控制周期）的相位滞后</strong>。在快速摆腿换向时，滞后的阻尼力矩会侵蚀闭环相位裕度并诱发振荡。</li>
-        </ul>
+        <p>要把刚体转动方程装进 <code>1 kHz</code> 控制循环，需将连续方程 <code>J ω̇ = τ<sub>cmd</sub> − b ω + J w<sub>a</sub></code> 离散到周期 <code>Δt = 0.001 s</code> 上，其中 <code>w<sub>a</sub></code> 表示未建模的摩擦波动、齿槽脉动与轻载扰动引起的随机角加速度（设其标准差为 <code>σ<sub>a</sub> = 35.0 rad/s<sup>2</sup></code>）。</p>
 
-        <h3>2.2 旋转关节的离散状态空间模型</h3>
-        <p>实际上，在下一帧编码器读数传回之前，控制器完全知道自己上一拍刚向电机下发了多大的电流指令力矩 <code>u<sub>k−1</sub> = τ<sub>cmd,k−1</sub></code>。根据刚体转动定律 <code>J ω̇ = τ<sub>cmd</sub> − b ω + J w<sub>a</sub></code>（其中 <code>w<sub>a</sub></code> 表示未建模的摩擦波动与外部扰动角加速度，设标准差为 <code>σ<sub>a</sub> = 35.0 rad/s<sup>2</sup></code>），取关节角与角速度组成二维状态向量 <code>x<sub>k</sub> = [θ<sub>k</sub>, ω<sub>k</sub>]<sup>T</sup> ∈ ℝ<sup>2</sup></code>，在周期 <code>Δt = 0.001 s</code> 上离散化，即可写出该系统的线性状态空间模型：</p>
+        <p>取关节角与角速度构成二维状态向量 <code>x<sub>k</sub> = [θ<sub>k</sub>, ω<sub>k</sub>]<sup>T</sup> ∈ ℝ<sup>2</sup></code>。在 <code>1 ms</code> 内把指令力矩 <code>u<sub>k−1</sub> = τ<sub>cmd,k−1</sub></code> 与随机角加速度 <code>w<sub>a,k−1</sub></code> 视为分段常值：速度单步更新为 <code>ω<sub>k</sub> = (1 − b Δt / J) ω<sub>k−1</sub> + (Δt / J) u<sub>k−1</sub> + Δt · w<sub>a,k−1</sub></code>，位置则叠加匀加速位移 <code>½ (u<sub>k−1</sub> / J + w<sub>a,k−1</sub>) Δt<sup>2</sup></code>。</p>
+
+        <p>注意随机角加速度 <code>w<sub>a,k−1</sub></code> 进入状态的通道：它与指令角加速度 <code>u<sub>k−1</sub> / J</code> 共用完全相同的运动学积分向量 <code>G = [Δt<sup>2</sup>/2, Δt]<sup>T</sup></code>，因此单步过程噪声向量为 <code>w<sub>k−1</sub> = G w<sub>a,k−1</sub></code>。直接套用协方差夹心传播法则 <code>Q = 𝔼[w<sub>k−1</sub> w<sub>k−1</sub><sup>T</sup>] = G σ<sub>a</sub><sup>2</sup> G<sup>T</sup></code>，即可一步推出过程噪声协方差矩阵 <code>Q</code>：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>1 kHz 旋转关节的二维离散状态演化与单维位置编码器观测方程</span><span>Discrete Joint State-Space Model</span></div>
+          <div class="eq-label"><span>1 kHz 旋转关节的二维离散状态方程、单维观测方程与统一过程噪声 Q</span><span>Discrete Joint State-Space Model</span></div>
           <div class="eq-row">
             <span class="eq-tag">状态与观测方程</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
@@ -181,8 +141,13 @@
                   <mtr><mtd><mfrac><mrow><mi>Δ</mi><mi>t</mi></mrow><mi>J</mi></mfrac></mtd></mtr>
                 </mtable><mo>]</mo></mrow><mo>⏟</mo></munder><mi>B</mi></munder>
                 <msub><mi>u</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub>
-                <mo>+</mo><msub><mi>w</mi><mrow><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub>
-                <mo>,</mo><mspace width="1.1em"/>
+                <mo>+</mo>
+                <munder><munder><mrow><mo>[</mo><mtable>
+                  <mtr><mtd><mfrac><mrow><mi>Δ</mi><msup><mi>t</mi><mn>2</mn></msup></mrow><mn>2</mn></mfrac></mtd></mtr>
+                  <mtr><mtd><mi>Δ</mi><mi>t</mi></mtd></mtr>
+                </mtable><mo>]</mo></mrow><mo>⏟</mo></munder><mi>G</mi></munder>
+                <msub><mi>w</mi><mrow><mi>a</mi><mo>,</mo><mi>k</mi><mo>−</mo><mn>1</mn></mrow></msub>
+                <mo>,</mo><mspace width="1.0em"/>
                 <msub><mi>z</mi><mi>k</mi></msub>
                 <mo>=</mo>
                 <munder><munder><mrow><mo>[</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr></mtable><mo>]</mo></mrow><mo>⏟</mo></munder><mi>H</mi></munder>
@@ -192,10 +157,11 @@
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">噪声协方差矩阵</span>
+            <span class="eq-tag">过程与观测协方差</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
-                <mi>Q</mi><mo>=</mo><msubsup><mi>σ</mi><mi>a</mi><mn>2</mn></msubsup>
+                <mi>Q</mi><mo>=</mo><mi>G</mi><msubsup><mi>σ</mi><mi>a</mi><mn>2</mn></msubsup><msup><mi>G</mi><mi>T</mi></msup>
+                <mo>=</mo><msubsup><mi>σ</mi><mi>a</mi><mn>2</mn></msubsup>
                 <mrow><mo>[</mo><mtable>
                   <mtr><mtd><mfrac><mrow><mi>Δ</mi><msup><mi>t</mi><mn>4</mn></msup></mrow><mn>4</mn></mfrac></mtd><mtd><mfrac><mrow><mi>Δ</mi><msup><mi>t</mi><mn>3</mn></msup></mrow><mn>2</mn></mfrac></mtd></mtr>
                   <mtr><mtd><mfrac><mrow><mi>Δ</mi><msup><mi>t</mi><mn>3</mn></msup></mrow><mn>2</mn></mfrac></mtd><mtd><mi>Δ</mi><msup><mi>t</mi><mn>2</mn></msup></mtd></mtr>
@@ -206,25 +172,99 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>模型具体数值：</strong> 代入关节参数得 <code>A = [[1, 0.001], [0, 0.99667]]</code>，<code>B = [1.111 × 10<sup>−5</sup>, 0.02222]<sup>T</sup></code>，<code>H = [1, 0]</code>；单步过程协方差 <code>Q = [[3.063 × 10<sup>−10</sup>, 6.125 × 10<sup>−7</sup>], [6.125 × 10<sup>−7</sup>, 1.225 × 10<sup>−3</sup>]]</code>，测量方差 <code>R = [5.748 × 10<sup>−7</sup>]</code>。设上电初态 <code>k = 0</code> 时角度粗略已知而初始角速度未知，取初始协方差 <code>P<sub>0</sub><sup>+</sup> = diag(1.0 × 10<sup>−5</sup>, 4.00)</code>（即初始速度标准差为 <code>2.0 rad/s</code>）。</p>
+        <p class="where-line"><strong>口径说明与具体数值：</strong> 本文后续的冷启动追踪、1 kHz 仿真与文末 C++17 代码均严格采用同一套分段常值加速度离散化 <code>Q = G σ<sub>a</sub><sup>2</sup> G<sup>T</sup></code>（区别于连续白噪声积分的 <code>Δt<sup>3</sup>/3</code> 口径）；<code>v<sub>k</sub></code> 为零均值编码器测量噪声（方差 <code>R</code>）。代入参数得 <code>A = [[1, 0.001], [0, 0.99667]]</code>，<code>B = [1.111 × 10<sup>−5</sup>, 0.02222]<sup>T</sup></code>，<code>H = [1, 0]</code>，<code>Q = [[3.063 × 10<sup>−10</sup>, 6.125 × 10<sup>−7</sup>], [6.125 × 10<sup>−7</sup>, 1.225 × 10<sup>−3</sup>]]</code>，<code>R = [5.748 × 10<sup>−7</sup>]</code>；设上电初态位置粗略已知、初速度未知，取 <code>P<sub>0</sub><sup>+</sup> = diag(1.0 × 10<sup>−5</sup>, 4.00)</code>（初始速度标准差 <code>2.0 rad/s</code>）。</p>
       </section>
 
       <!-- ==================== SECTION 3 ==================== -->
-      <section class="card" id="sec-analysis">
-        <h2>3. 滤波机制：方差收缩与跨维状态修正</h2>
+      <section class="card" id="sec-mechanism">
+        <h2>3. 从一维信任天平到跨维度恢复角速度</h2>
 
-        <h3>3.1 标量融合与精度可加性</h3>
-        <p>有了关节的离散模型，先单独考察第一维角度 <code>θ</code> 在某一个采样时刻的融合方式。设模型推算出的先验角度为 <code>θ̂<sup>−</sup></code>（误差方差 <code>p<sup>−</sup></code>），同拍编码器读数为 <code>z = θ + v</code>（误差方差 <code>r</code>，与先验误差独立）。</p>
-        <p>用线性加权构造融合后的新估值 <code>θ̂<sup>+</sup> = (1 − K) θ̂<sup>−</sup> + K z = θ̂<sup>−</sup> + K (z − θ̂<sup>−</sup>)</code>，其中权重之和取 <code>1</code> 以保证无偏性 <code>𝔼[θ̂<sup>+</sup>] = θ</code>，差值 <code>ỹ = z − θ̂<sup>−</sup></code> 称为<strong>新息（Innovation）</strong>。由于两路误差独立，后验误差方差为 <code>p<sup>+</sup>(K) = (1 − K)<sup>2</sup> p<sup>−</sup> + K<sup>2</sup> r</code>。对标量 <code>K</code> 求导令 <code>−2(1 − K)p<sup>−</sup> + 2 K r = 0</code>，即可解得最优权重与融合后的方差：</p>
-        <p style="text-align:center;font-family:var(--font-mono);font-size:13.3px;margin:10px 0;"><code>K = p<sup>−</sup> / (p<sup>−</sup> + r) ，　p<sup>+</sup> = (1 − K) p<sup>−</sup> = (p<sup>−</sup> r) / (p<sup>−</sup> + r)  ⟺  1 / p<sup>+</sup> = 1 / p<sup>−</sup> + 1 / r</code></p>
-        <p>如 <strong>Fig. 1(a)</strong> 所示，方差的倒数 <code>1 / p</code>（统计精度）在最优融合下严格可加：卡尔曼增益 <code>K</code> 代表先验不确定度在总新息方差 <code>(p<sup>−</sup> + r)</code> 中所占的比重，融合后的后验方差永远小于单独任一信息源。</p>
+        <h3>3.1 一维融合：按方差倒数拉扯的“信任天平”</h3>
+        <p>先把维度压到一维，只看“角度 <code>θ</code> 这一个数”在某一拍怎么融合。想象有两根弹簧拉着一颗滑珠，每根弹簧的劲度系数恰好等于对应测量方差的倒数（统计精度 <code>1 / σ<sup>2</sup></code>）——谁越准，弹簧越硬，话语权就越大。</p>
 
-        <h3>3.2 交叉协方差如何从位置残差恢复隐藏角速度</h3>
-        <p>现在回到完整的二维关节模型，考察更核心的问题：<strong>观测矩阵 <code>H = [1, 0]</code> 只读取了位置 <code>θ</code>，位置残差 <code>z<sub>k</sub> − θ̂<sub>k</sub><sup>−</sup></code> 是怎样跨维度修正未测量的角速度 <code>ω</code> 的？</strong></p>
-        <p>从上电初态 <code>P<sub>0</sub><sup>+</sup> = [[10<sup>−5</sup>, 0], [0, 4.00]]</code> 出发（此刻位置与速度误差互不相关），执行第 1 毫秒的时间预测步 <code>P<sub>1</sub><sup>−</sup> = A P<sub>0</sub><sup>+</sup> A<sup>T</sup> + Q</code>，把 <code>2 × 2</code> 矩阵乘法直接展开：</p>
+        <div class="trace-box">
+          <div class="trace-title">可心算的一维小例 · 模型说 10.0° (±2.0°)，编码器说 11.0° (±1.0°)</div>
+          <p style="margin:0;">先验模型预测 <code>θ̂<sup>−</sup> = 10.0°</code>，方差 <code>p<sup>−</sup> = 2.0<sup>2</sup> = 4.0 deg<sup>2</sup></code>（精度 <code>1/4 = 0.25</code>）；同拍编码器读数 <code>z = 11.0°</code>，方差 <code>r = 1.0<sup>2</sup> = 1.0 deg<sup>2</sup></code>（精度 <code>1/1 = 1.0</code>）。编码器比预测硬 <code>4</code> 倍，平衡点把估值从 <code>10.0°</code> 向 <code>11.0°</code> 拉过去 <strong><code>4 / (4 + 1) = 0.8</code></strong> 的距离，落在 <strong><code>θ̂<sup>+</sup> = 10.0° + 0.8 × (11.0° − 10.0°) = 10.8°</code></strong>。并联总刚度相加：<code>1 / p<sup>+</sup> = 0.25 + 1.0 = 1.25</code>，后验方差缩为 <code>p<sup>+</sup> = 0.8 deg<sup>2</sup></code>（标准差 <code>0.894°</code>）——<strong>比单独信任何一把尺子都更准</strong>。</p>
+        </div>
+
+        <p>把直觉写成一般标量代数只需两步：记线性无偏融合为 <code>θ̂<sup>+</sup> = (1 − K) θ̂<sup>−</sup> + K z = θ̂<sup>−</sup> + K (z − θ̂<sup>−</sup>)</code>，其中 <code>ỹ = z − θ̂<sup>−</sup></code> 称为<strong>新息（Innovation）</strong>。因两路误差独立，后验方差为 <code>p<sup>+</sup>(K) = (1 − K)<sup>2</sup> p<sup>−</sup> + K<sup>2</sup> r</code>；对 <code>K</code> 求导令 <code>−2(1 − K) p<sup>−</sup> + 2 K r = 0</code>，立即可得标量卡尔曼增益与精度相加律：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>关节预测步产生非对角交叉协方差 P_θω 与单维位置观测下的二维增益向量</span><span>Cross-Covariance &amp; Cross-State Gain</span></div>
+          <div class="eq-label"><span>一维最优线性融合权重（标量卡尔曼增益）与精度相加律</span><span>Scalar Kalman Fusion</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">标量增益与后验方差</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <mi>K</mi><mo>=</mo><mfrac><msup><mi>p</mi><mo>−</mo></msup><mrow><msup><mi>p</mi><mo>−</mo></msup><mo>+</mo><mi>r</mi></mrow></mfrac>
+                <mo>,</mo><mspace width="1.2em"/>
+                <msup><mi>p</mi><mo>+</mo></msup><mo>=</mo><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>K</mi><mo>)</mo></mrow><msup><mi>p</mi><mo>−</mo></msup>
+                <mo>=</mo><mfrac><mrow><msup><mi>p</mi><mo>−</mo></msup><mi>r</mi></mrow><mrow><msup><mi>p</mi><mo>−</mo></msup><mo>+</mo><mi>r</mi></mrow></mfrac>
+                <mspace width="0.8em"/><mo>⟺</mo><mspace width="0.8em"/>
+                <mfrac><mn>1</mn><msup><mi>p</mi><mo>+</mo></msup></mfrac>
+                <mo>=</mo>
+                <mfrac><mn>1</mn><msup><mi>p</mi><mo>−</mo></msup></mfrac>
+                <mo>+</mo>
+                <mfrac><mn>1</mn><mi>r</mi></mfrac>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <p class="where-line"><strong>符号说明：</strong> <code>p<sup>−</sup></code> 与 <code>r</code> 分别为标量先验预测方差与传感器测量方差，<code>K ∈ (0, 1)</code> 为先验方差在总新息方差 <code>p<sup>−</sup> + r</code> 中的占比，<code>p<sup>+</sup></code> 为融合后验方差（恒小于 <code>min(p<sup>−</sup>, r)</code>，对应 Fig. 2(a) 中更窄更高的蓝色高斯曲线）。</p>
+
+        <h3>3.2 跨维修正：为何只测位置就能推算出未知角速度？</h3>
+        <p>一维融合很直观，但真正关键的跃迁在于：<strong>编码器 <code>H = [1, 0]</code> 只读出了角度 <code>θ</code>，连角速度 <code>ω</code> 的边都没碰，位置新息 <code>ỹ<sub>k</sub> = z<sub>k</sub> − θ̂<sub>k</sub><sup>−</sup></code> 究竟怎样跨维度把 <code>ω</code> 修准？</strong></p>
+
+        <p>先看物理机理：假设此刻关节真实角速度比你猜的快了 <code>1.0 rad/s</code>。经过 <code>Δt = 1 ms</code>，真实关节就会比模型预测多转 <code>1.0 mrad</code>。也就是说，<strong>在本例对角初值（<code>P<sub>ωθ,0</sub> = 0</code>）下，经过一步时间演化，速度猜测误差就会“传染”给位置，产生正的交叉协方差（<code>P<sub>ωθ,1</sub><sup>−</sup> &gt; 0</code>）</strong>。反过来，拿到编码器读数发现实际位置比预测多出一点正残差，就应顺着相关性斜率同步调高角速度估值。</p>
+
+        <p>把这种相关性画成二维状态平面 <code>(θ, ω)</code> 上的高斯等密度椭圆，几何图像一目了然（注意区分<strong>椭圆主轴</strong>与<strong>条件均值回归脊线</strong>：只有过椭圆左右竖直切点的回归脊线斜率 <code>P<sub>ωθ</sub> / P<sub>θθ</sub></code> 才决定条件期望，它略缓于椭圆长轴）：</p>
+
+        <div class="plot-wrap">
+          <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto 14px;" viewBox="0 0 460 242" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="零相关对角协方差椭圆切面示意图">
+  <text x="230" y="22" text-anchor="middle" font-size="13.2" font-weight="600" fill="var(--text)">(a) 零相关 (P_ωθ = 0)：测 θ 无法推断 ω</text>
+  <rect x="28" y="34" width="404" height="174" fill="var(--code-bg)" stroke="var(--border)" />
+  <line x1="44" y1="126" x2="416" y2="126" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,3" />
+  <line x1="150" y1="44" x2="150" y2="198" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,3" />
+  <text x="412" y="120" text-anchor="end" font-size="11.5" fill="var(--muted)">θ</text>
+  <text x="156" y="54" font-size="11.5" fill="var(--muted)">ω</text>
+  <ellipse cx="150" cy="126" rx="76" ry="44" fill="rgba(59, 130, 246, 0.11)" stroke="#0284c7" stroke-width="2" />
+  <ellipse cx="150" cy="126" rx="42" ry="24" fill="none" stroke="#0284c7" stroke-width="1.1" stroke-dasharray="3,2" />
+  <line x1="194" y1="46" x2="194" y2="198" stroke="#d97706" stroke-width="1.8" stroke-dasharray="5,3" />
+  <circle cx="150" cy="126" r="4" fill="var(--muted)" />
+  <circle cx="194" cy="126" r="4.8" fill="#16a34a" />
+  <line x1="199" y1="126" x2="232" y2="126" stroke="#16a34a" stroke-width="1.2" stroke-dasharray="2,2" />
+  <text x="236" y="64" font-size="11.8" fill="#d97706">无噪切面 θ = z (R = 0)</text>
+  <text x="236" y="130" font-size="11.8" font-weight="600" fill="#16a34a">切面重心 ω̂⁺ = ω̂⁻ (零修正)</text>
+  <text x="230" y="228" text-anchor="middle" font-size="11.5" fill="var(--muted)">椭圆主轴平行坐标轴 · 竖直截面重心高度不变</text>
+</svg>
+          <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto;" viewBox="0 0 460 248" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="正交叉协方差倾斜椭圆与条件均值回归脊线示意图">
+  <text x="230" y="22" text-anchor="middle" font-size="13.2" font-weight="600" fill="var(--text)">(b) 正相关 (P_ωθ &gt; 0)：条件均值脊线斜率 0.469</text>
+  <rect x="28" y="34" width="404" height="178" fill="var(--code-bg)" stroke="var(--border)" />
+  <line x1="44" y1="132.0" x2="416" y2="132.0" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,3" />
+  <line x1="148.0" y1="44" x2="148.0" y2="202" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,3" />
+  <text x="412" y="126.0" text-anchor="end" font-size="11.5" fill="var(--muted)">θ</text>
+  <text x="154.0" y="54" font-size="11.5" fill="var(--muted)">ω</text>
+  <g transform="translate(148.0,132.0) rotate(-29)">
+    <ellipse cx="0" cy="0" rx="86" ry="30" fill="rgba(59, 130, 246, 0.11)" stroke="#0284c7" stroke-width="2" />
+    <ellipse cx="0" cy="0" rx="48.2" ry="16.8" fill="none" stroke="#0284c7" stroke-width="1.1" stroke-dasharray="3,2" />
+  </g>
+  <line x1="71.4" y1="168.0" x2="224.6" y2="96.0" stroke="#16a34a" stroke-width="1.7" stroke-dasharray="4,2.5" />
+  <line x1="192.0" y1="46" x2="192.0" y2="202" stroke="#d97706" stroke-width="1.8" stroke-dasharray="5,3" />
+  <circle cx="148.0" cy="132.0" r="4" fill="var(--muted)" />
+  <circle cx="192.0" cy="111.4" r="4.8" fill="#16a34a" />
+  <path d="M 192.0 132.0 L 192.0 116.4" stroke="#16a34a" stroke-width="2" />
+  <line x1="197.0" y1="111.4" x2="232.0" y2="111.4" stroke="#16a34a" stroke-width="1.2" stroke-dasharray="2,2" />
+  <text x="236.0" y="62" font-size="11.6" fill="#d97706">无噪切面 θ = z (R = 0)</text>
+  <text x="236.0" y="115.4" font-size="11.6" font-weight="600" fill="#16a34a">Δω = (P_ωθ/P_θθ)(z−θ̂⁻)</text>
+  <text x="236.0" y="131.4" font-size="11.2" fill="var(--muted)">有噪 R&gt;0 时分母为 P_θθ+R</text>
+  <text x="230" y="232" text-anchor="middle" font-size="11.4" fill="var(--muted)">绿虚线为条件均值脊线 (斜率 P_ωθ/P_θθ = 0.469，略缓于主轴 0.554)</text>
+</svg>
+          <div class="plot-caption"><strong>Fig. 1 · 协方差椭圆倾斜角与条件均值回归脊线。</strong> (a) 若 <code>P<sub>ωθ</sub> = 0</code>，沿无噪切面 <code>θ = z</code> 截取，条件重心高度仍是 <code>ω̂<sup>−</sup></code>；(b) 经运动学预测后 <code>P<sub>ωθ</sub> &gt; 0</code>，对图示半轴 <code>(86, 30)</code>、倾角 <code>29°</code> 的椭圆，长轴斜率为 <code>tan 29° ≈ 0.554</code>，而精确的条件均值回归脊线斜率为 <code>P<sub>ωθ</sub> / P<sub>θθ</sub> ≈ 0.469</code>。无噪（<code>R = 0</code>）切面上移 <code>(P<sub>ωθ</sub> / P<sub>θθ</sub>)(z − θ̂<sup>−</sup>)</code>；存在编码器测量噪声 <code>R &gt; 0</code> 时，新息总方差为 <code>P<sub>θθ</sub> + R</code>，速度增益按因子 <code>P<sub>θθ</sub> / (P<sub>θθ</sub> + R)</code> 收缩为 <code>K<sub>ω</sub> = P<sub>ωθ</sub> / (P<sub>θθ</sub> + R)</code>。</div>
+        </div>
+
+        <p>我们不需要提前借用第 4 章的矩阵求导，直接用标量求导就能把 <code>K<sub>ω</sub></code> 推出来：设速度线性修正为 <code>ω̂<sup>+</sup> = ω̂<sup>−</sup> + K<sub>ω</sub> (z − θ̂<sup>−</sup>)</code>，记先验误差 <code>e<sub>θ</sub><sup>−</sup> = θ̂<sup>−</sup> − θ</code>、<code>e<sub>ω</sub><sup>−</sup> = ω̂<sup>−</sup> − ω</code>，则后验速度误差为 <code>e<sub>ω</sub><sup>+</sup> = e<sub>ω</sub><sup>−</sup> + K<sub>ω</sub> (v − e<sub>θ</sub><sup>−</sup>)</code>。展开其均方误差得 <code>𝔼[(e<sub>ω</sub><sup>+</sup>)<sup>2</sup>] = P<sub>ωω</sub><sup>−</sup> − 2 K<sub>ω</sub> P<sub>ωθ</sub><sup>−</sup> + K<sub>ω</sub><sup>2</sup> (P<sub>θθ</sub><sup>−</sup> + R)</code>，对标量 <code>K<sub>ω</sub></code> 求导令为零，立即可得下方二维条件回归增益，与第 3.1 节一维推导一脉相承：</p>
+
+        <div class="math-box">
+          <div class="eq-label"><span>预测步凭空长出交叉协方差 P_ωθ 与单维位置观测下的二维最小方差增益</span><span>Cross-Covariance Generation &amp; 2D Gain</span></div>
           <div class="eq-row">
             <span class="eq-tag">预测协方差展开</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
@@ -247,132 +287,131 @@
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">H=[1,0] 增益分量</span>
+            <span class="eq-tag">二维最小方差增益</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
-                <msub><mi>K</mi><mi>k</mi></msub>
+                <msub><mi>K</mi><mrow><mi>θ</mi><mo>,</mo><mi>k</mi></mrow></msub>
                 <mo>=</mo>
-                <msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msup><mi>H</mi><mi>T</mi></msup><msup><mrow><mo>(</mo><mi>H</mi><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msup><mi>H</mi><mi>T</mi></msup><mo>+</mo><mi>R</mi><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup>
+                <mfrac><msubsup><mi>P</mi><mrow><mi>θ</mi><mi>θ</mi><mo>,</mo><mi>k</mi></mrow><mo>−</mo></msubsup><mrow><msubsup><mi>P</mi><mrow><mi>θ</mi><mi>θ</mi><mo>,</mo><mi>k</mi></mrow><mo>−</mo></msubsup><mo>+</mo><mi>R</mi></mrow></mfrac>
+                <mo>,</mo><mspace width="1.6em"/>
+                <msub><mi>K</mi><mrow><mi>ω</mi><mo>,</mo><mi>k</mi></mrow></msub>
                 <mo>=</mo>
-                <mfrac><mn>1</mn><mrow><msubsup><mi>P</mi><mrow><mi>θ</mi><mi>θ</mi><mo>,</mo><mi>k</mi></mrow><mo>−</mo></msubsup><mo>+</mo><mi>R</mi></mrow></mfrac>
-                <mrow><mo>[</mo><mtable><mtr><mtd><msubsup><mi>P</mi><mrow><mi>θ</mi><mi>θ</mi><mo>,</mo><mi>k</mi></mrow><mo>−</mo></msubsup></mtd></mtr><mtr><mtd><msubsup><mi>P</mi><mrow><mi>ω</mi><mi>θ</mi><mo>,</mo><mi>k</mi></mrow><mo>−</mo></msubsup></mtd></mtr></mtable><mo>]</mo></mrow>
-                <mo>=</mo>
-                <mrow><mo>[</mo><mtable><mtr><mtd><msub><mi>K</mi><mrow><mi>θ</mi><mo>,</mo><mi>k</mi></mrow></msub></mtd></mtr><mtr><mtd><msub><mi>K</mi><mrow><mi>ω</mi><mo>,</mo><mi>k</mi></mrow></msub></mtd></mtr></mtable><mo>]</mo></mrow>
+                <mfrac><msubsup><mi>P</mi><mrow><mi>ω</mi><mi>θ</mi><mo>,</mo><mi>k</mi></mrow><mo>−</mo></msubsup><mrow><msubsup><mi>P</mi><mrow><mi>θ</mi><mi>θ</mi><mo>,</mo><mi>k</mi></mrow><mo>−</mo></msubsup><mo>+</mo><mi>R</mi></mrow></mfrac>
               </mrow>
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>矩阵耦合机制：</strong> 运动学积分项 <code>θ<sub>k</sub> = θ<sub>k−1</sub> + Δt · ω<sub>k−1</sub></code> 在一次预测后便生成了正的非对角元 <code>P<sub>ωθ,1</sub><sup>−</sup> &gt; 0</code>（上一拍速度估得偏慢，这一拍位置预测必然同向滞后）。将 <code>H = [1, 0]</code> 代入增益式后，第二行速度增益 <code>K<sub>ω,k</sub> = P<sub>ωθ,k</sub><sup>−</sup> / (P<sub>θθ,k</sub><sup>−</sup> + R)</code>（量纲 <code>s<sup>−1</sup></code>）恰好是以位置新息估计速度误差的最小均方线性回归斜率。</p>
-
-        <p>代入第 2.2 节的关节参数连续追踪前 <code>18 ms</code> 的数值变化，可以清楚看到滤波器内部完成了三个阶段的自适应过渡（见 <strong>Fig. 1(b)</strong>）：</p>
+        <p class="where-line"><strong>物理量纲核对：</strong> <code>K<sub>θ,k</sub></code> 与一维信任天平完全相同（无量纲）；<code>K<sub>ω,k</sub></code> 分子为 <code>rad<sup>2</sup>/s</code>、分母为 <code>rad<sup>2</sup></code>，商的量纲为 <strong><code>s<sup>−1</sup></code></strong>，乘以位置新息 <code>(rad)</code> 正好得到角速度修正量 <code>(rad/s)</code>。第 4.3 节将证明，这两行恰好是任意维度公式 <code>K<sub>k</sub> = P<sub>k</sub><sup>−</sup> H<sup>T</sup> S<sub>k</sub><sup>−1</sup></code> 在 <code>H = [1, 0]</code> 下的特例。</p>
 
         <div class="trace-box">
-          <div class="trace-title">关节上电前 18 ms 数值演化 · 从首帧定位置、次帧涌现两点差分到稳态降噪</div>
-          <ul style="margin:0;padding-left:18px;">
-            <li><strong><code>k = 1 ms</code>（首帧锚定位置）：</strong> <code>P<sub>θθ,1</sub><sup>−</sup> = 1.40 × 10<sup>−5</sup></code>，<code>P<sub>ωθ,1</sub><sup>−</sup> = 3.99 × 10<sup>−3</sup></code>。因编码器测量方差极小（<code>R = 5.75 × 10<sup>−7</sup></code>），位置增益达 <code>K<sub>θ,1</sub> = 0.9606</code>，先把初始角度锁准（<code>P<sub>θθ,1</sub><sup>+</sup></code> 降至 <code>5.52 × 10<sup>−7</sup></code>）；此时单个采样点尚不足以确定速度，<code>K<sub>ω,1</sub> = 273.6 s<sup>−1</sup></code>，速度标准差仅从 <code>2.00</code> 略降至 <code>1.70 rad/s</code>。</li>
-            <li><strong><code>k = 2 ms</code>（次帧自动涌现两点差分测速）：</strong> 第 1 帧把位置锚准后，第 2 帧的位置预测误差 <code>P<sub>θθ,2</sub><sup>−</sup> = 3.75 × 10<sup>−6</sup></code> 几乎全部来自未知的初速度。此时速度增益跃升至峰值 <strong><code>K<sub>ω,2</sub> = 700.9 s<sup>−1</sup></code></strong>（逼近纯有限差分系数 <code>1 / Δt = 1000 s<sup>−1</sup></code>），一步将速度标准差压低一半至 <code>0.86 rad/s</code>——矩阵递推在拿到第二个位置点时自动实现了两点差分初始化。</li>
-            <li><strong><code>k = 3 ~ 15 ms → ∞</code>（模型接管高频动态，稳态降噪 <code>25×</code>）：</strong> 初速度收敛后，<code>P<sub>ωω</sub></code> 迅速减小，滤波器不再用高增益放大编码器量化噪声，约 <code>15 ms</code> 后收敛至稳态增益 <strong><code>K<sub>∞</sub> = [0.2597, 38.92 s<sup>−1</sup>]<sup>T</sup></code></strong>。相比直接差分将角度噪声乘以 <code>1000 s<sup>−1</sup></code>，稳态下滤波器依靠指令力矩模型前推高频速度变化，仅以 <code>38.92 s<sup>−1</sup></code> 的低增益修正累积漂移，使高频差分噪声衰减 <code>25.7</code> 倍，稳态速度标准差降至 <code>0.0856 rad/s</code>，稳态角度标准差降至 <code>0.000386 rad</code>（优于编码器单次测量精度一倍）。</li>
-          </ul>
+          <div class="trace-title">贯通二维手算（第 1 拍 k = 1 ms）· 收到 +1.0 mrad 位置新息如何同时修正角度与角速度</div>
+          <ol style="margin:0;padding-left:18px;">
+            <li><strong>先验协方差长出非对角项：</strong> 将对角初值 <code>P<sub>0</sub><sup>+</sup> = diag(1.0 × 10<sup>−5</sup>, 4.00)</code> 代入上方展开式，算得 <code>P<sub>θθ,1</sub><sup>−</sup> = 1.400 × 10<sup>−5</sup> rad<sup>2</sup></code>、<code>P<sub>ωθ,1</sub><sup>−</sup> = 3.987 × 10<sup>−3</sup> rad<sup>2</sup>/s</code>、<code>P<sub>ωω,1</sub><sup>−</sup> = 3.975 (rad/s)<sup>2</sup></code>。即使初始零相关，一步预测已把未知初速度的不确定度耦合进位置方差并生成正交叉项。</li>
+            <li><strong>计算新息方差与二维增益：</strong> <code>S<sub>1</sub> = P<sub>θθ,1</sub><sup>−</sup> + R = 1.4000 × 10<sup>−5</sup> + 5.7476 × 10<sup>−7</sup> ≈ 1.4575 × 10<sup>−5</sup> rad<sup>2</sup></code>。由此得 <code>K<sub>θ,1</sub> = (1.4000 × 10<sup>−5</sup>) / (1.4575 × 10<sup>−5</sup>) ≈ 0.9606</code>，<code>K<sub>ω,1</sub> = (3.9873 × 10<sup>−3</sup>) / (1.4575 × 10<sup>−5</sup>) ≈ 273.57 s<sup>−1</sup></code>。</li>
+            <li><strong>代回具体新息 <code>ỹ<sub>1</sub> = +1.0 mrad (+0.001 rad)</code>：</strong> 位置修正 <strong><code>Δθ = 0.9606 × 1.0 mrad = +0.961 mrad</code></strong>（几乎完全信任高精编码器），同时未直接测量的角速度同步上调 <strong><code>Δω = 273.57 s<sup>−1</sup> × 0.001 rad = +0.274 rad/s</code></strong>；后验标准差同步收缩为 <code>√P<sub>θθ,1</sub><sup>+</sup> = 0.743 mrad</code>、<code>√P<sub>ωω,1</sub><sup>+</sup> = 1.70 rad/s</code>。</li>
+          </ol>
         </div>
+
+        <p>继续把这套递推往前推 <code>18 ms</code>，盯住下方 <strong>Fig. 2(b)</strong> 里绿色曲线在 <code>k = 2 ms</code> 的尖刺——没有任何人为写死的冷启动分支，矩阵自己走完了三阶段自适应过渡：</p>
 
         <div class="plot-wrap">
-          <svg class="plot-svg" viewBox="0 0 850 306" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="高斯乘积后验收缩与1kHz关节隐藏角速度标准差及跨维增益演化">
-  <text x="220" y="20" text-anchor="middle" font-size="11.4" font-weight="600" fill="var(--text)">(a) 单步高斯信念融合：先验预测 × 编码器似然 → 后验精度相加</text>
-  <text x="48" y="38" font-size="9.4" fill="#d97706">-- 先验 (σ=0.89 mrad)</text>
-  <text x="162" y="38" font-size="9.4" fill="#7c3aed">-- 编码器 (σ=0.76 mrad)</text>
-  <text x="290" y="38" font-size="9.5" font-weight="600" fill="#0284c7">— 后验 (σ=0.58 mrad)</text>
-  <rect x="48" y="52" width="344" height="208" fill="var(--code-bg)" stroke="var(--border)" />
-  <line x1="48" y1="260.0" x2="392" y2="260.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="42" y="263.5" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">0.0</text>
-  <line x1="48" y1="209.3" x2="392" y2="209.3" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="42" y="212.8" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">0.2</text>
-  <line x1="48" y1="158.5" x2="392" y2="158.5" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="42" y="162.0" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">0.4</text>
-  <line x1="48" y1="107.8" x2="392" y2="107.8" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="42" y="111.3" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">0.6</text>
-  <line x1="48" y1="57.1" x2="392" y2="57.1" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="42" y="60.6" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">0.8</text>
-  <line x1="82.4" y1="52" x2="82.4" y2="260" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="2,3" />
-  <text x="82.4" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">-1.0</text>
-  <line x1="168.4" y1="52" x2="168.4" y2="260" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="2,3" />
-  <text x="168.4" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">+0.0</text>
-  <line x1="254.4" y1="52" x2="254.4" y2="260" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="2,3" />
-  <text x="254.4" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">+1.0</text>
-  <line x1="340.4" y1="52" x2="340.4" y2="260" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="2,3" />
-  <text x="340.4" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">+2.0</text>
-  <polyline points="48.0,226.8 50.3,225.2 52.6,223.6 54.9,221.9 57.2,220.2 59.5,218.4 61.9,216.7 64.2,214.8 66.5,213.0 68.8,211.1 71.1,209.2 73.4,207.2 75.7,205.3 78.0,203.3 80.3,201.3 82.6,199.2 84.9,197.2 87.2,195.1 89.6,193.1 91.9,191.0 94.2,189.0 96.5,186.9 98.8,184.9 101.1,182.8 103.4,180.8 105.7,178.8 108.0,176.9 110.3,174.9 112.6,173.0 115.0,171.1 117.3,169.3 119.6,167.5 121.9,165.8 124.2,164.1 126.5,162.5 128.8,160.9 131.1,159.4 133.4,158.0 135.7,156.6 138.0,155.3 140.3,154.1 142.7,153.0 145.0,152.0 147.3,151.0 149.6,150.2 151.9,149.4 154.2,148.8 156.5,148.2 158.8,147.7 161.1,147.4 163.4,147.1 165.7,146.9 168.1,146.9 170.4,146.9 172.7,147.0 175.0,147.3 177.3,147.6 179.6,148.1 181.9,148.6 184.2,149.2 186.5,150.0 188.8,150.8 191.1,151.7 193.4,152.7 195.8,153.8 198.1,155.0 200.4,156.2 202.7,157.6 205.0,159.0 207.3,160.4 209.6,162.0 211.9,163.6 214.2,165.3 216.5,167.0 218.8,168.8 221.2,170.6 223.5,172.4 225.8,174.3 228.1,176.3 230.4,178.2 232.7,180.2 235.0,182.2 237.3,184.3 239.6,186.3 241.9,188.4 244.2,190.4 246.6,192.5 248.9,194.5 251.2,196.6 253.5,198.6 255.8,200.7 258.1,202.7 260.4,204.7 262.7,206.6 265.0,208.6 267.3,210.5 269.6,212.4 271.9,214.3 274.3,216.1 276.6,217.9 278.9,219.7 281.2,221.4 283.5,223.1 285.8,224.7 288.1,226.3 290.4,227.8 292.7,229.4 295.0,230.8 297.3,232.2 299.7,233.6 302.0,234.9 304.3,236.2 306.6,237.5 308.9,238.7 311.2,239.8 313.5,240.9 315.8,242.0 318.1,243.0 320.4,244.0 322.7,244.9 325.0,245.8 327.4,246.6 329.7,247.4 332.0,248.2 334.3,248.9 336.6,249.6 338.9,250.3 341.2,250.9 343.5,251.5 345.8,252.1 348.1,252.6 350.4,253.1 352.8,253.6 355.1,254.0 357.4,254.5 359.7,254.9 362.0,255.2 364.3,255.6 366.6,255.9 368.9,256.2 371.2,256.5 373.5,256.8 375.8,257.0 378.1,257.3 380.5,257.5 382.8,257.7 385.1,257.9 387.4,258.0 389.7,258.2 392.0,258.3" fill="none" stroke="#d97706" stroke-width="1.8" stroke-dasharray="5,3" />
-  <polyline points="48.0,258.4 50.3,258.2 52.6,258.0 54.9,257.8 57.2,257.5 59.5,257.3 61.9,257.0 64.2,256.7 66.5,256.4 68.8,256.0 71.1,255.6 73.4,255.2 75.7,254.7 78.0,254.2 80.3,253.7 82.6,253.1 84.9,252.5 87.2,251.9 89.6,251.2 91.9,250.4 94.2,249.6 96.5,248.7 98.8,247.8 101.1,246.9 103.4,245.8 105.7,244.7 108.0,243.6 110.3,242.3 112.6,241.1 115.0,239.7 117.3,238.3 119.6,236.8 121.9,235.2 124.2,233.5 126.5,231.8 128.8,230.0 131.1,228.1 133.4,226.2 135.7,224.2 138.0,222.1 140.3,219.9 142.7,217.7 145.0,215.4 147.3,213.0 149.6,210.6 151.9,208.1 154.2,205.5 156.5,202.9 158.8,200.3 161.1,197.6 163.4,194.8 165.7,192.0 168.1,189.2 170.4,186.4 172.7,183.5 175.0,180.7 177.3,177.8 179.6,175.0 181.9,172.1 184.2,169.3 186.5,166.5 188.8,163.7 191.1,161.0 193.4,158.3 195.8,155.7 198.1,153.1 200.4,150.6 202.7,148.2 205.0,145.9 207.3,143.7 209.6,141.6 211.9,139.6 214.2,137.7 216.5,136.0 218.8,134.4 221.2,132.9 223.5,131.6 225.8,130.4 228.1,129.3 230.4,128.5 232.7,127.8 235.0,127.2 237.3,126.8 239.6,126.6 241.9,126.6 244.2,126.7 246.6,126.9 248.9,127.4 251.2,128.0 253.5,128.8 255.8,129.7 258.1,130.8 260.4,132.0 262.7,133.4 265.0,135.0 267.3,136.6 269.6,138.4 271.9,140.3 274.3,142.4 276.6,144.5 278.9,146.8 281.2,149.1 283.5,151.5 285.8,154.0 288.1,156.6 290.4,159.3 292.7,162.0 295.0,164.7 297.3,167.5 299.7,170.3 302.0,173.2 304.3,176.0 306.6,178.9 308.9,181.8 311.2,184.6 313.5,187.5 315.8,190.3 318.1,193.1 320.4,195.8 322.7,198.6 325.0,201.3 327.4,203.9 329.7,206.5 332.0,209.0 334.3,211.5 336.6,213.9 338.9,216.3 341.2,218.5 343.5,220.7 345.8,222.9 348.1,224.9 350.4,226.9 352.8,228.9 355.1,230.7 357.4,232.5 359.7,234.2 362.0,235.8 364.3,237.3 366.6,238.8 368.9,240.2 371.2,241.5 373.5,242.8 375.8,244.0 378.1,245.1 380.5,246.2 382.8,247.2 385.1,248.2 387.4,249.1 389.7,249.9 392.0,250.7" fill="none" stroke="#7c3aed" stroke-width="1.8" stroke-dasharray="3,2.5" />
-  <polyline points="48.0,259.2 50.3,259.0 52.6,258.9 54.9,258.7 57.2,258.5 59.5,258.3 61.9,258.0 64.2,257.7 66.5,257.4 68.8,257.1 71.1,256.6 73.4,256.2 75.7,255.7 78.0,255.1 80.3,254.4 82.6,253.7 84.9,252.9 87.2,252.1 89.6,251.1 91.9,250.0 94.2,248.9 96.5,247.6 98.8,246.2 101.1,244.7 103.4,243.1 105.7,241.3 108.0,239.4 110.3,237.4 112.6,235.2 115.0,232.8 117.3,230.3 119.6,227.6 121.9,224.8 124.2,221.8 126.5,218.6 128.8,215.2 131.1,211.7 133.4,208.0 135.7,204.2 138.0,200.2 140.3,196.1 142.7,191.8 145.0,187.4 147.3,182.8 149.6,178.2 151.9,173.5 154.2,168.7 156.5,163.8 158.8,158.9 161.1,154.0 163.4,149.1 165.7,144.2 168.1,139.3 170.4,134.5 172.7,129.8 175.0,125.2 177.3,120.8 179.6,116.5 181.9,112.4 184.2,108.5 186.5,104.9 188.8,101.5 191.1,98.3 193.4,95.5 195.8,93.0 198.1,90.8 200.4,88.9 202.7,87.4 205.0,86.3 207.3,85.5 209.6,85.1 211.9,85.1 214.2,85.4 216.5,86.1 218.8,87.2 221.2,88.7 223.5,90.5 225.8,92.7 228.1,95.1 230.4,97.9 232.7,101.0 235.0,104.4 237.3,108.0 239.6,111.9 241.9,115.9 244.2,120.2 246.6,124.6 248.9,129.2 251.2,133.9 253.5,138.6 255.8,143.5 258.1,148.4 260.4,153.3 262.7,158.2 265.0,163.1 267.3,168.0 269.6,172.8 271.9,177.6 274.3,182.2 276.6,186.7 278.9,191.2 281.2,195.5 283.5,199.6 285.8,203.6 288.1,207.5 290.4,211.2 292.7,214.7 295.0,218.1 297.3,221.3 299.7,224.4 302.0,227.2 304.3,229.9 306.6,232.5 308.9,234.8 311.2,237.1 313.5,239.1 315.8,241.1 318.1,242.8 320.4,244.5 322.7,246.0 325.0,247.4 327.4,248.7 329.7,249.9 332.0,250.9 334.3,251.9 336.6,252.8 338.9,253.6 341.2,254.3 343.5,255.0 345.8,255.6 348.1,256.1 350.4,256.6 352.8,257.0 355.1,257.4 357.4,257.7 359.7,258.0 362.0,258.3 364.3,258.5 366.6,258.7 368.9,258.9 371.2,259.0 373.5,259.2 375.8,259.3 378.1,259.4 380.5,259.5 382.8,259.6 385.1,259.6 387.4,259.7 389.7,259.7 392.0,259.8" fill="none" stroke="#0284c7" stroke-width="2.4" />
-  <text x="220" y="294" text-anchor="middle" font-size="10.2" fill="var(--muted)">角度偏差 (mrad) · 融合后验分布永远比单独任一信息源更窄更高</text>
-  <text x="628" y="20" text-anchor="middle" font-size="11.4" font-weight="600" fill="var(--text)">(b) 基准关节实例 (0~18 ms)：隐藏角速度标准差收敛与跨维增益 K_ω</text>
-  <text x="452" y="38" font-size="9.5" font-weight="600" fill="#0284c7">— 速度标准差 √P_ωω (左轴: 2.0→0.086 rad/s)</text>
-  <text x="666" y="38" font-size="9.5" font-weight="600" fill="#16a34a">● 速度增益 K_ω (右轴: s⁻¹)</text>
-  <rect x="452" y="52" width="352" height="208" fill="var(--code-bg)" stroke="var(--border)" />
-  <line x1="452" y1="260.0" x2="804" y2="260.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="446" y="263.5" text-anchor="end" font-family="var(--font-mono)" font-size="9.2" fill="#0284c7">0.0</text>
-  <text x="809" y="263.5" text-anchor="start" font-family="var(--font-mono)" font-size="9.0" fill="#16a34a">0</text>
-  <line x1="452" y1="211.6" x2="804" y2="211.6" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="446" y="215.1" text-anchor="end" font-family="var(--font-mono)" font-size="9.2" fill="#0284c7">0.5</text>
-  <text x="809" y="211.5" text-anchor="start" font-family="var(--font-mono)" font-size="9.0" fill="#16a34a">190</text>
-  <line x1="452" y1="163.3" x2="804" y2="163.3" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="446" y="166.8" text-anchor="end" font-family="var(--font-mono)" font-size="9.2" fill="#0284c7">1.0</text>
-  <text x="809" y="159.5" text-anchor="start" font-family="var(--font-mono)" font-size="9.0" fill="#16a34a">380</text>
-  <line x1="452" y1="114.9" x2="804" y2="114.9" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="446" y="118.4" text-anchor="end" font-family="var(--font-mono)" font-size="9.2" fill="#0284c7">1.5</text>
-  <text x="809" y="107.5" text-anchor="start" font-family="var(--font-mono)" font-size="9.0" fill="#16a34a">570</text>
-  <line x1="452" y1="66.5" x2="804" y2="66.5" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="446" y="70.0" text-anchor="end" font-family="var(--font-mono)" font-size="9.2" fill="#0284c7">2.0</text>
-  <text x="809" y="55.5" text-anchor="start" font-family="var(--font-mono)" font-size="9.0" fill="#16a34a">760</text>
-  <text x="452.0" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">0ms</text>
-  <text x="510.7" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">3ms</text>
-  <text x="569.3" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">6ms</text>
-  <text x="628.0" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">9ms</text>
-  <text x="686.7" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">12ms</text>
-  <text x="745.3" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">15ms</text>
-  <text x="804.0" y="274" text-anchor="middle" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">18ms</text>
-  <polyline points="452.0,66.5 470.8,67.1 471.6,95.7 490.3,96.2 491.1,176.7 509.9,176.9 510.7,212.5 529.4,212.6 530.2,228.7 549.0,228.7 549.8,237.4 568.6,237.2 569.3,242.5 588.1,242.2 588.9,245.7 607.7,245.3 608.4,247.8 627.2,247.4 628.0,249.2 646.8,248.7 647.6,250.1 666.3,249.6 667.1,250.7 685.9,250.1 686.7,251.1 705.4,250.5 706.2,251.4 725.0,250.8 725.8,251.5 744.6,250.9 745.3,251.6 764.1,251.0 764.9,251.7 783.7,251.0 784.4,251.7 803.2,251.0 804.0,251.7" fill="none" stroke="#0284c7" stroke-width="2.2" />
-  <polyline points="471.6,185.1 491.1,68.2 510.7,140.8 530.2,184.0 549.8,207.9 569.3,222.1 588.9,231.0 608.4,236.8 628.0,240.8 647.6,243.6 667.1,245.5 686.7,246.8 706.2,247.7 725.8,248.4 745.3,248.8 764.9,249.1 784.4,249.2 804.0,249.3" fill="none" stroke="#16a34a" stroke-width="1.9" />
-  <circle cx="471.6" cy="185.1" r="2.4" fill="#16a34a" />
-  <circle cx="491.1" cy="68.2" r="2.4" fill="#16a34a" />
-  <circle cx="510.7" cy="140.8" r="2.4" fill="#16a34a" />
-  <circle cx="530.2" cy="184.0" r="2.4" fill="#16a34a" />
-  <circle cx="549.8" cy="207.9" r="2.4" fill="#16a34a" />
-  <circle cx="569.3" cy="222.1" r="2.4" fill="#16a34a" />
-  <circle cx="588.9" cy="231.0" r="2.4" fill="#16a34a" />
-  <circle cx="608.4" cy="236.8" r="2.4" fill="#16a34a" />
-  <circle cx="628.0" cy="240.8" r="2.4" fill="#16a34a" />
-  <circle cx="647.6" cy="243.6" r="2.4" fill="#16a34a" />
-  <circle cx="667.1" cy="245.5" r="2.4" fill="#16a34a" />
-  <circle cx="686.7" cy="246.8" r="2.4" fill="#16a34a" />
-  <circle cx="706.2" cy="247.7" r="2.4" fill="#16a34a" />
-  <circle cx="725.8" cy="248.4" r="2.4" fill="#16a34a" />
-  <circle cx="745.3" cy="248.8" r="2.4" fill="#16a34a" />
-  <circle cx="764.9" cy="249.1" r="2.4" fill="#16a34a" />
-  <circle cx="784.4" cy="249.2" r="2.4" fill="#16a34a" />
-  <circle cx="804.0" cy="249.3" r="2.4" fill="#16a34a" />
-  <text x="499.1" y="72.2" font-size="9.3" font-weight="600" fill="#16a34a">k=2ms 冲顶 700.9 s⁻¹ (自动涌现两点差分测速)</text>
-  <text x="794" y="238" text-anchor="end" font-size="9.3" fill="#16a34a">稳态 K_ω,∞ = 38.9 s⁻¹ (较直接差分降噪 25×)</text>
-  <text x="628" y="294" text-anchor="middle" font-size="10.2" fill="var(--muted)">时间步 k (ms) · 仅凭位置编码器在 15 ms 内锁定未知角速度</text>
+          <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto 14px;" viewBox="0 0 460 248" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="一维高斯先验与编码器似然融合后验分布收缩曲线">
+  <text x="230" y="20" text-anchor="middle" font-size="13.2" font-weight="600" fill="var(--text)">(a) 单步高斯信念融合：后验精度 1/p⁺ = 1/p⁻ + 1/r</text>
+  <text x="54" y="40" font-size="11.4" fill="#d97706">-- 先验 (0.89 mrad)</text>
+  <text x="186" y="40" font-size="11.4" fill="#7c3aed">-- 编码器 (0.76 mrad)</text>
+  <text x="322" y="40" font-size="11.5" font-weight="600" fill="#0284c7">— 后验 (0.58 mrad)</text>
+  <rect x="54" y="50" width="382" height="154" fill="var(--code-bg)" stroke="var(--border)" />
+  <line x1="54" y1="204" x2="436" y2="204" stroke="var(--border)" stroke-width="0.8" />
+  <text x="46" y="208" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.0</text>
+  <line x1="54" y1="166.5" x2="436" y2="166.5" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="46" y="170.5" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.2</text>
+  <line x1="54" y1="129.0" x2="436" y2="129.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="46" y="133.0" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.4</text>
+  <line x1="54" y1="91.5" x2="436" y2="91.5" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="46" y="95.5" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.6</text>
+  <line x1="54" y1="54.0" x2="436" y2="54.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="46" y="58.0" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.8</text>
+  <text x="92.2" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">-1.0</text>
+  <text x="187.7" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.0</text>
+  <text x="283.2" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">+1.0</text>
+  <text x="378.7" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">+2.0</text>
+  <polyline points="54.0,179.6 57.2,178.1 60.4,176.6 63.6,175.0 66.8,173.4 70.1,171.8 73.3,170.0 76.5,168.3 79.7,166.5 82.9,164.7 86.1,162.9 89.3,161.0 92.5,159.1 95.7,157.2 98.9,155.3 102.2,153.4 105.4,151.4 108.6,149.5 111.8,147.6 115.0,145.7 118.2,143.8 121.4,142.0 124.6,140.2 127.8,138.4 131.0,136.7 134.3,135.0 137.5,133.4 140.7,131.9 143.9,130.4 147.1,129.0 150.3,127.7 153.5,126.5 156.7,125.4 159.9,124.3 163.1,123.4 166.4,122.6 169.6,121.8 172.8,121.2 176.0,120.7 179.2,120.4 182.4,120.1 185.6,120.0 188.8,120.0 192.0,120.1 195.2,120.3 198.5,120.6 201.7,121.1 204.9,121.7 208.1,122.3 211.3,123.1 214.5,124.0 217.7,125.0 220.9,126.1 224.1,127.3 227.3,128.6 230.6,130.0 233.8,131.4 237.0,133.0 240.2,134.5 243.4,136.2 246.6,137.9 249.8,139.7 253.0,141.4 256.2,143.3 259.4,145.1 262.7,147.0 265.9,148.9 269.1,150.9 272.3,152.8 275.5,154.7 278.7,156.6 281.9,158.5 285.1,160.4 288.3,162.3 291.5,164.2 294.8,166.0 298.0,167.8 301.2,169.5 304.4,171.2 307.6,172.9 310.8,174.6 314.0,176.1 317.2,177.7 320.4,179.2 323.6,180.6 326.9,182.0 330.1,183.3 333.3,184.6 336.5,185.8 339.7,187.0 342.9,188.1 346.1,189.2 349.3,190.2 352.5,191.2 355.7,192.1 359.0,193.0 362.2,193.8 365.4,194.5 368.6,195.3 371.8,196.0 375.0,196.6 378.2,197.2 381.4,197.7 384.6,198.3 387.8,198.7 391.1,199.2 394.3,199.6 397.5,200.0 400.7,200.4 403.9,200.7 407.1,201.0 410.3,201.3 413.5,201.5 416.7,201.8 419.9,202.0 423.2,202.2 426.4,202.4 429.6,202.5 432.8,202.7 436.0,202.8" fill="none" stroke="#d97706" stroke-width="1.9" stroke-dasharray="5,3" />
+  <polyline points="54.0,202.8 57.2,202.6 60.4,202.4 63.6,202.2 66.8,202.0 70.1,201.7 73.3,201.4 76.5,201.1 79.7,200.7 82.9,200.3 86.1,199.9 89.3,199.4 92.5,198.9 95.7,198.3 98.9,197.7 102.2,197.0 105.4,196.2 108.6,195.4 111.8,194.5 115.0,193.6 118.2,192.6 121.4,191.5 124.6,190.3 127.8,189.1 131.0,187.8 134.3,186.4 137.5,184.9 140.7,183.3 143.9,181.7 147.1,179.9 150.3,178.1 153.5,176.2 156.7,174.2 159.9,172.1 163.1,169.9 166.4,167.7 169.6,165.4 172.8,163.0 176.0,160.6 179.2,158.1 182.4,155.6 185.6,153.0 188.8,150.4 192.0,147.8 195.2,145.2 198.5,142.5 201.7,139.9 204.9,137.3 208.1,134.7 211.3,132.2 214.5,129.7 217.7,127.2 220.9,124.9 224.1,122.6 227.3,120.4 230.6,118.4 233.8,116.4 237.0,114.6 240.2,113.0 243.4,111.5 246.6,110.1 249.8,108.9 253.0,107.9 256.2,107.1 259.4,106.4 262.7,105.9 265.9,105.7 269.1,105.6 272.3,105.7 275.5,106.0 278.7,106.5 281.9,107.2 285.1,108.0 288.3,109.1 291.5,110.3 294.8,111.6 298.0,113.2 301.2,114.9 304.4,116.7 307.6,118.6 310.8,120.7 314.0,122.9 317.2,125.2 320.4,127.5 323.6,130.0 326.9,132.5 330.1,135.0 333.3,137.6 336.5,140.2 339.7,142.9 342.9,145.5 346.1,148.1 349.3,150.8 352.5,153.4 355.7,155.9 359.0,158.4 362.2,160.9 365.4,163.3 368.6,165.7 371.8,168.0 375.0,170.2 378.2,172.4 381.4,174.4 384.6,176.4 387.8,178.3 391.1,180.1 394.3,181.9 397.5,183.5 400.7,185.1 403.9,186.6 407.1,188.0 410.3,189.3 413.5,190.5 416.7,191.6 419.9,192.7 423.2,193.7 426.4,194.7 429.6,195.5 432.8,196.3 436.0,197.1" fill="none" stroke="#7c3aed" stroke-width="1.9" stroke-dasharray="3,2.5" />
+  <polyline points="54.0,203.4 57.2,203.3 60.4,203.1 63.6,202.9 66.8,202.7 70.1,202.5 73.3,202.2 76.5,201.9 79.7,201.5 82.9,201.0 86.1,200.5 89.3,200.0 92.5,199.3 95.7,198.5 98.9,197.7 102.2,196.7 105.4,195.7 108.6,194.5 111.8,193.1 115.0,191.7 118.2,190.0 121.4,188.2 124.6,186.3 127.8,184.1 131.0,181.8 134.3,179.2 137.5,176.5 140.7,173.6 143.9,170.5 147.1,167.2 150.3,163.7 153.5,160.1 156.7,156.2 159.9,152.2 163.1,148.1 166.4,143.8 169.6,139.4 172.8,134.9 176.0,130.4 179.2,125.9 182.4,121.3 185.6,116.8 188.8,112.3 192.0,107.9 195.2,103.7 198.5,99.6 201.7,95.7 204.9,92.1 208.1,88.7 211.3,85.7 214.5,82.9 217.7,80.5 220.9,78.5 224.1,76.9 227.3,75.7 230.6,74.9 233.8,74.6 237.0,74.7 240.2,75.2 243.4,76.2 246.6,77.6 249.8,79.4 253.0,81.6 256.2,84.1 259.4,87.0 262.7,90.2 265.9,93.7 269.1,97.5 272.3,101.4 275.5,105.6 278.7,109.9 281.9,114.3 285.1,118.8 288.3,123.4 291.5,127.9 294.8,132.5 298.0,137.0 301.2,141.4 304.4,145.7 307.6,150.0 310.8,154.0 314.0,158.0 317.2,161.7 320.4,165.3 323.6,168.7 326.9,171.9 330.1,175.0 333.3,177.8 336.5,180.4 339.7,182.8 342.9,185.1 346.1,187.2 349.3,189.1 352.5,190.8 355.7,192.3 359.0,193.8 362.2,195.0 365.4,196.2 368.6,197.2 371.8,198.1 375.0,198.9 378.2,199.6 381.4,200.2 384.6,200.8 387.8,201.3 391.1,201.7 394.3,202.0 397.5,202.3 400.7,202.6 403.9,202.8 407.1,203.0 410.3,203.2 413.5,203.3 416.7,203.4 419.9,203.5 423.2,203.6 426.4,203.7 429.6,203.7 432.8,203.8 436.0,203.8" fill="none" stroke="#0284c7" stroke-width="2.5" />
+  <text x="245" y="239" text-anchor="middle" font-size="11.4" fill="var(--muted)">角度偏差 (mrad) · 融合后验永远比单独任一信息源更窄更高</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 1 · 高斯后验方差收缩与 1 kHz 旋转关节前 18 ms 收敛过程。</strong> (a) 标量高斯分布相乘：融合后验（蓝实线）标准差恒小于先验与测量任一方；(b) 关节冷启动演化：第 <code>2 ms</code> 跨维速度增益 <code>K<sub>ω</sub></code>（绿点线）自动跃升至 <code>700.9 s<sup>−1</sup></code> 提取初速度，<code>15 ms</code> 内回落至稳态 <code>38.9 s<sup>−1</sup></code>，隐藏角速度标准差（蓝锯齿线）收敛至 <code>0.0856 rad/s</code>。</div>
+          <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto;" viewBox="0 0 460 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="1kHz关节冷启动前18ms速度标准差收敛与跨维增益演化">
+  <text x="230" y="20" text-anchor="middle" font-size="13.2" font-weight="600" fill="var(--text)">(b) 冷启动 (0~18 ms)：√P_ωω 收敛与跨维增益 K_ω</text>
+  <text x="54" y="40" font-size="11.4" font-weight="600" fill="#0284c7">— 速度标准差 (左: rad/s)</text>
+  <text x="230" y="40" font-size="11.4" font-weight="600" fill="#16a34a">● 速度增益 K_ω (右: s⁻¹)</text>
+  <rect x="54" y="50" width="350" height="154" fill="var(--code-bg)" stroke="var(--border)" />
+  <line x1="54" y1="204.0" x2="404" y2="204.0" stroke="var(--border)" stroke-width="0.8" />
+  <text x="47" y="208.0" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="#0284c7">0.0</text>
+  <text x="411" y="208.0" text-anchor="start" font-family="var(--font-mono)" font-size="11.5" fill="#16a34a">0</text>
+  <line x1="54" y1="169.1" x2="404" y2="169.1" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="47" y="173.1" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="#0284c7">0.5</text>
+  <text x="411" y="170.5" text-anchor="start" font-family="var(--font-mono)" font-size="11.5" fill="#16a34a">190</text>
+  <line x1="54" y1="134.2" x2="404" y2="134.2" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="47" y="138.2" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="#0284c7">1.0</text>
+  <text x="411" y="133.0" text-anchor="start" font-family="var(--font-mono)" font-size="11.5" fill="#16a34a">380</text>
+  <line x1="54" y1="99.3" x2="404" y2="99.3" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="47" y="103.3" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="#0284c7">1.5</text>
+  <text x="411" y="95.5" text-anchor="start" font-family="var(--font-mono)" font-size="11.5" fill="#16a34a">570</text>
+  <line x1="54" y1="64.5" x2="404" y2="64.5" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="47" y="68.5" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="#0284c7">2.0</text>
+  <text x="411" y="58.0" text-anchor="start" font-family="var(--font-mono)" font-size="11.5" fill="#16a34a">760</text>
+  <text x="54.0" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0ms</text>
+  <text x="112.3" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">3ms</text>
+  <text x="170.7" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">6ms</text>
+  <text x="229.0" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">9ms</text>
+  <text x="287.3" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">12ms</text>
+  <text x="345.7" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">15ms</text>
+  <text x="404.0" y="220" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">18ms</text>
+  <polyline points="54.0,64.5 72.5,64.9 73.4,85.5 91.9,85.9 92.9,143.9 111.4,144.1 112.3,169.8 130.8,169.8 131.8,181.5 150.2,181.4 151.2,187.7 169.7,187.5 170.7,191.4 189.1,191.2 190.1,193.7 208.6,193.4 209.6,195.2 228.0,194.9 229.0,196.2 247.5,195.8 248.4,196.9 266.9,196.5 267.9,197.3 286.4,196.9 287.3,197.6 305.8,197.2 306.8,197.8 325.2,197.3 326.2,197.9 344.7,197.4 345.7,197.9 364.1,197.5 365.1,198.0 383.6,197.5 384.6,198.0 403.0,197.5 404.0,198.0" fill="none" stroke="#0284c7" stroke-width="2.3" />
+  <polyline points="73.4,150.0 92.9,65.7 112.3,118.1 131.8,149.2 151.2,166.5 170.7,176.7 190.1,183.1 209.6,187.3 229.0,190.2 248.4,192.1 267.9,193.5 287.3,194.5 306.8,195.2 326.2,195.6 345.7,195.9 365.1,196.1 384.6,196.2 404.0,196.3" fill="none" stroke="#16a34a" stroke-width="2.0" />
+  <circle cx="73.4" cy="150.0" r="2.8" fill="#16a34a" />
+  <circle cx="92.9" cy="65.7" r="2.8" fill="#16a34a" />
+  <circle cx="112.3" cy="118.1" r="2.8" fill="#16a34a" />
+  <circle cx="131.8" cy="149.2" r="2.8" fill="#16a34a" />
+  <circle cx="151.2" cy="166.5" r="2.8" fill="#16a34a" />
+  <circle cx="170.7" cy="176.7" r="2.8" fill="#16a34a" />
+  <circle cx="190.1" cy="183.1" r="2.8" fill="#16a34a" />
+  <circle cx="209.6" cy="187.3" r="2.8" fill="#16a34a" />
+  <circle cx="229.0" cy="190.2" r="2.8" fill="#16a34a" />
+  <circle cx="248.4" cy="192.1" r="2.8" fill="#16a34a" />
+  <circle cx="267.9" cy="193.5" r="2.8" fill="#16a34a" />
+  <circle cx="287.3" cy="194.5" r="2.8" fill="#16a34a" />
+  <circle cx="306.8" cy="195.2" r="2.8" fill="#16a34a" />
+  <circle cx="326.2" cy="195.6" r="2.8" fill="#16a34a" />
+  <circle cx="345.7" cy="195.9" r="2.8" fill="#16a34a" />
+  <circle cx="365.1" cy="196.1" r="2.8" fill="#16a34a" />
+  <circle cx="384.6" cy="196.2" r="2.8" fill="#16a34a" />
+  <circle cx="404.0" cy="196.3" r="2.8" fill="#16a34a" />
+  <text x="101.9" y="69.7" font-size="11.5" font-weight="600" fill="#16a34a">k=2ms 冲顶 700.9 s⁻¹</text>
+  <text x="396" y="182" text-anchor="end" font-size="11.3" fill="#16a34a">15ms: 40.95 → 渐近 38.92 s⁻¹</text>
+  <text x="230" y="240" text-anchor="middle" font-size="11.4" fill="var(--muted)">时间步 k (ms) · 仅凭位置编码器在 15 ms 内收敛至 0.087 rad/s</text>
+</svg>
+          <div class="plot-caption"><strong>Fig. 2 · 一维高斯融合收缩与 1 kHz 关节上电前 18 ms 收敛轨迹。</strong> (a) 标量融合实测：后验（蓝）标准差 <code>0.58 mrad</code> 同时小于先验 <code>0.89 mrad</code> 与编码器 <code>0.76 mrad</code>；(b) 冷启动过程：<code>k = 1 ms</code> 以 <code>K<sub>θ,1</sub> = 0.9606</code> 锁准角度；<code>k = 2 ms</code> 速度增益冲顶 <strong><code>700.9 s<sup>−1</sup></code></strong>（逼近两点差分 <code>1 / Δt = 1000 s<sup>−1</sup></code>），一步将速度标准差砍半至 <code>0.86 rad/s</code>；<code>k = 15 ms</code> 回落至 <code>40.95 s<sup>−1</sup></code>（标准差 <code>0.0867 rad/s</code>），渐近稳态收敛至 <strong><code>K<sub>ω,∞</sub> = 38.92 s<sup>−1</sup></code></strong>（标准差 <code>0.0856 rad/s</code>）。</div>
         </div>
 
-        <h3>3.3 频域互补特性与扰动增广的可观性边界</h3>
-        <p>结合上述关节模型，还可以看清两个决定实际控制品质的结构特性：</p>
-        <ul>
-          <li><strong>零相位滞后的频域解释（最优互补滤波同构）</strong>：对稳态更新式 <code>x̂<sub>k</sub><sup>+</sup> = (I − K<sub>∞</sub> H)(A x̂<sub>k−1</sub><sup>+</sup> + B u<sub>k−1</sub>) + K<sub>∞</sub> z<sub>k</sub></code> 取离散 <code>Z</code> 变换，输出估值可分解为编码器低通支路与动力学模型高通支路之和 <code>X̂(z) = G<sub>LP</sub>(z) Z<sub>enc</sub>(z) + [I − G<sub>LP</sub>(z)] X<sub>model</sub>(z)</code>。低通支路滤除编码器量化噪声时损失的高频幅值与相位，恰好由实时注入电机指令力矩 <code>u<sub>k−1</sub></code> 的高通模型支路补齐，两路叠加在全频段满足幅值增益为 <code>1</code>、相位延迟为 <code>0°</code>。</li>
-          <li><strong>未知外部扰动力矩增广与可观性秩条件</strong>：当关节受到未建模外部负载力矩 <code>τ<sub>d</sub></code> 时，仅靠指令力矩 <code>u<sub>k−1</sub></code> 预测会产生稳态偏差。此时可将 <code>τ<sub>d</sub></code> 作为随机游走变量（<code>τ<sub>d,k</sub> = τ<sub>d,k−1</sub> + w<sub>τ,k−1</sub></code>）增广为第 3 维状态 <code>x<sub>k</sub> = [θ<sub>k</sub>, ω<sub>k</sub>, τ<sub>d,k</sub>]<sup>T</sup> ∈ ℝ<sup>3</sup></code>（转移阵首行末列为 <code>Δt<sup>2</sup>/(2J)</code>、次行末列为 <code>Δt/J</code>，观测阵 <code>H<sub>3</sub> = [1, 0, 0]</code>）。构造三步<strong>卡尔曼可观性矩阵</strong> <code>𝒪 = [H<sub>3</sub>; H<sub>3</sub> A<sub>3</sub>; H<sub>3</sub> A<sub>3</sub><sup>2</sup>]</code>，其行列式 <code>det(𝒪) = Δt<sup>3</sup> / J ≠ 0</code>（满秩 <code>rank = 3</code>），保证了仅凭角度测量即可同时唯一恢复角速度与外部负载力矩。但若试图同时增广两个作用方向共线的未知常值力矩（<code>n = 4</code>），则 <code>rank(𝒪) = 3 &lt; 4</code>，不可观子空间上的协方差将无界发散——因此任何状态增广都必须以 <code>rank(𝒪) = n</code> 为前提。</li>
-        </ul>
+        <div class="trace-box">
+          <div class="trace-title">盯住 Fig. 2(b) 绿线的三个阶段 · 单拍增益比与动态响应边界</div>
+          <ul style="margin:0;padding-left:18px;">
+            <li><strong><code>k = 1 ms</code>（单点先锚位置）：</strong> 仅凭首帧位置无法确定速度，<code>K<sub>θ,1</sub> = 0.9606</code> 先将位置误差压至编码器量级，<code>K<sub>ω,1</sub> = 273.6 s<sup>−1</sup></code> 温和试探。</li>
+            <li><strong><code>k = 2 ms</code>（拿到第二点，自动涌现两点差分）：</strong> 角度锚准后，第 2 帧位置预测误差几乎全来自未知初速度，<code>K<sub>ω,2</sub></code> 跃升至 <strong><code>700.9 s<sup>−1</sup></code></strong>，相当于自动用相邻两帧位置差提取初速度。</li>
+            <li><strong><code>k = 3 ~ 15 ms → ∞</code>（渐近稳态 <code>K<sub>ω,∞</sub> = 38.92 s<sup>−1</sup></code>）：</strong> <code>k = 15 ms</code> 时 <code>K<sub>ω,15</sub> = 40.95 s<sup>−1</sup></code>，渐近稳态收敛至 <code>K<sub>∞</sub> = [0.2597, 38.92 s<sup>−1</sup>]<sup>T</sup></code>。相比直接差分系数 <code>1 / Δt = 1000 s<sup>−1</sup></code>，单拍位置新息到速度的增益比缩小了 <code>25.7</code> 倍（在后文第 5.2 节同一干净窗口 <code>k = 50..999</code> 仿真中，对应速度 RMSE 由 <code>1.107121</code> 降至 <code>0.089576 rad/s</code>，缩小约 <code>12.36</code> 倍）。需要注意的是：<strong>无采样拍延迟仅针对已知的指令力矩前馈 <code>B u<sub>k−1</sub></code></strong>（它在预测步实时注入）；对于未建模的外部突发扰动 <code>w<sub>a</sub></code>，滤波器仍须经观测器闭环带宽逐步收敛，并非无条件零滞后。</li>
+          </ul>
+        </div>
       </section>
 
       <!-- ==================== SECTION 4 ==================== -->
       <section class="card" id="sec-derivation">
-        <h2>4. 多变量卡尔曼滤波的最优性推导</h2>
+        <h2>4. 一般 n 维系统的最优性无跳步推导</h2>
 
-        <p>前面在二维关节系统上具体观察了预测传播与跨维修正的运作方式。本章沿用相同的符号体系，将状态维度推广至一般离散时间线性随机系统（状态 <code>x<sub>k</sub> ∈ ℝ<sup>n</sup></code>，控制输入 <code>u<sub>k</sub> ∈ ℝ<sup>p</sup></code>，多传感器观测 <code>z<sub>k</sub> ∈ ℝ<sup>m</sup></code>），完整推导五条递推方程及其最小均方误差最优性。</p>
+        <p>在二维关节上走通标量求导与首拍手算后，本章沿用同一套符号将维度推广至一般离散线性随机系统（状态 <code>x<sub>k</sub> ∈ ℝ<sup>n</sup></code>、控制输入 <code>u<sub>k</sub> ∈ ℝ<sup>p</sup></code>、多传感器观测 <code>z<sub>k</sub> ∈ ℝ<sup>m</sup></code>），严格区隔<strong>二阶矩 LMMSE/BLUE</strong> 与<strong>高斯先验下的全局 MMSE/MAP</strong> 边界。</p>
 
-        <h3>4.1 时间预测与先验协方差传播</h3>
-        <p>考虑一般线性状态空间模型（系统矩阵允许随时间步 <code>k</code> 变化，简记为 <code>A, B, H</code>）：</p>
+        <h3>4.1 线性随机模型与先验协方差传播</h3>
+        <p>考虑一般离散线性系统（时变情形只需为矩阵补下标 <code>k</code>，推导完全相同）：</p>
 
         <div class="math-box">
           <div class="eq-label"><span>一般 n 维离散线性随机系统与零均值白噪声假设</span><span>Linear Stochastic State-Space Model</span></div>
@@ -387,7 +426,7 @@
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">噪声统计特性</span>
+            <span class="eq-tag">噪声二阶矩假设</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <mi>𝔼</mi><mrow><mo>[</mo><msub><mi>w</mi><mi>k</mi></msub><mo>]</mo></mrow><mo>=</mo><mn>0</mn>
@@ -403,10 +442,9 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>维度与符号说明：</strong> <code>A ∈ ℝ<sup>n×n</sup>, B ∈ ℝ<sup>n×p</sup>, H ∈ ℝ<sup>m×n</sup></code>；<code>Q ⪰ 0</code> 为 <code>n × n</code> 过程噪声协方差，<code>R ≻ 0</code> 为严格正定的 <code>m × m</code> 观测噪声协方差；克罗内克符号 <code>δ<sub>kj</sub></code> 表示不同时刻噪声序列互不相关，且初始状态误差与未来各拍噪声独立。</p>
+        <p class="where-line"><strong>维度与前提条件：</strong> <code>A ∈ ℝ<sup>n×n</sup>, B ∈ ℝ<sup>n×p</sup>, H ∈ ℝ<sup>m×n</sup></code>；<code>Q ⪰ 0</code> 为 <code>n × n</code> 过程噪声协方差，<code>R ≻ 0</code> 为严格正定的 <code>m × m</code> 观测噪声协方差（保证后续新息协方差可逆）；克罗内克符号 <code>δ<sub>kj</sub></code> 表示跨拍噪声不相关，且初始状态误差 <code>e<sub>0</sub><sup>+</sup></code> 与未来一切 <code>w<sub>k</sub>, v<sub>j</sub></code> 不相关。</p>
 
-        <p>设时刻 <code>k − 1</code> 更新后的后验估计 <code>x̂<sub>k−1</sub><sup>+</sup></code> 无偏（即 <code>e<sub>k−1</sub><sup>+</sup> := x̂<sub>k−1</sub><sup>+</sup> − x<sub>k−1</sub></code> 满足 <code>𝔼[e<sub>k−1</sub><sup>+</sup>] = 0</code>），协方差为 <code>P<sub>k−1</sub><sup>+</sup> = 𝔼[e<sub>k−1</sub><sup>+</sup> (e<sub>k−1</sub><sup>+</sup>)<sup>T</sup>]</code>。在收到 <code>z<sub>k</sub></code> 之前，零均值白噪声 <code>w<sub>k−1</sub></code> 的最优预测为零，因此先验状态预测取为 <code>x̂<sub>k</sub><sup>−</sup> = A x̂<sub>k−1</sub><sup>+</sup> + B u<sub>k−1</sub></code>。</p>
-        <p>将其减去真实状态方程，确定性输入项 <code>B u<sub>k−1</sub></code> 抵消，得先验误差 <code>e<sub>k</sub><sup>−</sup> := x̂<sub>k</sub><sup>−</sup> − x<sub>k</sub> = A e<sub>k−1</sub><sup>+</sup> − w<sub>k−1</sub></code>。显然 <code>𝔼[e<sub>k</sub><sup>−</sup>] = A 𝔼[e<sub>k−1</sub><sup>+</sup>] − 𝔼[w<sub>k−1</sub>] = 0</code> 保持无偏；再由于 <code>e<sub>k−1</sub><sup>+</sup></code> 仅依赖 <code>k − 1</code> 及更早的数据，与新发生的过程噪声 <code>w<sub>k−1</sub></code> 互不相关（<code>𝔼[e<sub>k−1</sub><sup>+</sup> w<sub>k−1</sub><sup>T</sup>] = 0</code>），求外积期望即得先验协方差传播式：</p>
+        <p>由递推结构可知，时刻 <code>k − 1</code> 的后验误差 <code>e<sub>k−1</sub><sup>+</sup> := x̂<sub>k−1</sub><sup>+</sup> − x<sub>k−1</sub></code> 仅是 <code>(e<sub>0</sub><sup>+</sup>, w<sub>0</sub>, …, w<sub>k−2</sub>, v<sub>1</sub>, …, v<sub>k−1</sub>)</code> 的线性函数，因此与本拍新发生的过程噪声 <code>w<sub>k−1</sub></code> 严格不相关（<code>𝔼[e<sub>k−1</sub><sup>+</sup> w<sub>k−1</sub><sup>T</sup>] = 0</code>）。取无偏先验预测 <code>x̂<sub>k</sub><sup>−</sup> = A x̂<sub>k−1</sub><sup>+</sup> + B u<sub>k−1</sub></code>，减去真值方程后确定性项 <code>B u<sub>k−1</sub></code> 抵消，得 <code>e<sub>k</sub><sup>−</sup> = A e<sub>k−1</sub><sup>+</sup> − w<sub>k−1</sub></code>，展开外积期望即得先验协方差传播：</p>
 
         <div class="math-box">
           <div class="eq-label"><span>时间预测协方差递推推导</span><span>Prior Covariance Propagation</span></div>
@@ -425,14 +463,15 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>马尔可夫独立性要求：</strong> 交叉项归零依赖于 <code>w<sub>k−1</sub></code> 为白噪声；若实际系统存在时间相关的有色过程扰动（如慢变外力），须如第 3.3 节那样将其增广为状态分量后方可应用本式。</p>
+        <p class="where-line"><strong>说明：</strong> 若实际系统存在时间相关的有色过程扰动（例如慢变恒定外力矩），<code>𝔼[e<sub>k−1</sub><sup>+</sup> w<sub>k−1</sub><sup>T</sup>] = 0</code> 不再成立，需将扰动增广进状态向量以满足白噪声假设。</p>
 
-        <h3>4.2 线性无偏更新与 Joseph 协方差展开</h3>
-        <p>当新测量 <code>z<sub>k</sub> = H x<sub>k</sub> + v<sub>k</sub></code> 到达时，考虑一般线性后验估计器 <code>x̂<sub>k</sub><sup>+</sup> = G<sub>k</sub> x̂<sub>k</sub><sup>−</sup> + K<sub>k</sub> z<sub>k</sub></code>（待定矩阵 <code>G<sub>k</sub> ∈ ℝ<sup>n×n</sup>, K<sub>k</sub> ∈ ℝ<sup>n×m</sup></code>）。两边减去真值 <code>x<sub>k</sub></code> 并代入 <code>x̂<sub>k</sub><sup>−</sup> = x<sub>k</sub> + e<sub>k</sub><sup>−</sup></code> 与 <code>z<sub>k</sub> = H x<sub>k</sub> + v<sub>k</sub></code>，可得后验误差 <code>e<sub>k</sub><sup>+</sup> = (G<sub>k</sub> + K<sub>k</sub> H − I) x<sub>k</sub> + G<sub>k</sub> e<sub>k</sub><sup>−</sup> + K<sub>k</sub> v<sub>k</sub></code>。</p>
-        <p>要求估计器对任意真实状态 <code>x<sub>k</sub></code> 均满足无偏条件 <code>𝔼[e<sub>k</sub><sup>+</sup>] = 0</code>，首项系数必须为零，从而唯一确定 <code>G<sub>k</sub> = I − K<sub>k</sub> H</code>。代回即得到熟悉的“预测加新息修正”形式 <code>x̂<sub>k</sub><sup>+</sup> = x̂<sub>k</sub><sup>−</sup> + K<sub>k</sub> (z<sub>k</sub> − H x̂<sub>k</sub><sup>−</sup>)</code>，对应后验误差为 <code>e<sub>k</sub><sup>+</sup> = (I − K<sub>k</sub> H) e<sub>k</sub><sup>−</sup> + K<sub>k</sub> v<sub>k</sub></code>。因当拍测量噪声 <code>v<sub>k</sub></code> 与先验误差 <code>e<sub>k</sub><sup>−</sup></code> 独立（<code>𝔼[e<sub>k</sub><sup>−</sup> v<sub>k</sub><sup>T</sup>] = 0</code>），求外积期望即得对<strong>任意</strong>增益矩阵 <code>K<sub>k</sub></code> 恒成立的 <strong>Joseph 协方差展开式</strong>：</p>
+        <h3>4.2 无偏线性更新与 Joseph 协方差展开</h3>
+        <p>当新测量 <code>z<sub>k</sub> = H x<sub>k</sub> + v<sub>k</sub></code> 到达时，构造一般线性融合 <code>x̂<sub>k</sub><sup>+</sup> = G<sub>k</sub> x̂<sub>k</sub><sup>−</sup> + K<sub>k</sub> z<sub>k</sub></code>（待定矩阵 <code>G<sub>k</sub> ∈ ℝ<sup>n×n</sup>, K<sub>k</sub> ∈ ℝ<sup>n×m</sup></code>）。两边减去真值 <code>x<sub>k</sub></code> 得 <code>e<sub>k</sub><sup>+</sup> = (G<sub>k</sub> + K<sub>k</sub> H − I) x<sub>k</sub> + G<sub>k</sub> e<sub>k</sub><sup>−</sup> + K<sub>k</sub> v<sub>k</sub></code>。</p>
+
+        <p>要求对任意真实状态 <code>x<sub>k</sub></code> 均无偏（<code>𝔼[e<sub>k</sub><sup>+</sup>] = 0</code>），首项系数必为零，唯一确定 <code>G<sub>k</sub> = I − K<sub>k</sub> H</code>。代回得 <code>x̂<sub>k</sub><sup>+</sup> = x̂<sub>k</sub><sup>−</sup> + K<sub>k</sub> (z<sub>k</sub> − H x̂<sub>k</sub><sup>−</sup>)</code> 与误差 <code>e<sub>k</sub><sup>+</sup> = (I − K<sub>k</sub> H) e<sub>k</sub><sup>−</sup> + K<sub>k</sub> v<sub>k</sub></code>。同理，<code>e<sub>k</sub><sup>−</sup></code> 仅含过去噪声，与当拍测量噪声 <code>v<sub>k</sub></code> 不相关（<code>𝔼[e<sub>k</sub><sup>−</sup> v<sub>k</sub><sup>T</sup>] = 0</code>），求外积期望即得对<strong>任意</strong>增益 <code>K<sub>k</sub></code> 恒成立的 <strong>Joseph 协方差恒等式</strong>：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>对任意增益矩阵 K_k 均成立的 Joseph 后验协方差恒等式</span><span>Joseph Covariance Identity</span></div>
+          <div class="eq-label"><span>对任意增益矩阵 K_k 恒成立的 Joseph 后验协方差展开</span><span>Joseph Covariance Identity</span></div>
           <div class="eq-row">
             <span class="eq-tag">对称平方和形态</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
@@ -466,15 +505,15 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>新息协方差正定性：</strong> 矩阵 <code>S<sub>k</sub> := H P<sub>k</sub><sup>−</sup> H<sup>T</sup> + R ∈ ℝ<sup>m×m</sup></code> 恰为新息向量 <code>ỹ<sub>k</sub> = z<sub>k</sub> − H x̂<sub>k</sub><sup>−</sup> = −H e<sub>k</sub><sup>−</sup> + v<sub>k</sub></code> 的协方差矩阵 <code>Cov(ỹ<sub>k</sub>)</code>。由于 <code>P<sub>k</sub><sup>−</sup> ⪰ 0</code> 且 <code>R ≻ 0</code>，<code>S<sub>k</sub></code> 恒严格正定可逆。</p>
+        <p class="where-line"><strong>新息协方差 <code>S<sub>k</sub></code> 的可逆性：</strong> <code>S<sub>k</sub> := H P<sub>k</sub><sup>−</sup> H<sup>T</sup> + R ∈ ℝ<sup>m×m</sup></code> 恰为新息 <code>ỹ<sub>k</sub> = z<sub>k</sub> − H x̂<sub>k</sub><sup>−</sup> = −H e<sub>k</sub><sup>−</sup> + v<sub>k</sub></code> 的协方差矩阵。由于 <code>P<sub>k</sub><sup>−</sup> ⪰ 0</code> 且 <code>R ≻ 0</code>，对任意非零向量 <code>c ∈ ℝ<sup>m</sup></code> 均有 <code>c<sup>T</sup> S<sub>k</sub> c ≥ c<sup>T</sup> R c &gt; 0</code>，故 <code>S<sub>k</sub></code> 恒严格正定可逆（即便 <code>P<sub>k</sub><sup>−</sup></code> 仅半正定亦然）。</p>
 
-        <h3>4.3 最小均方误差矩阵求导与新息正交性</h3>
-        <p>现在选择增益矩阵 <code>K<sub>k</sub></code>，使后验总均方误差 <code>J(K<sub>k</sub>) = 𝔼[‖e<sub>k</sub><sup>+</sup>‖<sub>2</sub><sup>2</sup>] = Tr(P<sub>k</sub><sup>+</sup>(K<sub>k</sub>))</code> 最小。利用转置矩阵迹相等 <code>Tr(P<sub>k</sub><sup>−</sup> H<sup>T</sup> K<sub>k</sub><sup>T</sup>) = Tr(K<sub>k</sub> H P<sub>k</sub><sup>−</sup>)</code>，对第 4.2 节展开式取迹并应用预备工具中的矩阵迹求导法则令梯度为零：</p>
+        <h3>4.3 最小均方误差求导与新息正交性</h3>
+        <p>选择增益 <code>K<sub>k</sub></code> 使后验总均方误差 <code>J(K<sub>k</sub>) = 𝔼[‖e<sub>k</sub><sup>+</sup>‖<sub>2</sub><sup>2</sup>] = Tr(P<sub>k</sub><sup>+</sup>(K<sub>k</sub>))</code> 最小。利用 <code>Tr(M<sup>T</sup>) = Tr(M)</code> 合并两个一次项，再应用第 1 章的矩阵迹求导法则令梯度为零：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>最小均方误差（MMSE）矩阵迹求导与最优协方差化简</span><span>Optimal Gain Derivation</span></div>
+          <div class="eq-label"><span>最小均方误差（LMMSE）矩阵迹求导与最优协方差化简</span><span>Optimal Gain Derivation</span></div>
           <div class="eq-row">
-            <span class="eq-tag">迹代价函数</span>
+            <span class="eq-tag">迹代价与驻点</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <mi>J</mi><mrow><mo>(</mo><msub><mi>K</mi><mi>k</mi></msub><mo>)</mo></mrow>
@@ -482,50 +521,36 @@
                 <mi>Tr</mi><mrow><mo>(</mo><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><mo>)</mo></mrow>
                 <mo>−</mo><mn>2</mn><mspace width="0.15em"/><mi>Tr</mi><mrow><mo>(</mo><msub><mi>K</mi><mi>k</mi></msub><mi>H</mi><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><mo>)</mo></mrow>
                 <mo>+</mo><mi>Tr</mi><mrow><mo>(</mo><msub><mi>K</mi><mi>k</mi></msub><msub><mi>S</mi><mi>k</mi></msub><msubsup><mi>K</mi><mi>k</mi><mi>T</mi></msubsup><mo>)</mo></mrow>
-              </mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">驻点与最优增益</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <mfrac><mrow><mo>∂</mo><mi>J</mi><mrow><mo>(</mo><msub><mi>K</mi><mi>k</mi></msub><mo>)</mo></mrow></mrow><mrow><mo>∂</mo><msub><mi>K</mi><mi>k</mi></msub></mrow></mfrac>
-                <mo>=</mo>
-                <mo>−</mo><mn>2</mn><msup><mrow><mo>(</mo><mi>H</mi><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><mo>)</mo></mrow><mi>T</mi></msup>
-                <mo>+</mo><mn>2</mn><msub><mi>K</mi><mi>k</mi></msub><msub><mi>S</mi><mi>k</mi></msub>
+                <mspace width="0.8em"/><mo>⟹</mo><mspace width="0.8em"/>
+                <mfrac><mrow><mo>∂</mo><mi>J</mi></mrow><mrow><mo>∂</mo><msub><mi>K</mi><mi>k</mi></msub></mrow></mfrac>
                 <mo>=</mo>
                 <mo>−</mo><mn>2</mn><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msup><mi>H</mi><mi>T</mi></msup>
                 <mo>+</mo><mn>2</mn><msub><mi>K</mi><mi>k</mi></msub><msub><mi>S</mi><mi>k</mi></msub>
                 <mo>=</mo><mn>0</mn>
-                <mspace width="0.8em"/><mo>⟹</mo><mspace width="0.8em"/>
-                <msub><mi>K</mi><mi>k</mi></msub>
-                <mo>=</mo>
-                <msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msup><mi>H</mi><mi>T</mi></msup><msubsup><mi>S</mi><mi>k</mi><mrow><mo>−</mo><mn>1</mn></mrow></msubsup>
               </mrow>
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">最优协方差简写</span>
+            <span class="eq-tag">最优增益与简写式</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
-                <msubsup><mi>P</mi><mi>k</mi><mo>+</mo></msubsup>
+                <msub><mi>K</mi><mi>k</mi></msub>
                 <mo>=</mo>
-                <msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup>
-                <mo>−</mo><msub><mi>K</mi><mi>k</mi></msub><mi>H</mi><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup>
-                <mo>−</mo><munder><munder><mrow><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msup><mi>H</mi><mi>T</mi></msup></mrow><mo>⏟</mo></munder><mrow><msub><mi>K</mi><mi>k</mi></msub><msub><mi>S</mi><mi>k</mi></msub></mrow></munder><msubsup><mi>K</mi><mi>k</mi><mi>T</mi></msubsup>
-                <mo>+</mo><msub><mi>K</mi><mi>k</mi></msub><msub><mi>S</mi><mi>k</mi></msub><msubsup><mi>K</mi><mi>k</mi><mi>T</mi></msubsup>
+                <msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup><msup><mi>H</mi><mi>T</mi></msup><msubsup><mi>S</mi><mi>k</mi><mrow><mo>−</mo><mn>1</mn></mrow></msubsup>
+                <mo>,</mo><mspace width="1.6em"/>
+                <msubsup><mi>P</mi><mi>k</mi><mo>+</mo></msubsup>
                 <mo>=</mo>
                 <mrow><mo>(</mo><mi>I</mi><mo>−</mo><msub><mi>K</mi><mi>k</mi></msub><mi>H</mi><mo>)</mo></mrow><msubsup><mi>P</mi><mi>k</mi><mo>−</mo></msubsup>
               </mrow>
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>矩阵偏序最优性：</strong> 对任意候选增益 <code>K̃ ∈ ℝ<sup>n×m</sup></code>，将 <code>P<sub>k</sub><sup>+</sup>(K̃)</code> 围绕最优增益 <code>K<sub>k</sub></code> 配方可得矩阵差 <code>P<sub>k</sub><sup>+</sup>(K̃) − P<sub>k</sub><sup>+</sup>(K<sub>k</sub>) = (K̃ − K<sub>k</sub>) S<sub>k</sub> (K̃ − K<sub>k</sub>)<sup>T</sup> ⪰ 0</code>，证明 <code>K<sub>k</sub></code> 在状态空间任意线性组合方向上均同时达到最小方差；第三行简写式仅在精确满足 <code>K<sub>k</sub> S<sub>k</sub> = P<sub>k</sub><sup>−</sup> H<sup>T</sup></code> 时成立。</p>
+        <p class="where-line"><strong>矩阵偏序最优性与二维特例呼应：</strong> 对任意候选增益 <code>K̃ ∈ ℝ<sup>n×m</sup></code>，将第 4.2 节二次展开围绕最优增益 <code>K<sub>k</sub></code> 配方可得 <code>P<sub>k</sub><sup>+</sup>(K̃) − P<sub>k</sub><sup>+</sup>(K<sub>k</sub>) = (K̃ − K<sub>k</sub>) S<sub>k</sub> (K̃ − K<sub>k</sub>)<sup>T</sup> ⪰ 0</code>，不仅说明 <code>K<sub>k</sub></code> 最小化总方差 <code>Tr(P<sub>k</sub><sup>+</sup>)</code>，更证明它在任意线性组合方向 <code>c<sup>T</sup> x<sub>k</sub></code> 上同时达到最小方差；代回 <code>H = [1, 0]</code> 精确还原第 3.2 节的 <code>[P<sub>θθ</sub><sup>−</sup>, P<sub>ωθ</sub><sup>−</sup>]<sup>T</sup> / (P<sub>θθ</sub><sup>−</sup> + R)</code>。最优增益精确满足 <code>K<sub>k</sub> S<sub>k</sub> = P<sub>k</sub><sup>−</sup> H<sup>T</sup></code>，因而第 4.2 节展开式可化简为简写式 <code>(I − K<sub>k</sub> H) P<sub>k</sub><sup>−</sup></code>。</p>
 
-        <p>代入最优增益 <code>K<sub>k</sub></code> 后，直接计算后验误差 <code>e<sub>k</sub><sup>+</sup></code> 与当拍新息 <code>ỹ<sub>k</sub> = −H e<sub>k</sub><sup>−</sup> + v<sub>k</sub></code> 的互协方差：<code>𝔼[e<sub>k</sub><sup>+</sup> ỹ<sub>k</sub><sup>T</sup>] = −(I − K<sub>k</sub> H) P<sub>k</sub><sup>−</sup> H<sup>T</sup> + K<sub>k</sub> R = −P<sub>k</sub><sup>−</sup> H<sup>T</sup> + K<sub>k</sub> S<sub>k</sub> = 0</code>。这就是<strong>新息正交性原理</strong>：最优更新已将当拍测量中的线性相关信息提取殆尽，由此保证了模型准确时新息序列 <code>{ỹ<sub>1</sub>, ỹ<sub>2</sub>, …}</code> 是互不相关的零均值白噪声序列。</p>
+        <p>代回最优增益计算后验误差与当拍新息的互协方差：<code>𝔼[e<sub>k</sub><sup>+</sup> ỹ<sub>k</sub><sup>T</sup>] = −(I − K<sub>k</sub> H) P<sub>k</sub><sup>−</sup> H<sup>T</sup> + K<sub>k</sub> R = −P<sub>k</sub><sup>−</sup> H<sup>T</sup> + K<sub>k</sub> S<sub>k</sub> = 0</code>。从几何上看，这相当于把真实状态误差正交投影到当拍观测张成的线性子空间上——<strong>最优更新已将新息中的线性相关信息提取殆尽，剩余误差与新息严格正交</strong>。由此推出：当模型与二阶矩假设准确时，新息序列 <code>{ỹ<sub>1</sub>, ỹ<sub>2</sub>, …}</code> 互不相关且协方差为 <code>S<sub>k</sub></code>；在进一步满足高斯分布假设时，归一化新息平方 <code>NIS<sub>k</sub> = ỹ<sub>k</sub><sup>T</sup> S<sub>k</sub><sup>−1</sup> ỹ<sub>k</sub></code> 服从自由度为 <code>m</code> 的卡方分布 <code>χ<sup>2</sup>(m)</code>（理论均值 <code>𝔼[NIS<sub>k</sub>] = m</code>）。</p>
 
         <div class="svg-wrap" style="margin:14px 0;">
-          <svg class="diag-svg" viewBox="0 0 760 198" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="多变量卡尔曼滤波预测与更新五方程闭环数据流图">
+          <svg class="diag-svg" style="min-width:680px" viewBox="0 0 760 198" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="多变量卡尔曼滤波预测与更新五方程闭环数据流图">
             <defs>
               <marker id="kf-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
@@ -539,40 +564,40 @@
             </defs>
 
             <rect x="14" y="28" width="218" height="114" class="box-mpc"/>
-            <text x="26" y="47" class="t-k" style="fill:var(--accent);">① PREDICT · 时间推演</text>
-            <text x="26" y="67" class="t-h">先验均值 x̂ₖ⁻ = A x̂ₖ₋₁⁺ + B uₖ₋₁</text>
-            <text x="26" y="86" class="t-s">先验协方差 Pₖ⁻ = A Pₖ₋₁⁺ Aᵀ + Q</text>
-            <text x="26" y="104" class="t-s">动力学耦合生成非对角交叉协方差</text>
-            <text x="26" y="122" class="t-lbl" style="fill:var(--accent);">输入控制量 uₖ₋₁ ∈ ℝᵖ</text>
+            <text x="26" y="47" class="t-k" style="font-size:12px;fill:var(--accent);">① PREDICT · 时间推演</text>
+            <text style="font-size:12px" x="26" y="67" class="t-h">先验均值 x̂ₖ⁻ = A x̂ₖ₋₁⁺ + B uₖ₋₁</text>
+            <text style="font-size:12px" x="26" y="86" class="t-s">先验协方差 Pₖ⁻ = A Pₖ₋₁⁺ Aᵀ + Q</text>
+            <text style="font-size:12px" x="26" y="104" class="t-s">状态耦合产生交叉协方差</text>
+            <text x="26" y="122" class="t-lbl" style="font-size:12px;fill:var(--accent);">输入控制量 uₖ₋₁ ∈ ℝᵖ</text>
 
             <rect x="274" y="28" width="216" height="114" class="box"/>
-            <text x="286" y="47" class="t-k">② INNOVATION &amp; GAIN</text>
-            <text x="286" y="67" class="t-h">新息 ỹₖ = zₖ − H x̂ₖ⁻ ∈ ℝᵐ</text>
-            <text x="286" y="86" class="t-s">新息协方差 Sₖ = H Pₖ⁻ Hᵀ + R ≻ 0</text>
-            <text x="286" y="104" class="t-s">最优增益 Kₖ = Pₖ⁻ Hᵀ Sₖ⁻¹ ∈ ℝⁿˣᵐ</text>
-            <text x="286" y="122" class="t-lbl" style="fill:var(--amber);">一致性检验：ỹₖᵀ Sₖ⁻¹ ỹₖ ≤ γ_χ²</text>
+            <text style="font-size:12px" x="286" y="47" class="t-k">② INNOVATION &amp; GAIN</text>
+            <text style="font-size:12px" x="286" y="67" class="t-h">新息 ỹₖ = zₖ − H x̂ₖ⁻ ∈ ℝᵐ</text>
+            <text style="font-size:12px" x="286" y="86" class="t-s">新息协方差 Sₖ = H Pₖ⁻ Hᵀ + R ≻ 0</text>
+            <text style="font-size:12px" x="286" y="104" class="t-s">最优增益 Kₖ = Pₖ⁻ Hᵀ Sₖ⁻¹ ∈ ℝⁿˣᵐ</text>
+            <text x="286" y="122" class="t-lbl" style="font-size:12px;fill:var(--amber);">门控阈值 γ：ỹₖᵀ Sₖ⁻¹ ỹₖ ≤ γ</text>
 
             <rect x="532" y="28" width="214" height="114" class="box-rl"/>
-            <text x="544" y="47" class="t-k" style="fill:var(--green);">③ UPDATE · 正交投影更新</text>
-            <text x="544" y="67" class="t-h">后验均值 x̂ₖ⁺ = x̂ₖ⁻ + Kₖ ỹₖ</text>
-            <text x="544" y="86" class="t-s">Joseph 对称保正定协方差更新：</text>
-            <text x="544" y="104" class="t-s">Pₖ⁺ = (I−KₖH)Pₖ⁻(I−KₖH)ᵀ + KₖRKₖᵀ</text>
-            <text x="544" y="122" class="t-lbl" style="fill:var(--green);">𝔼[eₖ⁺ ỹₖᵀ] = 0 · 输出状态估计 x̂ₖ⁺</text>
+            <text x="544" y="47" class="t-k" style="font-size:12px;fill:var(--green);">③ UPDATE · 正交投影更新</text>
+            <text style="font-size:12px" x="544" y="67" class="t-h">后验均值 x̂ₖ⁺ = x̂ₖ⁻ + Kₖ ỹₖ</text>
+            <text style="font-size:12px" x="544" y="86" class="t-s">Joseph 更新，令 F = I − KₖH</text>
+            <text style="font-size:12px" x="544" y="104" class="t-s">Pₖ⁺ = FPₖ⁻Fᵀ + KₖRKₖᵀ</text>
+            <text x="544" y="122" class="t-lbl" style="font-size:12px;fill:var(--green);">输出后验均值与协方差</text>
 
             <line x1="232" y1="85" x2="272" y2="85" class="arr-mpc" marker-end="url(#kf-b)"/>
             <line x1="490" y1="85" x2="530" y2="85" class="arr-rl" marker-end="url(#kf-g)"/>
             <path d="M 639 142 L 639 174 L 123 174 L 123 144" class="arr" marker-end="url(#kf-m)"/>
-            <text x="381" y="189" text-anchor="middle" class="t-lbl">一步递推 z⁻¹：(x̂ₖ⁺, Pₖ⁺) 携带历史统计信息进入下一采样周期</text>
+            <text style="font-size:12px" x="381" y="189" text-anchor="middle" class="t-lbl">一步递推 z⁻¹：(x̂ₖ⁺, Pₖ⁺) 进入下一采样周期（窄屏可横向滑动）</text>
           </svg>
         </div>
 
-        <h3>4.4 高斯极大后验等价性与稳态 Riccati 方程</h3>
-        <p>前文推导未指定噪声的具体概率密度形状，表明卡尔曼滤波在任意分布下均为<strong>最优线性无偏估计（BLUE）</strong>。若进一步设噪声服从高斯分布 <code>x<sub>k</sub> ∼ 𝒩(x̂<sub>k</sub><sup>−</sup>, P<sub>k</sub><sup>−</sup>)</code> 与 <code>z<sub>k</sub> | x<sub>k</sub> ∼ 𝒩(H x<sub>k</sub>, R)</code>，对贝叶斯后验密度 <code>p(x<sub>k</sub> | z<sub>k</sub>) ∝ p(z<sub>k</sub> | x<sub>k</sub>) p(x<sub>k</sub>)</code> 取负对数，测量更新即化归为求解一道以逆协方差加权的<strong>无约束严格凸二次规划</strong>（从而连接至<a href="../optimization/classical-optimization-qp-guide.html">数值最优化与 QP 卷</a>）：</p>
+        <h3>4.4 线性高斯假设下的 MMSE / MAP 等价性与稳态 Riccati 方程</h3>
+        <p>前面 4.1–4.3 节仅用到均值与协方差，因此只证明了卡尔曼滤波是<strong>线性无偏估计器中的最优解（LMMSE / BLUE）</strong>；若噪声是非高斯的（如重尾脉冲噪声），非线性估计器可能表现更好。当进一步假设<strong>初始先验 <code>x<sub>0</sub> ∼ 𝒩(x̂<sub>0</sub><sup>+</sup>, P<sub>0</sub><sup>+</sup>)</code> 与各拍噪声 <code>w<sub>k</sub>, v<sub>k</sub></code> 均服从独立高斯分布</strong>且先验协方差可逆（<code>P<sub>k</sub><sup>−</sup> ≻ 0</code>）时，后验密度 <code>p(x<sub>k</sub> | z<sub>1:k</sub>)</code> 严格保持高斯分布，其条件期望（全局最优 <strong>MMSE</strong>）与众数（<strong>MAP</strong>）重合，负对数后验化归为一道逆协方差加权无约束凸二次规划（连接<a href="../optimization/classical-optimization-qp-guide.html">数值最优化与 QP 卷</a>）；而稳态先验协方差满足离散代数 Riccati 方程（与<a href="../control/optimization-qp-mpc-guide.html">最优控制与 MPC 卷</a>的 LQR 对偶）：</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>高斯极大后验（MAP）加权最小二乘形式与稳态离散代数 Riccati 方程（DARE）</span><span>MAP Objective &amp; Steady-State DARE</span></div>
+          <div class="eq-label"><span>高斯极大后验（MAP）二次目标与稳态离散代数 Riccati 方程（DARE）</span><span>MAP Objective &amp; Steady-State DARE</span></div>
           <div class="eq-row">
-            <span class="eq-tag">MAP 二次优化目标</span>
+            <span class="eq-tag">MAP 加权最小二乘</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
                 <msubsup><mover><mi>x</mi><mo>^</mo></mover><mi>k</mi><mo>+</mo></msubsup>
@@ -607,201 +632,217 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>等价性与稳态收敛条件：</strong> 第一式对 <code>x</code> 求梯度令为零得信息形式法方程 <code>[(P<sub>k</sub><sup>−</sup>)<sup>−1</sup> + H<sup>T</sup> R<sup>−1</sup> H] x̂<sub>k</sub><sup>+</sup> = (P<sub>k</sub><sup>−</sup>)<sup>−1</sup> x̂<sub>k</sub><sup>−</sup> + H<sup>T</sup> R<sup>−1</sup> z<sub>k</sub></code>，应用下方矩阵求逆引理即还原为标准更新式（证明高斯条件下线性卡尔曼在一切非线性估计器中亦为全局最优）。第二式消去中间量 <code>P<sub>k</sub><sup>+</sup></code>：只要数对 <code>(A, H)</code> 可检测且 <code>(A, Q<sup>1/2</sup>)</code> 可镇定，协方差序列必从任意半正定初值指数收敛至该离散代数 Riccati 方程的唯一半正定解 <code>P<sub>∞</sub><sup>−</sup></code>。</p>
+        <p class="where-line"><strong>前提与收敛条件：</strong> 信息形式目标要求 <code>P<sub>k</sub><sup>−</sup> ≻ 0</code> 与 <code>R ≻ 0</code> 均可逆（而第 4.3 节标准卡尔曼形式仅需 <code>P<sub>k</sub><sup>−</sup> ⪰ 0, R ≻ 0</code>）；只要 <code>(A, H)</code> 可检测且 <code>(A, Q<sup>1/2</sup>)</code> 可镇定，先验协方差序列必从任意半正定初值收敛至唯一半正定稳态解 <code>P<sub>∞</sub><sup>−</sup></code>。</p>
 
         <details class="fold">
-          <summary>展开代数验证：由 Sherman-Morrison-Woodbury 矩阵求逆引理连接信息滤波器与标准卡尔曼形式</summary>
-          <p>应用矩阵求逆恒等式 <code>(M<sup>−1</sup> + U C<sup>−1</sup> V)<sup>−1</sup> = M − M U (C + V M U)<sup>−1</sup> V M</code> 于后验信息矩阵，得 <code>P<sup>+</sup> = [(P<sup>−</sup>)<sup>−1</sup> + H<sup>T</sup> R<sup>−1</sup> H]<sup>−1</sup> = P<sup>−</sup> − P<sup>−</sup> H<sup>T</sup> (R + H P<sup>−</sup> H<sup>T</sup>)<sup>−1</sup> H P<sup>−</sup> = (I − K H) P<sup>−</sup></code>；两边右乘 <code>H<sup>T</sup> R<sup>−1</sup></code> 并代入 <code>P<sup>−</sup> H<sup>T</sup> = K (H P<sup>−</sup> H<sup>T</sup> + R)</code> 化简得 <code>P<sup>+</sup> H<sup>T</sup> R<sup>−1</sup> = K</code>。将其代回法方程解 <code>x̂<sup>+</sup> = P<sup>+</sup> [(P<sup>−</sup>)<sup>−1</sup> x̂<sup>−</sup> + H<sup>T</sup> R<sup>−1</sup> z] = (I − K H) x̂<sup>−</sup> + K z</code>，从而把 <code>n × n</code> 维矩阵求逆转化为低维测量空间 <code>m × m</code> 求逆。</p>
+          <summary>展开代数验证：由 Sherman-Morrison-Woodbury 引理连接信息形式与标准卡尔曼形式</summary>
+          <p>对 MAP 目标求梯度令为零，得信息形式法方程 <code>[(P<sub>k</sub><sup>−</sup>)<sup>−1</sup> + H<sup>T</sup> R<sup>−1</sup> H] x̂<sub>k</sub><sup>+</sup> = (P<sub>k</sub><sup>−</sup>)<sup>−1</sup> x̂<sub>k</sub><sup>−</sup> + H<sup>T</sup> R<sup>−1</sup> z<sub>k</sub></code>。在 <code>P<sup>−</sup> ≻ 0, R ≻ 0</code> 下应用矩阵求逆恒等式 <code>(M<sup>−1</sup> + U C<sup>−1</sup> V)<sup>−1</sup> = M − M U (C + V M U)<sup>−1</sup> V M</code> 得 <code>P<sup>+</sup> = P<sup>−</sup> − P<sup>−</sup> H<sup>T</sup> (R + H P<sup>−</sup> H<sup>T</sup>)<sup>−1</sup> H P<sup>−</sup> = (I − K H) P<sup>−</sup></code>；右乘 <code>H<sup>T</sup> R<sup>−1</sup></code> 并代入 <code>P<sup>−</sup> H<sup>T</sup> = K (H P<sup>−</sup> H<sup>T</sup> + R)</code> 化简即得 <code>P<sup>+</sup> H<sup>T</sup> R<sup>−1</sup> = K</code>，从而把 <code>n × n</code> 求逆转化为低维观测空间 <code>m × m</code> 求逆。</p>
         </details>
       </section>
 
       <!-- ==================== SECTION 5 ==================== -->
-      <section class="card" id="sec-applications">
-        <h2>5. 数值实现细节与方法拓展</h2>
+      <section class="card" id="sec-implementation">
+        <h2>5. 数值稳定实现、1 kHz 仿真与方法拓展</h2>
 
-        <h3>5.1 单精度浮点稳定性、噪声定标与 1 kHz 关节实验</h3>
-        <p>将卡尔曼滤波部署至嵌入式或机器人实时控制进程时，数值实现与参数整定需注意以下三个关键环节：</p>
-        <ol>
-          <li><strong>采用 Joseph 对称平方和更新防止单精度失正定</strong>：第 4.3 节的简写式 <code>(I − K H) P<sup>−</sup></code> 属于大数相减且破坏矩阵对称性。在 <code>IEEE-754 float32</code>（24 位有效尾数）下实测：取冷启动先验 <code>P<sup>−</sup> = diag(3 × 10<sup>7</sup>, 1.0)</code>、<code>H = [1, 1]</code>、<code>R = 10<sup>−4</sup></code>，因浮点尾数舍入令 <code>K<sub>1</sub> = 1.0</code>，简写式算得 <code>P<sub>naive</sub><sup>+</sup> = [[0, −1], [−1, 1]]</code>，<strong>最小特征值跌至负数 <code>λ<sub>min</sub> = −0.6180</code> 丧失正定性</strong>；而同精度下使用第 4.2 节的 Joseph 式 <code>(I − KH)P<sup>−</sup>(I − KH)<sup>T</sup> + K R K<sup>T</sup></code>（两项半正定 Gram 矩阵相加），算得特征值 <code>[+5.00 × 10<sup>−5</sup>, +2.00005]</code>，无条件保持对称正定。多维观测求 <code>S<sub>k</sub><sup>−1</sup></code> 时应统一采用 Cholesky 分解回代。</li>
-          <li><strong>物理谱定标与归一化新息平方 <code>NIS<sub>k</sub> = ỹ<sub>k</sub><sup>T</sup> S<sub>k</sub><sup>−1</sup> ỹ<sub>k</sub></code> 在线监控</strong>：测量方差 <code>R</code> 直接由传感器静置采样方差加量化方差确定；过程协方差 <code>Q</code> 按第 2.2 节由连续加速度或扰动变化率谱强度积分生成（保留非对角耦合项）。由第 4.3 节新息白化性质，正常运行时 <code>NIS<sub>k</sub></code> 服从自由度为 <code>m</code> 的卡方分布（均值 <code>≈ m</code>）：若滑动均值远大于 <code>m</code>，表明 <code>Q</code> 设得过小导致协方差过早坍缩拒收新测量（假收敛）；若单拍 <code>NIS<sub>k</sub></code> 突增超过卡方阈值（如单维 <code>5σ</code> 门限 <code>25.0</code>），可判定为通信野值并跳过该拍测量更新。</li>
-          <li><strong>1 kHz 旋转关节测速与未知外负载冲击实验</strong>：将第 2 章关节扩展为三维扰动增广观测器 <code>[θ<sub>k</sub>, ω<sub>k</sub>, τ<sub>d,k</sub>]<sup>T</sup></code>，跟踪 <code>3.5 Hz + 9.0 Hz</code> 复合摆动轨迹，在 <code>t ∈ [0.38, 0.72] s</code> 施加控制器未知的 <code>−6.5 N·m</code> 外部负载冲击，并在 <code>t = 0.820 s</code> 注入 <code>+0.28 rad</code> 编码器单帧飞点。在本机（<code>i7-13700KF</code>）编译下方零动态内存分配 <code>C++17 (-O3)</code> 实现，<strong>单步中位耗时仅 <code>17.35 ns</code></strong>（<code>29</code> 关节并行仅占 <code>0.50 μs</code>，较 Python <code>NumPy</code> 循环的 <code>7.32 μs</code> 快 <code>420×</code>）：</li>
-        </ol>
+        <h3>5.1 数值稳定性与一致性检验：Joseph 形式与 NIS 门控的适用边界</h3>
+        <p>把第 4 章方程写进 <code>1 kHz</code> 实时控制环时，需把握两个关键数值细节及其边界：</p>
+        <ul>
+          <li><strong>采用 Joseph 形式抑制减法抵消（及其浮点限制）</strong>：简写式 <code>(I − K H) P<sup>−</sup></code> 属于相近大数相减，在病态冷启动或低精度算术下易破坏对称性甚至产生负特征值。作为数值对照实验，在 <code>IEEE-754 float32</code> 下取 <code>P<sup>−</sup> = diag(3 × 10<sup>7</sup>, 1.0)</code>、<code>H = [1, 1]</code>、<code>R = 10<sup>−4</sup></code>：简写式最小特征值跌至负数 <strong><code>λ<sub>min</sub> = −0.6180</code></strong>；而同精度下使用 Joseph 形式 <code>(I − K H) P<sup>−</sup> (I − K H)<sup>T</sup> + K R K<sup>T</sup></code>，实测特征值为 <strong><code>[+5.00 × 10<sup>−5</sup>, +2.00005]</code></strong>。需注意：精确算术下，Joseph 形式由两项对称半正定项相加，保证<strong>对称半正定（<code>⪰ 0</code>）</strong>（仅当 <code>P<sup>−</sup> ≻ 0</code> 或 <code>K R K<sup>T</sup></code> 补齐零空间时才严格正定）；且在极端病态的有限精度浮点下，微小舍入仍可能引入不对称，工程中常辅以显式对称化 <code>P ← ½(P + P<sup>T</sup>)</code>，而在超高条件数场景（如单精度长航时惯导）则应改用平方根滤波（<code>SR-KF / UD</code> 分解）。下文实时 C++17 代码统一采用 <strong><code>double</code>（<code>IEEE-754 float64</code>）+ Joseph 形式</strong>。</li>
+          <li><strong>用 <code>NIS<sub>k</sub> = ỹ<sub>k</sub><sup>T</sup> S<sub>k</sub><sup>−1</sup> ỹ<sub>k</sub></code> 做异常监测与门控（注意选择偏差与多根因）</strong>：在线性高斯且模型匹配的原假设下，<code>NIS<sub>k</sub> ∼ χ<sup>2</sup>(m)</code>（本例 <code>m = 1</code>，<code>5σ</code> 阈值 <code>γ = 25.0</code>）。单拍超限可拦截编码器通信飞点；但须警惕两点边界：① <strong>门控选择偏差</strong>：硬截断右尾会令通过门控样本的经验均值略低于 <code>m</code>，且若门限过紧，真实的突发机械碰撞或大阶跃负载也可能被误判为野值而锁死更新；② <strong><code>NIS ≫ m</code> 存在多种根因</strong>：滑动均值持续偏高不仅可能源于 <code>Q</code> 设得过小（协方差过早坍缩），也可能源于 <code>R</code> 低估、未建模恒定外力矩/零偏、惯量/阻尼参数失配或传感器通信延迟，排查时须结合残差偏置与频谱区分。</li>
+        </ul>
+
+        <h3>5.2 1 kHz 独立干净/飞点仿真对比与双精度 C++17 核心代码</h3>
+        <p>使用第 2 章完全相同的二维关节模型（<code>J = 0.045</code>、<code>b = 0.15</code>、<code>Q = G σ<sub>a</sub><sup>2</sup> G<sup>T</sup></code>，<code>seed = 42</code>，<code>N = 1000</code> 拍），令关节从静止起动跟踪 <code>3.5 Hz + 9.0 Hz</code> 复合摆动轨迹。为避免单次污染轨迹的残余拖尾影响“无飞点”评估，我们在<strong>两套独立序列</strong>上分别运行各算法：<strong>干净序列</strong>（无飞点）与<strong>污染序列</strong>（同一干净序列副本在第 <code>k = 820</code> 拍注入 <code>+0.28 rad</code> 单帧飞点）；全部算法统一从同一初态启动，RMSE 与均值 NIS 统一在预热后窗口 <code>k = 50..999</code>（<code>t ∈ [0.050, 0.999] s</code>）统计，飞点峰值误差统一在 <code>k = 818..839</code> 统计，延迟由干净序列 <code>k = 50..999</code> 的离散互相关峰值偏移测得（分辨率 <code>±1 ms</code>）。所有结果可由归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_kalman_guide.py"><code>scripts/reproduce_kalman_guide.py</code></a> 一键复现：</p>
 
         <div class="plot-wrap">
-          <svg class="plot-svg" viewBox="0 0 850 314" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="1kHz关节测速与未知外部冲击力矩卡尔曼观测实测对比">
-  <text x="226" y="20" text-anchor="middle" font-size="11.4" font-weight="600" fill="var(--text)">(a) 1 kHz 关节角速度估计：低通滞后 vs 增广 KF 零滞后抗野值</text>
-  <text x="50" y="38" font-size="9.4" fill="#d97706">— 25Hz 低通 (滞后 10ms, RMSE 3.86)</text>
-  <text x="226" y="38" font-size="9.5" font-weight="600" fill="#0284c7">— 3维增广 KF (0ms, RMSE 0.13)</text>
-  <rect x="50" y="56" width="352" height="210" fill="var(--code-bg)" stroke="var(--border)" />
-  <line x1="50" y1="236.0" x2="402" y2="236.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="44" y="239.5" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">-15</text>
-  <line x1="50" y1="211.0" x2="402" y2="211.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="44" y="214.5" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">-10</text>
-  <line x1="50" y1="186.0" x2="402" y2="186.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="44" y="189.5" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">-5</text>
-  <line x1="50" y1="161.0" x2="402" y2="161.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="44" y="164.5" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">0</text>
-  <line x1="50" y1="136.0" x2="402" y2="136.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="44" y="139.5" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">5</text>
-  <line x1="50" y1="111.0" x2="402" y2="111.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="44" y="114.5" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">10</text>
-  <line x1="50" y1="86.0" x2="402" y2="86.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="44" y="89.5" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">15</text>
-  <text x="73.5" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">0.2s</text>
-  <text x="167.3" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">0.4s</text>
-  <text x="261.2" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">0.6s</text>
-  <text x="355.1" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">0.8s</text>
-  <polyline points="50.0,207.0 50.9,208.9 51.9,222.4 52.8,224.3 53.8,220.4 54.7,237.7 55.6,235.8 56.6,233.9 57.5,247.3 58.4,247.3 59.4,258.8 60.3,243.5 61.3,255.0 62.2,239.6 63.1,256.9 64.1,255.0 65.0,245.4 66.0,239.6 66.9,247.3 67.8,233.9 68.8,237.7 69.7,228.1 70.7,222.4 71.6,216.6 72.5,205.1 73.5,208.9 74.4,197.4 75.3,195.5 76.3,189.8 77.2,182.1 78.2,172.5 79.1,168.7 80.0,166.8 81.0,138.0 81.9,139.9 82.9,134.2 83.8,134.2 84.7,128.4 85.7,115.0 86.6,120.7 87.5,105.4 88.5,113.1 89.4,107.3 90.4,93.9 91.3,95.8 92.2,107.3 93.2,95.8 94.1,93.9 95.1,93.9 96.0,95.8 96.9,95.8 97.9,105.4 98.8,99.6 99.7,103.5 100.7,113.1 101.6,103.5 102.6,111.1 103.5,120.7 104.4,113.1 105.4,128.4 106.3,126.5 107.3,139.9 108.2,138.0 109.1,130.3 110.1,136.1 111.0,138.0 112.0,141.8 112.9,145.7 113.8,143.7 114.8,149.5 115.7,138.0 116.6,145.7 117.6,143.7 118.5,147.6 119.5,143.7 120.4,136.1 121.3,141.8 122.3,138.0 123.2,134.2 124.2,132.2 125.1,130.3 126.0,128.4 127.0,115.0 127.9,128.4 128.8,126.5 129.8,111.1 130.7,109.2 131.7,109.2 132.6,101.6 133.5,93.9 134.5,99.6 135.4,93.9 136.4,93.9 137.3,101.6 138.2,88.1 139.2,84.3 140.1,99.6 141.1,92.0 142.0,97.7 142.9,99.6 143.9,99.6 144.8,111.1 145.7,107.3 146.7,107.3 147.6,120.7 148.6,128.4 149.5,134.2 150.4,132.2 151.4,139.9 152.3,143.7 153.3,151.4 154.2,162.9 155.1,161.0 156.1,172.5 157.0,184.0 157.9,197.4 158.9,208.9 159.8,207.0 160.8,212.8 161.7,228.1 162.6,226.2 163.6,231.9 164.5,237.7 165.5,245.4 166.4,253.0 167.3,231.9 168.3,255.0 169.2,255.0 170.1,243.5 171.1,262.6 172.0,266.0 173.0,247.3 173.9,253.0 174.8,255.0 175.8,241.5 176.7,255.0 177.7,239.6 178.6,233.9 179.5,233.9 180.5,231.9 181.4,216.6 182.4,208.9 183.3,222.4 184.2,203.2 185.2,205.1 186.1,197.4 187.0,203.2 188.0,189.8 188.9,182.1 189.9,176.3 190.8,174.4 191.7,172.5 192.7,159.1 193.6,176.3 194.6,168.7 195.5,166.8 196.4,172.5 197.4,162.9 198.3,155.2 199.2,166.8 200.2,170.6 201.1,174.4 202.1,176.3 203.0,174.4 203.9,174.4 204.9,182.1 205.8,182.1 206.8,176.3 207.7,193.6 208.6,191.7 209.6,191.7 210.5,197.4 211.5,203.2 212.4,193.6 213.3,205.1 214.3,197.4 215.2,201.3 216.1,207.0 217.1,195.5 218.0,199.3 219.0,205.1 219.9,199.3 220.8,195.5 221.8,193.6 222.7,191.7 223.7,184.0 224.6,180.2 225.5,182.1 226.5,172.5 227.4,159.1 228.3,162.9 229.3,145.7 230.2,149.5 231.2,145.7 232.1,130.3 233.0,126.5 234.0,126.5 234.9,124.6 235.9,115.0 236.8,101.6 237.7,99.6 238.7,88.1 239.6,82.4 240.5,84.3 241.5,69.0 242.4,70.9 243.4,67.0 244.3,65.1 245.2,74.7 246.2,65.1 247.1,57.5 248.1,65.1 249.0,63.2 249.9,63.2 250.9,59.4 251.8,72.8 252.8,78.5 253.7,78.5 254.6,76.6 255.6,86.2 256.5,84.3 257.4,101.6 258.4,92.0 259.3,105.4 260.3,111.1 261.2,101.6 262.1,118.8 263.1,134.2 264.0,134.2 265.0,147.6 265.9,141.8 266.8,145.7 267.8,149.5 268.7,159.1 269.6,161.0 270.6,172.5 271.5,170.6 272.5,178.3 273.4,182.1 274.3,180.2 275.3,180.2 276.2,187.8 277.2,172.5 278.1,182.1 279.0,172.5 280.0,162.9 280.9,170.6 281.9,185.9 282.8,164.8 283.7,174.4 284.7,166.8 285.6,164.8 286.5,170.6 287.5,162.9 288.4,153.3 289.4,155.2 290.3,153.3 291.2,145.7 292.2,153.3 293.1,151.4 294.1,153.3 295.0,153.3 295.9,143.7 296.9,149.5 297.8,153.3 298.7,162.9 299.7,153.3 300.6,151.4 301.6,151.4 302.5,162.9 303.4,166.8 304.4,168.7 305.3,178.3 306.3,174.4 307.2,182.1 308.1,185.9 309.1,195.5 310.0,197.4 310.9,195.5 311.9,214.7 312.8,216.6 313.8,218.5 314.7,226.2 315.6,239.6 316.6,233.9 317.5,235.8 318.5,239.6 319.4,247.3 320.3,253.0 321.3,260.7 322.2,247.3 323.2,264.5 324.1,255.0 325.0,249.2 326.0,258.8 326.9,253.0 327.8,245.4 328.8,239.6 329.7,237.7 330.7,241.5 331.6,226.2 332.5,228.1 333.5,214.7 334.4,208.9 335.4,201.3 336.3,208.9 337.2,199.3 338.2,184.0 339.1,182.1 340.0,172.5 341.0,170.6 341.9,164.8 342.9,164.8 343.8,151.4 344.7,143.7 345.7,138.0 346.6,132.2 347.6,124.6 348.5,116.9 349.4,136.1 350.4,115.0 351.3,113.1 352.3,116.9 353.2,118.8 354.1,116.9 355.1,115.0 356.0,109.2 356.9,113.1 357.9,120.7 358.8,111.1 359.8,116.9 360.7,118.8 361.6,128.4 362.6,128.4 363.0,128.4 363.5,115.0 364.0,132.2 364.5,56.0 364.9,266.0 365.4,132.2 365.9,139.9 366.3,136.1 366.8,138.0 367.3,147.6 367.7,136.1 368.2,141.8 368.7,145.7 369.1,149.5 369.6,145.7 370.1,139.9 370.6,153.3 371.0,147.6 372.0,162.9 372.9,155.2 373.8,151.4 374.8,147.6 375.7,155.2 376.7,159.1 377.6,161.0 378.5,147.6 379.5,134.2 380.4,151.4 381.3,139.9 382.3,141.8 383.2,143.7 384.2,141.8 385.1,128.4 386.0,130.3 387.0,122.7 387.9,116.9 388.9,103.5 389.8,107.3 390.7,109.2 391.7,99.6 392.6,95.8 393.6,93.9 394.5,86.2 395.4,88.1 396.4,82.4 397.3,74.7 398.2,72.8 399.2,80.5 400.1,84.3 401.1,84.3 402.0,72.8" fill="none" stroke="#94a3b8" stroke-width="0.9" opacity="0.45" />
-  <polyline points="50.0,212.2 50.9,217.0 51.9,221.8 52.8,226.4 53.8,230.8 54.7,234.9 55.6,238.6 56.6,242.0 57.5,244.9 58.4,247.3 59.4,249.1 60.3,250.4 61.3,251.1 62.2,251.2 63.1,250.6 64.1,249.4 65.0,247.6 66.0,245.1 66.9,242.0 67.8,238.2 68.8,234.0 69.7,229.1 70.7,223.8 71.6,218.1 72.5,211.9 73.5,205.4 74.4,198.6 75.3,191.6 76.3,184.4 77.2,177.1 78.2,169.8 79.1,162.6 80.0,155.4 81.0,148.5 81.9,141.8 82.9,135.4 83.8,129.3 84.7,123.6 85.7,118.4 86.6,113.7 87.5,109.5 88.5,105.9 89.4,102.8 90.4,100.3 91.3,98.4 92.2,97.1 93.2,96.3 94.1,96.1 95.1,96.5 96.0,97.4 96.9,98.8 97.9,100.6 98.8,102.8 99.7,105.4 100.7,108.2 101.6,111.3 102.6,114.6 103.5,118.0 104.4,121.4 105.4,124.9 106.3,128.3 107.3,131.6 108.2,134.7 109.1,137.6 110.1,140.2 111.0,142.5 112.0,144.5 112.9,146.1 113.8,147.3 114.8,148.0 115.7,148.3 116.6,148.2 117.6,147.6 118.5,146.6 119.5,145.1 120.4,143.3 121.3,141.1 122.3,138.5 123.2,135.6 124.2,132.5 125.1,129.1 126.0,125.6 127.0,121.9 127.9,118.3 128.8,114.6 129.8,111.0 130.7,107.5 131.7,104.2 132.6,101.2 133.5,98.5 134.5,96.1 135.4,94.1 136.4,92.6 137.3,91.6 138.2,91.1 139.2,91.1 140.1,91.8 141.1,93.0 142.0,94.8 142.9,97.2 143.9,100.2 144.8,103.8 145.7,108.0 146.7,112.7 147.6,117.9 148.6,123.5 149.5,129.6 150.4,136.0 151.4,142.7 152.3,149.7 153.3,156.9 154.2,164.2 155.1,171.5 156.1,178.9 157.0,186.2 157.9,193.3 158.9,200.3 159.8,207.5 160.8,214.7 161.7,221.8 162.6,228.2 163.6,234.0 164.5,239.1 165.5,243.4 166.4,247.1 167.3,250.1 168.3,252.3 169.2,253.9 170.1,254.7 171.1,254.8 172.0,254.3 173.0,253.2 173.9,251.4 174.8,249.1 175.8,246.3 176.7,242.9 177.7,239.2 178.6,235.1 179.5,230.8 180.5,226.2 181.4,221.4 182.4,216.5 183.3,211.6 184.2,206.7 185.2,201.9 186.1,197.2 187.0,192.7 188.0,188.5 188.9,184.6 189.9,181.0 190.8,177.8 191.7,175.0 192.7,172.7 193.6,170.8 194.6,169.3 195.5,168.4 196.4,167.9 197.4,167.9 198.3,168.3 199.2,169.1 200.2,170.3 201.1,171.8 202.1,173.7 203.0,175.8 203.9,178.2 204.9,180.7 205.8,183.4 206.8,186.1 207.7,188.7 208.6,191.4 209.6,193.9 210.5,196.2 211.5,198.3 212.4,200.1 213.3,201.6 214.3,202.6 215.2,203.3 216.1,203.5 217.1,203.2 218.0,202.4 219.0,201.1 219.9,199.2 220.8,196.8 221.8,193.8 222.7,190.3 223.7,186.3 224.6,181.9 225.5,176.9 226.5,171.6 227.4,165.8 228.3,159.8 229.3,153.4 230.2,146.9 231.2,140.2 232.1,133.4 233.0,126.6 234.0,119.8 234.9,113.2 235.9,106.7 236.8,100.4 237.7,94.5 238.7,88.9 239.6,83.7 240.5,79.0 241.5,74.8 242.4,71.2 243.4,68.1 244.3,65.7 245.2,63.9 246.2,62.8 247.1,62.3 248.1,62.5 249.0,63.3 249.9,64.8 250.9,66.9 251.8,69.6 252.8,72.8 253.7,76.6 254.6,80.8 255.6,85.5 256.5,90.5 257.4,95.8 258.4,101.4 259.3,107.2 260.3,113.1 261.2,119.0 262.1,124.9 263.1,130.8 264.0,136.5 265.0,142.0 265.9,147.2 266.8,152.2 267.8,156.8 268.7,161.1 269.6,164.9 270.6,168.3 271.5,171.2 272.5,173.6 273.4,175.5 274.3,176.9 275.3,177.8 276.2,178.2 277.2,178.2 278.1,177.7 279.0,176.9 280.0,175.6 280.9,174.1 281.9,172.2 282.8,170.1 283.7,167.9 284.7,165.5 285.6,163.1 286.5,160.6 287.5,158.2 288.4,155.9 289.4,153.8 290.3,151.9 291.2,150.3 292.2,149.0 293.1,148.0 294.1,147.4 295.0,147.3 295.9,147.6 296.9,148.4 297.8,149.7 298.7,151.4 299.7,153.7 300.6,156.4 301.6,159.7 302.5,163.3 303.4,167.4 304.4,171.8 305.3,176.7 306.3,181.8 307.2,187.1 308.1,192.6 309.1,198.3 310.0,204.1 310.9,209.9 311.9,215.6 312.8,221.2 313.8,226.6 314.7,231.8 315.6,236.6 316.6,240.5 317.5,243.7 318.5,246.2 319.4,248.4 320.3,250.1 321.3,251.5 322.2,252.3 323.2,252.6 324.1,252.4 325.0,251.6 326.0,250.2 326.9,248.3 327.8,245.7 328.8,242.6 329.7,238.9 330.7,234.8 331.6,230.1 332.5,225.0 333.5,219.5 334.4,213.7 335.4,207.5 336.3,201.2 337.2,194.7 338.2,188.0 339.1,181.4 340.0,174.7 341.0,168.2 341.9,161.8 342.9,155.6 343.8,149.7 344.7,144.1 345.7,138.8 346.6,134.0 347.6,129.6 348.5,125.8 349.4,122.4 350.4,119.5 351.3,117.2 352.3,115.5 353.2,114.2 354.1,113.6 355.1,113.4 356.0,113.7 356.9,114.5 357.9,115.7 358.8,117.3 359.8,119.3 360.7,121.5 361.6,124.0 362.6,126.7 363.0,128.1 363.5,129.5 364.0,131.0 364.5,132.4 364.9,133.9 365.4,135.3 365.9,136.8 366.3,138.2 366.8,139.6 367.3,141.0 367.7,142.3 368.2,143.6 368.7,144.8 369.1,146.0 369.6,147.1 370.1,148.1 370.6,149.1 371.0,150.0 372.0,151.5 372.9,152.6 373.8,153.4 374.8,153.7 375.7,153.5 376.7,152.9 377.6,151.9 378.5,150.3 379.5,148.4 380.4,146.0 381.3,143.2 382.3,140.0 383.2,136.5 384.2,132.7 385.1,128.7 386.0,124.4 387.0,120.1 387.9,115.6 388.9,111.1 389.8,106.6 390.7,102.2 391.7,98.0 392.6,94.0 393.6,90.3 394.5,86.9 395.4,83.9 396.4,81.4 397.3,79.3 398.2,77.8 399.2,76.8 400.1,76.4 401.1,76.6 402.0,77.4" fill="none" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="3,2" />
-  <polyline points="50.0,189.0 50.9,193.4 51.9,198.0 52.8,202.9 53.8,207.7 54.7,212.5 55.6,217.3 56.6,222.0 57.5,226.5 58.4,231.0 59.4,235.1 60.3,238.8 61.3,241.8 62.2,244.7 63.1,246.9 64.1,248.7 65.0,249.9 66.0,250.5 66.9,250.6 67.8,250.0 68.8,248.7 69.7,246.8 70.7,244.3 71.6,241.1 72.5,237.4 73.5,233.0 74.4,228.2 75.3,222.8 76.3,216.9 77.2,210.9 78.2,204.4 79.1,197.4 80.0,190.3 81.0,183.3 81.9,176.0 82.9,168.9 83.8,161.8 84.7,154.7 85.7,147.9 86.6,141.3 87.5,134.9 88.5,128.8 89.4,123.3 90.4,118.1 91.3,113.5 92.2,109.3 93.2,105.7 94.1,102.6 95.1,100.0 96.0,98.2 96.9,96.9 97.9,96.1 98.8,96.1 99.7,96.4 100.7,97.4 101.6,98.9 102.6,100.7 103.5,103.0 104.4,105.6 105.4,108.4 106.3,111.4 107.3,114.6 108.2,118.0 109.1,121.5 110.1,124.8 111.0,128.1 112.0,131.3 112.9,134.4 113.8,137.3 114.8,140.0 115.7,142.3 116.6,144.3 117.6,145.8 118.5,146.8 119.5,147.7 120.4,148.0 121.3,147.8 122.3,147.3 123.2,146.2 124.2,144.8 125.1,143.0 126.0,140.7 127.0,138.2 127.9,135.2 128.8,132.0 129.8,128.8 130.7,125.4 131.7,121.8 132.6,118.1 133.5,114.4 134.5,110.7 135.4,107.4 136.4,104.2 137.3,101.3 138.2,98.7 139.2,96.5 140.1,94.6 141.1,93.1 142.0,92.1 142.9,91.7 143.9,91.9 144.8,92.5 145.7,93.8 146.7,95.7 147.6,98.2 148.6,101.3 149.5,105.0 150.4,109.3 151.4,114.0 152.3,119.0 153.3,124.7 154.2,130.7 155.1,137.0 156.1,143.7 157.0,150.7 157.9,157.9 158.9,165.2 159.8,172.6 160.8,179.9 161.7,187.2 162.6,194.5 163.6,201.6 164.5,208.7 165.5,215.5 166.4,222.0 167.3,228.3 168.3,233.7 169.2,238.7 170.1,243.1 171.1,246.8 172.0,250.0 173.0,252.5 173.9,254.1 174.8,255.0 175.8,255.1 176.7,254.3 177.7,252.9 178.6,251.0 179.5,248.6 180.5,245.8 181.4,242.6 182.4,238.9 183.3,234.7 184.2,230.5 185.2,226.0 186.1,221.3 187.0,216.1 188.0,211.2 188.9,206.4 189.9,201.7 190.8,197.1 191.7,192.7 192.7,188.4 193.6,184.3 194.6,180.9 195.5,177.7 196.4,175.0 197.4,172.8 198.3,171.0 199.2,169.5 200.2,168.6 201.1,168.1 202.1,168.0 203.0,168.3 203.9,169.0 204.9,170.2 205.8,171.9 206.8,173.8 207.7,175.9 208.6,178.3 209.6,180.8 210.5,183.3 211.5,186.0 212.4,188.7 213.3,191.2 214.3,193.7 215.2,195.7 216.1,197.8 217.1,199.7 218.0,201.0 219.0,202.0 219.9,202.6 220.8,202.8 221.8,202.5 222.7,201.6 223.7,200.2 224.6,198.2 225.5,195.8 226.5,192.8 227.4,189.4 228.3,185.4 229.3,180.9 230.2,175.7 231.2,170.3 232.1,164.7 233.0,158.7 234.0,152.4 234.9,145.8 235.9,139.2 236.8,132.5 237.7,125.7 238.7,119.0 239.6,112.5 240.5,106.1 241.5,100.0 242.4,94.2 243.4,88.7 244.3,83.5 245.2,78.7 246.2,74.6 247.1,71.0 248.1,67.9 249.0,65.6 249.9,64.0 250.9,63.1 251.8,62.6 252.8,62.9 253.7,63.8 254.6,65.2 255.6,67.2 256.5,70.1 257.4,73.4 258.4,77.1 259.3,81.3 260.3,86.0 261.2,91.2 262.1,96.5 263.1,102.0 264.0,107.9 265.0,113.7 265.9,119.7 266.8,125.7 267.8,131.6 268.7,137.2 269.6,142.6 270.6,147.6 271.5,152.5 272.5,157.0 273.4,161.2 274.3,165.1 275.3,168.5 276.2,171.4 277.2,173.8 278.1,175.6 279.0,177.0 280.0,178.0 280.9,178.4 281.9,178.1 282.8,177.7 283.7,176.8 284.7,175.5 285.6,174.0 286.5,172.2 287.5,170.2 288.4,167.9 289.4,165.5 290.3,163.1 291.2,160.8 292.2,158.4 293.1,156.2 294.1,154.0 295.0,152.2 295.9,150.7 296.9,149.5 297.8,148.6 298.7,148.1 299.7,148.2 300.6,148.6 301.6,149.4 302.5,150.6 303.4,152.3 304.4,154.5 305.3,157.0 306.3,160.4 307.2,164.2 308.1,168.2 309.1,172.7 310.0,177.6 310.9,182.7 311.9,187.9 312.8,193.4 313.8,199.1 314.7,204.7 315.6,210.3 316.6,216.0 317.5,221.6 318.5,226.8 319.4,231.6 320.3,235.9 321.3,239.8 322.2,243.4 323.2,246.2 324.1,248.7 325.0,250.5 326.0,251.7 326.9,252.4 327.8,252.5 328.8,252.1 329.7,251.1 330.7,249.4 331.6,247.4 332.5,244.9 333.5,241.8 334.4,238.1 335.4,233.9 336.3,229.1 337.2,224.0 338.2,218.6 339.1,212.8 340.0,206.7 341.0,200.4 341.9,193.9 342.9,187.2 343.8,180.6 344.7,174.0 345.7,167.5 346.6,161.3 347.6,155.1 348.5,149.1 349.4,143.4 350.4,138.4 351.3,133.8 352.3,129.5 353.2,125.4 354.1,121.9 355.1,119.2 356.0,117.0 356.9,115.2 357.9,113.9 358.8,113.5 359.8,113.4 360.7,113.8 361.6,114.5 362.6,115.8 363.0,116.7 363.5,117.6 364.0,118.4 364.5,111.5 364.9,98.8 365.4,97.2 365.9,104.4 366.3,110.9 366.8,116.8 367.3,121.9 367.7,126.5 368.2,130.5 368.7,134.0 369.1,137.0 369.6,139.6 370.1,141.8 370.6,143.7 371.0,145.3 372.0,147.9 372.9,149.8 373.8,151.3 374.8,152.3 375.7,152.9 376.7,153.3 377.6,153.7 378.5,154.0 379.5,153.9 380.4,153.2 381.3,152.3 382.3,151.0 383.2,149.4 384.2,147.5 385.1,145.2 386.0,142.4 387.0,139.4 387.9,136.1 388.9,132.3 389.8,128.2 390.7,123.9 391.7,119.5 392.6,115.0 393.6,110.5 394.5,106.1 395.4,102.0 396.4,98.0 397.3,94.1 398.2,90.5 399.2,87.1 400.1,84.1 401.1,81.7 402.0,79.7" fill="none" stroke="#d97706" stroke-width="1.8" />
-  <polyline points="50.0,212.3 50.9,216.5 51.9,221.7 52.8,226.8 53.8,230.3 54.7,234.8 55.6,238.2 56.6,241.2 57.5,244.9 58.4,248.0 59.4,250.3 60.3,250.2 61.3,250.2 62.2,250.8 63.1,249.7 64.1,249.2 65.0,246.9 66.0,245.1 66.9,242.9 67.8,237.9 68.8,234.0 69.7,229.1 70.7,224.0 71.6,217.7 72.5,211.6 73.5,204.8 74.4,198.7 75.3,191.2 76.3,184.0 77.2,178.0 78.2,169.7 79.1,161.3 80.0,155.3 81.0,148.0 81.9,141.7 82.9,136.0 83.8,130.3 84.7,124.0 85.7,118.9 86.6,114.6 87.5,109.1 88.5,106.3 89.4,102.8 90.4,100.2 91.3,98.7 92.2,97.7 93.2,96.1 94.1,95.3 95.1,96.0 96.0,97.4 96.9,98.4 97.9,100.9 98.8,103.0 99.7,105.2 100.7,108.9 101.6,111.4 102.6,115.3 103.5,118.4 104.4,121.7 105.4,124.7 106.3,127.6 107.3,131.9 108.2,134.9 109.1,137.4 110.1,139.7 111.0,141.8 112.0,143.8 112.9,146.2 113.8,147.6 114.8,148.7 115.7,148.3 116.6,148.6 117.6,146.9 118.5,146.2 119.5,145.4 120.4,143.1 121.3,141.6 122.3,138.7 123.2,135.4 124.2,132.7 125.1,129.2 126.0,125.9 127.0,121.9 127.9,117.8 128.8,114.8 129.8,111.1 130.7,108.1 131.7,104.6 132.6,101.0 133.5,97.7 134.5,95.5 135.4,94.3 136.4,92.9 137.3,92.3 138.2,91.4 139.2,91.7 140.1,92.2 141.1,92.5 142.0,95.0 142.9,97.1 143.9,100.8 144.8,104.0 145.7,108.0 146.7,112.9 147.6,118.5 148.6,123.8 149.5,130.3 150.4,136.8 151.4,142.6 152.3,149.1 153.3,156.8 154.2,163.5 155.1,170.4 156.1,178.7 157.0,186.4 157.9,193.9 158.9,200.8 159.8,207.1 160.8,213.4 161.7,220.2 162.6,225.3 163.6,231.1 164.5,237.2 165.5,242.0 166.4,246.7 167.3,249.8 168.3,252.3 169.2,253.8 170.1,254.3 171.1,255.4 172.0,256.0 173.0,254.0 173.9,252.6 174.8,249.5 175.8,245.7 176.7,241.7 177.7,237.3 178.6,233.6 179.5,230.1 180.5,226.5 181.4,222.0 182.4,216.9 183.3,212.0 184.2,206.9 185.2,203.0 186.1,197.1 187.0,191.8 188.0,187.8 188.9,184.4 189.9,181.4 190.8,178.2 191.7,175.2 192.7,171.3 193.6,170.8 194.6,169.1 195.5,168.3 196.4,168.0 197.4,168.3 198.3,168.5 199.2,169.0 200.2,170.5 201.1,171.5 202.1,173.4 203.0,175.2 203.9,177.1 204.9,180.8 205.8,183.6 206.8,186.6 207.7,189.1 208.6,191.5 209.6,193.9 210.5,196.1 211.5,198.6 212.4,200.1 213.3,201.4 214.3,202.1 215.2,201.9 216.1,203.8 217.1,203.0 218.0,202.4 219.0,201.2 219.9,199.0 220.8,197.3 221.8,193.9 222.7,190.0 223.7,185.9 224.6,181.7 225.5,177.3 226.5,171.3 227.4,166.0 228.3,160.2 229.3,152.8 230.2,145.6 231.2,140.1 232.1,133.3 233.0,127.4 234.0,119.6 234.9,113.7 235.9,107.2 236.8,100.7 237.7,94.4 238.7,88.6 239.6,84.3 240.5,79.5 241.5,75.2 242.4,71.9 243.4,68.4 244.3,65.4 245.2,63.4 246.2,62.3 247.1,61.7 248.1,62.5 249.0,63.6 249.9,65.7 250.9,67.4 251.8,70.3 252.8,73.6 253.7,76.5 254.6,80.1 255.6,84.7 256.5,91.4 257.4,96.1 258.4,100.5 259.3,106.7 260.3,113.0 261.2,119.8 262.1,124.4 263.1,131.2 264.0,136.9 265.0,142.7 265.9,147.1 266.8,153.2 267.8,157.1 268.7,161.2 269.6,164.3 270.6,167.3 271.5,170.5 272.5,173.0 273.4,175.9 274.3,177.1 275.3,178.9 276.2,178.8 277.2,178.5 278.1,177.5 279.0,177.0 280.0,175.5 280.9,173.9 281.9,171.7 282.8,169.7 283.7,167.7 284.7,165.2 285.6,163.6 286.5,161.0 287.5,158.7 288.4,155.3 289.4,153.3 290.3,152.0 291.2,150.3 292.2,149.2 293.1,147.8 294.1,147.2 295.0,147.6 295.9,147.8 296.9,149.0 297.8,150.0 298.7,152.4 299.7,154.5 300.6,156.7 301.6,159.4 302.5,162.8 303.4,167.0 304.4,170.5 305.3,175.6 306.3,182.3 307.2,187.3 308.1,192.8 309.1,198.7 310.0,204.4 310.9,209.9 311.9,215.1 312.8,220.5 313.8,226.6 314.7,230.9 315.6,236.1 316.6,240.8 317.5,245.1 318.5,248.0 319.4,250.2 320.3,251.4 321.3,253.2 322.2,253.3 323.2,253.7 324.1,253.0 325.0,251.5 326.0,249.7 326.9,247.9 327.8,244.3 328.8,242.2 329.7,238.2 330.7,233.5 331.6,230.7 332.5,225.5 333.5,220.0 334.4,213.7 335.4,207.7 336.3,200.4 337.2,194.5 338.2,188.0 339.1,181.4 340.0,174.8 341.0,168.5 341.9,162.1 342.9,155.3 343.8,149.9 344.7,143.6 345.7,139.2 346.6,134.4 347.6,129.3 348.5,125.0 349.4,122.1 350.4,119.9 351.3,118.5 352.3,115.8 353.2,113.2 354.1,112.6 355.1,113.7 356.0,113.6 356.9,114.0 357.9,115.6 358.8,118.1 359.8,119.6 360.7,122.3 361.6,123.7 362.6,127.5 363.0,129.3 363.5,129.5 364.0,130.4 364.5,131.7 364.9,133.5 365.4,134.9 365.9,136.7 366.3,138.2 366.8,139.6 367.3,141.7 367.7,142.9 368.2,144.0 368.7,145.2 369.1,146.7 369.6,147.9 370.1,148.2 370.6,149.1 371.0,149.7 372.0,151.7 372.9,152.5 373.8,153.2 374.8,153.1 375.7,152.2 376.7,152.0 377.6,152.8 378.5,151.4 379.5,149.0 380.4,146.0 381.3,142.9 382.3,139.7 383.2,136.4 384.2,133.5 385.1,129.0 386.0,125.3 387.0,121.0 387.9,116.2 388.9,110.9 389.8,106.2 390.7,101.5 391.7,97.5 392.6,93.4 393.6,90.0 394.5,87.0 395.4,85.2 396.4,82.4 397.3,80.1 398.2,77.7 399.2,77.1 400.1,76.2 401.1,76.7 402.0,77.2" fill="none" stroke="#0284c7" stroke-width="2.2" />
-  <line x1="364.5" y1="56" x2="364.5" y2="266" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="3,3" />
-  <text x="360.5" y="258" text-anchor="end" font-size="9.2" font-weight="600" fill="#dc2626">0.82s 飞点(+0.28rad) · χ² 拦截</text>
-  <text x="226" y="302" text-anchor="middle" font-size="10.2" fill="var(--muted)">时间 t (s) · 虚线为真值，灰底纹为后向差分 (飞点冲至 279.7 rad/s)</text>
-  <text x="642" y="20" text-anchor="middle" font-size="11.4" font-weight="600" fill="var(--text)">(b) 无力矩传感器恢复未知外力矩 τ_d(t) 与 Q 过小假收敛对比</text>
-  <text x="460" y="38" font-size="9.4" font-weight="600" fill="#16a34a">— 物理定标 KF (18ms 达 90%, NIS=0.97)</text>
-  <text x="656" y="38" font-size="9.4" fill="#dc2626">-- Q 偏小 10⁴× (NIS=52.3≫1)</text>
-  <rect x="460" y="56" width="364" height="210" fill="var(--code-bg)" stroke="var(--border)" />
-  <rect x="598.3" y="56" width="123.8" height="210" fill="rgba(245, 158, 11, 0.09)" />
-  <line x1="460" y1="256.5" x2="824" y2="256.5" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="454" y="260.0" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">-8</text>
-  <line x1="460" y1="218.3" x2="824" y2="218.3" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="454" y="221.8" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">-6</text>
-  <line x1="460" y1="180.1" x2="824" y2="180.1" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="454" y="183.6" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">-4</text>
-  <line x1="460" y1="141.9" x2="824" y2="141.9" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="454" y="145.4" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">-2</text>
-  <line x1="460" y1="103.7" x2="824" y2="103.7" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="454" y="107.2" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">0</text>
-  <line x1="460" y1="65.5" x2="824" y2="65.5" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
-  <text x="454" y="69.0" text-anchor="end" font-family="var(--font-mono)" font-size="9.3" fill="var(--muted)">2</text>
-  <text x="460.0" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">0.0s</text>
-  <text x="532.8" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">0.2s</text>
-  <text x="605.6" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">0.4s</text>
-  <text x="678.4" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">0.6s</text>
-  <text x="751.2" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">0.8s</text>
-  <text x="824.0" y="280" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">1.0s</text>
-  <polyline points="460.0,103.7 461.1,103.7 462.2,103.7 463.3,103.7 464.4,103.7 465.5,103.7 466.6,103.7 467.6,103.7 468.7,103.7 469.8,103.7 470.9,103.7 472.0,103.7 473.1,103.7 474.2,103.7 475.3,103.7 476.4,103.7 477.5,103.7 478.6,103.7 479.7,103.7 480.7,103.7 481.8,103.7 482.9,103.7 484.0,103.7 485.1,103.7 486.2,103.7 487.3,103.7 488.4,103.7 489.5,103.7 490.6,103.7 491.7,103.7 492.8,103.7 493.9,103.7 494.9,103.7 496.0,103.7 497.1,103.7 498.2,103.7 499.3,103.7 500.4,103.7 501.5,103.7 502.6,103.7 503.7,103.7 504.8,103.7 505.9,103.7 507.0,103.7 508.0,103.7 509.1,103.7 510.2,103.7 511.3,103.7 512.4,103.7 513.5,103.7 514.6,103.7 515.7,103.7 516.8,103.7 517.9,103.7 519.0,103.7 520.1,103.7 521.2,103.7 522.2,103.7 523.3,103.7 524.4,103.7 525.5,103.7 526.6,103.7 527.7,103.7 528.8,103.7 529.9,103.7 531.0,103.7 532.1,103.7 533.2,103.7 534.3,103.7 535.3,103.7 536.4,103.7 537.5,103.7 538.6,103.7 539.7,103.7 540.8,103.7 541.9,103.7 543.0,103.7 544.1,103.7 545.2,103.7 546.3,103.7 547.4,103.7 548.5,103.7 549.5,103.7 550.6,103.7 551.7,103.7 552.8,103.7 553.9,103.7 555.0,103.7 556.1,103.7 557.2,103.7 558.3,103.7 559.4,103.7 560.5,103.7 561.6,103.7 562.6,103.7 563.7,103.7 564.8,103.7 565.9,103.7 567.0,103.7 568.1,103.7 569.2,103.7 570.3,103.7 571.4,103.7 572.5,103.7 573.6,103.7 574.7,103.7 575.8,103.7 576.8,103.7 577.9,103.7 579.0,103.7 580.1,103.7 581.2,103.7 582.3,103.7 583.4,103.7 584.5,103.7 585.6,103.7 586.7,103.7 587.8,103.7 588.9,103.7 589.9,103.7 591.0,103.7 592.1,103.7 593.2,103.7 594.3,103.7 595.4,103.7 596.5,103.7 597.6,103.7 598.7,124.4 599.8,186.5 600.9,227.8 602.0,227.8 603.1,227.8 604.1,227.8 605.2,227.8 606.3,227.8 607.4,227.8 608.5,227.8 609.6,227.8 610.7,227.8 611.8,227.8 612.9,227.8 614.0,227.8 615.1,227.8 616.2,227.8 617.2,227.8 618.3,227.8 619.4,227.8 620.5,227.8 621.6,227.8 622.7,227.8 623.8,227.8 624.9,227.8 626.0,227.8 627.1,227.8 628.2,227.8 629.3,227.8 630.4,227.8 631.4,227.8 632.5,227.8 633.6,227.8 634.7,227.8 635.8,227.8 636.9,227.8 638.0,227.8 639.1,227.8 640.2,227.8 641.3,227.8 642.4,227.8 643.5,227.8 644.5,227.8 645.6,227.8 646.7,227.8 647.8,227.8 648.9,227.8 650.0,227.8 651.1,227.8 652.2,227.8 653.3,227.8 654.4,227.8 655.5,227.8 656.6,227.8 657.7,227.8 658.7,227.8 659.8,227.8 660.9,227.8 662.0,227.8 663.1,227.8 664.2,227.8 665.3,227.8 666.4,227.8 667.5,227.8 668.6,227.8 669.7,227.8 670.8,227.8 671.8,227.8 672.9,227.8 674.0,227.8 675.1,227.8 676.2,227.8 677.3,227.8 678.4,227.8 679.5,227.8 680.6,227.8 681.7,227.8 682.8,227.8 683.9,227.8 685.0,227.8 686.0,227.8 687.1,227.8 688.2,227.8 689.3,227.8 690.4,227.8 691.5,227.8 692.6,227.8 693.7,227.8 694.8,227.8 695.9,227.8 697.0,227.8 698.1,227.8 699.1,227.8 700.2,227.8 701.3,227.8 702.4,227.8 703.5,227.8 704.6,227.8 705.7,227.8 706.8,227.8 707.9,227.8 709.0,227.8 710.1,227.8 711.2,227.8 712.3,227.8 713.3,227.8 714.4,227.8 715.5,227.8 716.6,227.8 717.7,227.8 718.8,227.8 719.9,227.8 721.0,165.8 722.1,103.7 723.2,103.7 724.3,103.7 725.4,103.7 726.4,103.7 727.5,103.7 728.6,103.7 729.7,103.7 730.8,103.7 731.9,103.7 733.0,103.7 734.1,103.7 735.2,103.7 736.3,103.7 737.4,103.7 738.5,103.7 739.6,103.7 740.6,103.7 741.7,103.7 742.8,103.7 743.9,103.7 745.0,103.7 746.1,103.7 747.2,103.7 748.3,103.7 749.4,103.7 750.5,103.7 751.6,103.7 752.7,103.7 753.7,103.7 754.8,103.7 755.9,103.7 757.0,103.7 758.1,103.7 759.2,103.7 760.3,103.7 761.4,103.7 762.5,103.7 763.6,103.7 764.7,103.7 765.8,103.7 766.9,103.7 767.9,103.7 769.0,103.7 770.1,103.7 771.2,103.7 772.3,103.7 773.4,103.7 774.5,103.7 775.6,103.7 776.7,103.7 777.8,103.7 778.9,103.7 780.0,103.7 781.0,103.7 782.1,103.7 783.2,103.7 784.3,103.7 785.4,103.7 786.5,103.7 787.6,103.7 788.7,103.7 789.8,103.7 790.9,103.7 792.0,103.7 793.1,103.7 794.2,103.7 795.2,103.7 796.3,103.7 797.4,103.7 798.5,103.7 799.6,103.7 800.7,103.7 801.8,103.7 802.9,103.7 804.0,103.7 805.1,103.7 806.2,103.7 807.3,103.7 808.3,103.7 809.4,103.7 810.5,103.7 811.6,103.7 812.7,103.7 813.8,103.7 814.9,103.7 816.0,103.7 817.1,103.7 818.2,103.7 819.3,103.7 820.4,103.7 821.5,103.7 822.5,103.7 823.6,103.7" fill="none" stroke="var(--text)" stroke-width="1.8" stroke-dasharray="4,3" />
-  <polyline points="460.0,103.7 461.1,98.5 462.2,106.9 463.3,115.3 464.4,125.3 465.5,111.6 466.6,99.6 467.6,100.7 468.7,103.5 469.8,102.4 470.9,102.3 472.0,103.9 473.1,100.7 474.2,101.3 475.3,102.0 476.4,102.6 477.5,102.6 478.6,103.5 479.7,103.5 480.7,103.2 481.8,103.0 482.9,102.9 484.0,102.7 485.1,103.1 486.2,103.6 487.3,103.5 488.4,103.1 489.5,102.7 490.6,102.7 491.7,103.0 492.8,103.2 493.9,103.2 494.9,102.8 496.0,102.8 497.1,103.1 498.2,102.9 499.3,103.0 500.4,103.5 501.5,103.6 502.6,104.0 503.7,103.8 504.8,103.8 505.9,103.9 507.0,104.1 508.0,103.9 509.1,104.0 510.2,104.0 511.3,104.1 512.4,104.0 513.5,103.8 514.6,104.0 515.7,103.7 516.8,103.9 517.9,103.6 519.0,103.5 520.1,103.4 521.2,103.6 522.2,103.7 523.3,103.3 524.4,103.2 525.5,103.2 526.6,103.1 527.7,103.3 528.8,103.1 529.9,103.2 531.0,103.3 532.1,103.3 533.2,103.3 534.3,103.3 535.3,103.4 536.4,103.4 537.5,103.0 538.6,103.1 539.7,103.4 540.8,103.7 541.9,103.9 543.0,104.2 544.1,104.2 545.2,104.5 546.3,104.7 547.4,105.0 548.5,104.8 549.5,104.7 550.6,104.7 551.7,104.6 552.8,104.4 553.9,104.5 555.0,104.5 556.1,104.5 557.2,104.4 558.3,104.2 559.4,104.2 560.5,104.1 561.6,103.8 562.6,103.5 563.7,103.5 564.8,103.5 565.9,103.5 567.0,103.2 568.1,103.3 569.2,103.2 570.3,103.4 571.4,103.3 572.5,103.5 573.6,103.6 574.7,103.4 575.8,103.5 576.8,103.6 577.9,103.7 579.0,103.6 580.1,103.3 581.2,103.4 582.3,103.6 583.4,103.8 584.5,103.8 585.6,103.7 586.7,103.7 587.8,103.8 588.9,103.9 589.9,104.0 591.0,104.1 592.1,104.4 593.2,104.3 594.3,104.3 595.4,104.0 596.5,103.9 597.6,103.8 598.7,103.7 599.8,103.7 600.9,103.8 602.0,104.4 603.1,105.8 604.1,108.2 605.2,112.1 606.3,116.4 607.4,122.0 608.5,128.4 609.6,136.1 610.7,144.1 611.8,152.3 612.9,160.3 614.0,168.2 615.1,176.2 616.2,184.3 617.2,191.8 618.3,199.0 619.4,205.9 620.5,211.5 621.6,216.8 622.7,221.7 623.8,225.9 624.9,229.3 626.0,232.0 627.1,234.1 628.2,235.8 629.3,237.4 630.4,237.9 631.4,238.3 632.5,238.3 633.6,237.8 634.7,237.3 635.8,236.8 636.9,235.9 638.0,235.0 639.1,234.1 640.2,233.3 641.3,232.2 642.4,231.0 643.5,230.2 644.5,229.3 645.6,228.6 646.7,228.0 647.8,227.4 648.9,226.9 650.0,226.5 651.1,226.3 652.2,226.1 653.3,226.2 654.4,225.6 655.5,225.8 656.6,226.0 657.7,225.9 658.7,226.2 659.8,226.3 660.9,226.5 662.0,226.9 663.1,227.4 664.2,227.8 665.3,228.0 666.4,228.0 667.5,228.0 668.6,228.2 669.7,228.5 670.8,228.7 671.8,229.0 672.9,228.9 674.0,228.6 675.1,228.8 676.2,228.5 677.3,228.5 678.4,228.7 679.5,228.3 680.6,228.5 681.7,228.5 682.8,228.6 683.9,228.6 685.0,228.4 686.0,228.1 687.1,227.8 688.2,227.7 689.3,227.8 690.4,227.7 691.5,227.5 692.6,227.7 693.7,227.5 694.8,227.3 695.9,227.2 697.0,227.1 698.1,227.1 699.1,227.1 700.2,226.9 701.3,227.1 702.4,227.1 703.5,226.9 704.6,227.1 705.7,227.2 706.8,227.4 707.9,227.8 709.0,228.0 710.1,228.1 711.2,228.1 712.3,227.7 713.3,228.1 714.4,228.1 715.5,228.1 716.6,228.4 717.7,228.1 718.8,228.2 719.9,227.9 721.0,227.9 722.1,227.7 723.2,227.0 724.3,225.4 725.4,223.2 726.4,219.9 727.5,215.6 728.6,210.1 729.7,203.8 730.8,196.8 731.9,188.8 733.0,181.1 734.1,173.1 735.2,164.7 736.3,156.5 737.4,148.7 738.5,141.2 739.6,134.1 740.6,127.7 741.7,121.6 742.8,116.2 743.9,111.6 745.0,107.6 746.1,103.8 747.2,101.1 748.3,99.1 749.4,96.9 750.5,95.4 751.6,94.8 752.7,94.0 753.7,94.1 754.8,94.2 755.9,94.6 757.0,95.5 758.1,96.0 759.2,96.7 760.3,97.7 761.4,98.9 762.5,100.1 763.6,100.8 764.7,101.6 765.8,102.3 766.9,102.6 767.9,102.9 769.0,103.7 770.1,104.2 771.2,104.5 772.3,104.6 773.4,104.8 774.5,105.1 775.6,105.5 776.7,105.7 777.8,105.7 778.9,105.4 780.0,105.2 781.0,105.0 782.1,104.9 783.2,105.0 784.3,105.0 785.4,104.9 786.5,104.6 787.6,104.5 788.7,104.2 789.8,104.1 790.9,104.1 792.0,103.8 793.1,103.7 794.2,103.5 795.2,103.3 796.3,103.3 797.4,103.1 798.5,103.3 799.6,103.2 800.7,103.3 801.8,103.2 802.9,103.1 804.0,103.7 805.1,103.6 806.2,103.7 807.3,104.0 808.3,104.0 809.4,103.8 810.5,103.8 811.6,103.7 812.7,103.4 813.8,103.1 814.9,103.0 816.0,103.3 817.1,102.8 818.2,103.0 819.3,103.2 820.4,103.2 821.5,103.1 822.5,103.3 823.6,103.4" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="5,2.5" />
-  <polyline points="460.0,103.7 461.1,98.0 462.2,108.0 463.3,118.8 464.4,129.4 465.5,107.0 466.6,92.3 467.6,96.7 468.7,100.7 469.8,96.1 470.9,97.9 472.0,104.2 473.1,83.1 474.2,107.9 475.3,119.9 476.4,115.4 477.5,102.1 478.6,108.9 479.7,100.9 480.7,87.1 481.8,97.3 482.9,111.1 484.0,109.3 485.1,123.1 486.2,124.0 487.3,96.5 488.4,77.9 489.5,86.8 490.6,111.0 491.7,136.5 492.8,114.2 493.9,102.4 494.9,71.9 496.0,102.0 497.1,115.4 498.2,102.4 499.3,105.4 500.4,124.2 501.5,99.6 502.6,112.3 503.7,76.9 504.8,82.8 505.9,112.5 507.0,115.0 508.0,96.2 509.1,106.5 510.2,100.4 511.3,103.4 512.4,86.7 513.5,90.6 514.6,110.0 515.7,97.3 516.8,113.4 517.9,94.2 519.0,95.4 520.1,97.8 521.2,121.8 522.2,117.3 523.3,83.4 524.4,81.6 525.5,106.8 526.6,115.1 527.7,127.8 528.8,98.0 529.9,103.5 531.0,103.9 532.1,96.8 533.2,108.3 534.3,98.2 535.3,113.0 536.4,100.8 537.5,83.0 538.6,98.5 539.7,120.8 540.8,125.3 541.9,115.4 543.0,116.9 544.1,90.6 545.2,99.6 546.3,108.4 547.4,113.6 548.5,89.6 549.5,94.8 550.6,104.4 551.7,113.9 552.8,104.2 553.9,119.8 555.0,115.3 556.1,106.2 557.2,89.3 558.3,85.5 559.4,103.6 560.5,98.7 561.6,96.1 562.6,93.7 563.7,118.9 564.8,119.0 565.9,109.7 567.0,82.7 568.1,107.2 569.2,97.7 570.3,110.9 571.4,95.5 572.5,103.7 573.6,107.5 574.7,80.5 575.8,110.5 576.8,112.9 577.9,109.9 579.0,96.9 580.1,93.7 581.2,110.7 582.3,120.4 583.4,120.6 584.5,107.8 585.6,94.1 586.7,99.7 587.8,97.6 588.9,102.5 589.9,104.9 591.0,104.8 592.1,118.6 593.2,91.4 594.3,97.9 595.4,89.1 596.5,102.6 597.6,113.8 598.7,104.6 599.8,109.3 600.9,110.8 602.0,129.4 603.1,175.0 604.1,209.5 605.2,259.2 606.3,237.8 607.4,244.6 608.5,245.8 609.6,261.2 610.7,243.9 611.8,220.2 612.9,199.8 614.0,203.0 615.1,230.4 616.2,260.2 617.2,237.7 618.3,241.2 619.4,249.4 620.5,195.6 621.6,214.6 622.7,243.7 623.8,234.9 624.9,227.7 626.0,231.9 627.1,230.0 628.2,234.3 629.3,252.7 630.4,222.4 631.4,217.9 632.5,222.0 633.6,214.8 634.7,238.5 635.8,254.1 636.9,234.6 638.0,229.4 639.1,224.6 640.2,237.2 641.3,223.6 642.4,207.9 643.5,241.6 644.5,234.7 645.6,233.3 646.7,238.7 647.8,229.0 648.9,222.9 650.0,225.7 651.1,229.3 652.2,232.7 653.3,234.1 654.4,202.3 655.5,237.9 656.6,247.5 657.7,220.8 658.7,239.1 659.8,221.4 660.9,219.9 662.0,232.4 663.1,230.9 664.2,232.5 665.3,213.1 666.4,213.1 667.5,218.6 668.6,236.2 669.7,247.8 670.8,231.1 671.8,236.4 672.9,215.0 674.0,210.7 675.1,227.6 676.2,205.8 677.3,226.0 678.4,243.9 679.5,220.9 680.6,234.3 681.7,232.1 682.8,242.7 683.9,223.7 685.0,208.5 686.0,212.4 687.1,222.1 688.2,235.2 689.3,253.1 690.4,241.8 691.5,219.5 692.6,241.9 693.7,220.6 694.8,227.4 695.9,227.5 697.0,235.8 698.1,238.0 699.1,227.4 700.2,218.9 701.3,238.5 702.4,234.5 703.5,216.6 704.6,237.4 705.7,236.8 706.8,233.1 707.9,241.7 709.0,223.9 710.1,211.5 711.2,218.7 712.3,202.8 713.3,248.3 714.4,241.8 715.5,235.5 716.6,245.3 717.7,213.9 718.8,232.0 719.9,208.9 721.0,232.6 722.1,224.8 723.2,192.8 724.3,150.6 725.4,143.3 726.4,121.6 727.5,103.8 728.6,88.7 729.7,83.8 730.8,102.3 731.9,81.9 733.0,128.8 734.1,127.0 735.2,101.8 736.3,82.8 737.4,104.2 738.5,107.4 739.6,104.5 740.6,107.9 741.7,95.8 742.8,101.1 743.9,113.4 745.0,108.1 746.1,84.5 747.2,117.1 748.3,129.4 749.4,80.4 750.5,86.4 751.6,114.1 752.7,95.0 753.7,126.1 754.8,108.1 755.9,93.8 757.0,117.0 758.1,83.9 759.2,92.6 760.3,104.0 761.4,109.0 762.5,115.9 763.6,92.1 764.7,97.8 765.8,99.2 766.9,80.2 767.9,95.0 769.0,137.9 770.1,112.3 771.2,100.4 772.3,94.1 773.4,103.3 774.5,107.6 775.6,117.3 776.7,106.8 777.8,88.3 778.9,85.2 780.0,92.6 781.0,103.7 782.1,121.6 783.2,123.2 784.3,107.6 785.4,102.2 786.5,89.3 787.6,95.1 788.7,93.8 789.8,103.4 790.9,112.7 792.0,105.4 793.1,105.4 794.2,97.1 795.2,97.8 796.3,106.0 797.4,107.1 798.5,122.7 799.6,103.5 800.7,103.5 801.8,99.6 802.9,98.7 804.0,145.7 805.1,110.4 806.2,98.0 807.3,99.6 808.3,93.9 809.4,88.8 810.5,109.5 811.6,108.0 812.7,99.1 813.8,106.9 814.9,117.0 816.0,134.5 817.1,80.1 818.2,108.3 819.3,121.9 820.4,103.8 821.5,96.3 822.5,99.0 823.6,102.8" fill="none" stroke="#16a34a" stroke-width="2.3" />
-  <text x="660.2" y="72" text-anchor="middle" font-size="9.3" fill="#d97706">突发外负载 −6.5 N·m (0.38~0.72s)</text>
-  <text x="642" y="302" text-anchor="middle" font-size="10.2" fill="var(--muted)">时间 t (s) · 仅凭 14-bit 位置编码器 + 电机指令力矩反推隐藏外力矩 (N·m)</text>
+          <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto 14px;" viewBox="0 0 460 254" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="1kHz关节角速度估计与0.82s编码器飞点拦截实测对比">
+  <text x="230" y="20" text-anchor="middle" font-size="13.2" font-weight="600" fill="var(--text)">(a) 1 kHz 关节测速：低通滞后 vs 二维 KF 抗飞点</text>
+  <text x="54" y="40" font-size="11.4" fill="#d97706">— 25Hz 低通 (滞后 9ms, RMSE 3.35)</text>
+  <text x="262" y="40" font-size="11.4" font-weight="600" fill="#0284c7">— 二维 KF+χ² (RMSE 0.090)</text>
+  <rect x="54" y="50" width="382" height="162" fill="var(--code-bg)" stroke="var(--border)" />
+  <line x1="54" y1="194.3" x2="436" y2="194.3" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="47" y="198.3" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">-15</text>
+  <line x1="54" y1="131.0" x2="436" y2="131.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="47" y="135.0" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0</text>
+  <line x1="54" y1="67.7" x2="436" y2="67.7" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="47" y="71.7" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">+15</text>
+  <text x="79.5" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.2s</text>
+  <text x="181.3" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.4s</text>
+  <text x="283.2" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.6s</text>
+  <text x="385.1" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.8s</text>
+  <polyline points="54.0,108.3 55.0,110.0 56.0,119.7 57.1,122.9 58.1,121.3 59.1,127.8 60.1,132.6 61.1,145.6 62.1,145.6 63.2,153.7 64.2,156.9 65.2,165.0 66.2,169.9 67.2,178.0 68.3,173.1 69.3,179.6 70.3,178.0 71.3,184.4 72.3,195.8 73.4,192.5 74.4,199.0 75.4,199.0 76.4,195.8 77.4,199.0 78.4,200.6 79.5,207.0 80.5,195.8 81.5,200.6 82.5,197.4 83.5,195.8 84.6,199.0 85.6,194.1 86.6,189.3 87.6,179.6 88.6,181.2 89.7,168.2 90.7,168.2 91.7,168.2 92.7,158.5 93.7,163.4 94.7,155.3 95.8,153.7 96.8,142.3 97.8,147.2 98.8,139.1 99.8,134.2 100.9,142.3 101.9,139.1 102.9,134.2 103.9,132.6 104.9,131.0 106.0,124.5 107.0,119.7 108.0,122.9 109.0,126.1 110.0,131.0 111.0,127.8 112.1,131.0 113.1,126.1 114.1,122.9 115.1,131.0 116.1,131.0 117.2,131.0 118.2,134.2 119.2,129.4 120.2,140.7 121.2,152.0 122.3,134.2 123.3,144.0 124.3,144.0 125.3,152.0 126.3,152.0 127.3,155.3 128.4,148.8 129.4,148.8 130.4,152.0 131.4,158.5 132.4,148.8 133.5,155.3 134.5,140.7 135.5,137.5 136.5,135.9 137.5,135.9 138.5,132.6 139.6,131.0 140.6,121.3 141.6,124.5 142.6,124.5 143.6,113.2 144.7,116.4 145.7,103.5 146.7,98.6 147.7,98.6 148.7,87.3 149.8,87.3 150.8,92.1 151.8,75.9 152.8,79.2 153.8,61.4 154.8,72.7 155.9,69.5 156.9,61.4 157.9,56.5 158.9,63.0 159.9,58.1 161.0,58.1 162.0,55.0 163.0,55.0 164.0,56.5 165.0,55.0 166.1,63.0 167.1,56.5 168.1,72.7 169.1,69.5 170.1,75.9 171.1,72.7 172.2,93.8 173.2,84.0 174.2,85.7 175.2,103.5 176.2,103.5 177.3,98.6 178.3,106.7 179.3,103.5 180.3,122.9 181.3,131.0 182.4,134.2 183.4,134.2 184.4,132.6 185.4,140.7 186.4,144.0 187.4,139.1 188.5,142.3 189.5,160.1 190.5,158.5 191.5,158.5 192.5,156.9 193.6,155.3 194.6,161.8 195.6,156.9 196.6,156.9 197.6,158.5 198.7,158.5 199.7,155.3 200.7,160.1 201.7,144.0 202.7,145.6 203.7,137.5 204.8,144.0 205.8,145.6 206.8,140.7 207.8,134.2 208.8,135.9 209.9,139.1 210.9,137.5 211.9,134.2 212.9,135.9 213.9,124.5 214.9,132.6 216.0,127.8 217.0,129.4 218.0,126.1 219.0,137.5 220.0,131.0 221.1,144.0 222.1,127.8 223.1,135.9 224.1,139.1 225.1,147.2 226.2,153.7 227.2,150.4 228.2,150.4 229.2,156.9 230.2,161.8 231.2,168.2 232.3,174.7 233.3,171.5 234.3,178.0 235.3,178.0 236.3,176.3 237.4,190.9 238.4,187.7 239.4,200.6 240.4,187.7 241.4,189.3 242.5,200.6 243.5,200.6 244.5,197.4 245.5,192.5 246.5,200.6 247.5,186.1 248.6,195.8 249.6,199.0 250.6,199.0 251.6,194.1 252.6,176.3 253.7,176.3 254.7,178.0 255.7,176.3 256.7,163.4 257.7,163.4 258.8,155.3 259.8,150.4 260.8,144.0 261.8,135.9 262.8,139.1 263.8,127.8 264.9,126.1 265.9,119.7 266.9,111.6 267.9,118.0 268.9,106.7 270.0,103.5 271.0,98.6 272.0,92.1 273.0,84.0 274.0,95.4 275.1,92.1 276.1,92.1 277.1,75.9 278.1,84.0 279.1,84.0 280.1,85.7 281.2,87.3 282.2,88.9 283.2,97.0 284.2,85.7 285.2,100.2 286.3,88.9 287.3,97.0 288.3,100.2 289.3,105.1 290.3,105.1 291.3,105.1 292.4,124.5 293.4,116.4 294.4,118.0 295.4,116.4 296.4,118.0 297.5,110.0 298.5,122.9 299.5,124.5 300.5,126.1 301.5,124.5 302.6,118.0 303.6,127.8 304.6,121.3 305.6,116.4 306.6,121.3 307.6,119.7 308.7,124.5 309.7,114.8 310.7,119.7 311.7,119.7 312.7,119.7 313.8,111.6 314.8,118.0 315.8,98.6 316.8,106.7 317.8,98.6 318.9,98.6 319.9,97.0 320.9,88.9 321.9,93.8 322.9,88.9 323.9,82.4 325.0,80.8 326.0,74.3 327.0,75.9 328.0,75.9 329.0,77.6 330.1,84.0 331.1,79.2 332.1,79.2 333.1,77.6 334.1,82.4 335.2,88.9 336.2,101.9 337.2,92.1 338.2,98.6 339.2,110.0 340.2,114.8 341.3,118.0 342.3,118.0 343.3,126.1 344.3,137.5 345.3,145.6 346.4,134.2 347.4,152.0 348.4,153.7 349.4,160.1 350.4,163.4 351.5,173.1 352.5,168.2 353.5,173.1 354.5,179.6 355.5,179.6 356.5,194.1 357.6,194.1 358.6,189.3 359.6,190.9 360.6,194.1 361.6,195.8 362.7,197.4 363.7,195.8 364.7,190.9 365.7,192.5 366.7,192.5 367.7,187.7 368.8,181.2 369.8,174.7 370.8,179.6 371.8,169.9 372.8,178.0 373.9,168.2 374.9,160.1 375.9,168.2 376.9,156.9 377.9,156.9 379.0,163.4 380.0,148.8 381.0,142.3 382.0,147.2 383.0,139.1 384.0,140.7 385.1,137.5 386.1,135.9 387.1,135.9 388.1,140.7 389.1,134.2 390.2,129.4 391.2,134.2 392.2,135.9 393.2,137.5 394.2,135.9 394.7,137.5 395.3,55.0 395.8,207.0 396.3,129.4 397.3,142.3 398.3,137.5 399.3,142.3 400.3,145.6 401.4,152.0 402.4,147.2 403.4,156.9 404.4,158.5 405.4,166.6 406.5,158.5 407.5,169.9 408.5,165.0 409.5,168.2 410.5,161.8 411.6,163.4 412.6,161.8 413.6,168.2 414.6,160.1 415.6,169.9 416.6,168.2 417.7,161.8 418.7,158.5 419.7,152.0 420.7,150.4 421.7,153.7 422.8,147.2 423.8,144.0 424.8,134.2 425.8,142.3 426.8,124.5 427.9,121.3 428.9,110.0 429.9,108.3 430.9,101.9 431.9,108.3 432.9,101.9 434.0,93.8 435.0,82.4 436.0,85.7" fill="none" stroke="#94a3b8" stroke-width="0.9" opacity="0.45" />
+  <polyline points="54.0,109.2 55.0,113.4 56.0,118.0 57.1,122.4 58.1,127.0 59.1,132.3 60.1,137.7 61.1,142.7 62.1,148.0 63.2,153.1 64.2,158.3 65.2,163.5 66.2,168.7 67.2,173.6 68.3,177.8 69.3,181.9 70.3,185.5 71.3,188.9 72.3,191.7 73.4,194.5 74.4,196.6 75.4,198.1 76.4,199.1 77.4,200.1 78.4,200.3 79.5,200.1 80.5,199.0 81.5,197.7 82.5,196.3 83.5,194.6 84.6,192.2 85.6,189.5 86.6,186.4 87.6,182.8 88.6,178.9 89.7,175.1 90.7,171.1 91.7,167.2 92.7,163.0 93.7,158.2 94.7,154.3 95.8,150.6 96.8,146.6 97.8,143.1 98.8,140.0 99.8,137.1 100.9,134.4 101.9,132.3 102.9,129.9 103.9,128.0 104.9,126.2 106.0,125.1 107.0,124.2 108.0,123.8 109.0,123.7 110.0,124.3 111.0,125.0 112.1,126.0 113.1,127.0 114.1,128.4 115.1,130.1 116.1,132.0 117.2,133.7 118.2,135.4 119.2,137.8 120.2,139.7 121.2,141.9 122.3,143.6 123.3,145.6 124.3,147.2 125.3,148.7 126.3,149.8 127.3,150.8 128.4,151.4 129.4,151.5 130.4,151.6 131.4,151.0 132.4,149.9 133.5,148.8 134.5,146.9 135.5,144.4 136.5,141.6 137.5,138.4 138.5,135.1 139.6,131.7 140.6,127.9 141.6,123.8 142.6,119.2 143.6,114.4 144.7,110.0 145.7,105.6 146.7,100.6 147.7,96.2 148.7,91.8 149.8,87.4 150.8,82.8 151.8,79.0 152.8,75.1 153.8,71.7 154.8,68.5 155.9,65.7 156.9,63.1 157.9,61.2 158.9,59.5 159.9,58.4 161.0,58.1 162.0,58.0 163.0,58.5 164.0,59.3 165.0,61.1 166.1,62.9 167.1,65.1 168.1,67.7 169.1,70.5 170.1,74.5 171.1,78.2 172.2,82.2 173.2,87.1 174.2,92.1 175.2,96.8 176.2,101.8 177.3,107.1 178.3,112.0 179.3,116.7 180.3,121.3 181.3,126.0 182.4,130.4 183.4,134.5 184.4,138.3 185.4,141.8 186.4,145.5 187.4,149.0 188.5,151.5 189.5,153.6 190.5,154.9 191.5,156.0 192.5,157.0 193.6,157.8 194.6,158.0 195.6,157.4 196.6,156.9 197.6,156.0 198.7,155.1 199.7,153.5 200.7,152.0 201.7,150.2 202.7,148.1 203.7,145.7 204.8,143.8 205.8,141.6 206.8,139.2 207.8,137.1 208.8,134.6 209.9,132.8 210.9,131.3 211.9,129.9 212.9,129.0 213.9,128.8 214.9,128.7 216.0,128.4 217.0,128.7 218.0,129.3 219.0,130.4 220.0,131.7 221.1,133.5 222.1,135.2 223.1,137.4 224.1,140.0 225.1,143.1 226.2,146.3 227.2,149.8 228.2,153.2 229.2,156.9 230.2,160.7 231.2,164.8 232.3,169.2 233.3,172.6 234.3,176.6 235.3,180.6 236.3,183.5 237.4,186.5 238.4,189.5 239.4,191.9 240.4,193.8 241.4,195.4 242.5,196.3 243.5,197.3 244.5,197.4 245.5,197.1 246.5,196.2 247.5,194.8 248.6,193.3 249.6,191.2 250.6,188.8 251.6,185.6 252.6,182.7 253.7,179.2 254.7,175.0 255.7,170.6 256.7,165.9 257.7,160.7 258.8,155.4 259.8,149.8 260.8,144.5 261.8,139.3 262.8,134.2 263.8,128.9 264.9,123.8 265.9,118.6 266.9,113.9 267.9,109.2 268.9,105.2 270.0,101.4 271.0,98.1 272.0,94.6 273.0,91.8 274.0,90.1 275.1,88.4 276.1,86.6 277.1,86.0 278.1,85.2 279.1,85.2 280.1,85.5 281.2,86.5 282.2,87.6 283.2,89.2 284.2,91.0 285.2,92.9 286.3,95.1 287.3,97.4 288.3,100.1 289.3,102.9 290.3,105.7 291.3,108.7 292.4,111.2 293.4,113.7 294.4,116.2 295.4,118.5 296.4,120.6 297.5,122.3 298.5,124.4 299.5,125.0 300.5,126.3 301.5,127.0 302.6,127.4 303.6,127.2 304.6,126.8 305.6,125.7 306.6,124.7 307.6,123.4 308.7,121.7 309.7,119.4 310.7,117.0 311.7,114.4 312.7,111.8 313.8,108.9 314.8,106.2 315.8,103.4 316.8,100.7 317.8,97.9 318.9,95.5 319.9,92.6 320.9,90.4 321.9,87.9 322.9,85.4 323.9,83.6 325.0,81.9 326.0,80.8 327.0,80.2 328.0,79.6 329.0,80.0 330.1,80.6 331.1,81.9 332.1,83.7 333.1,86.2 334.1,88.8 335.2,91.6 336.2,95.1 337.2,98.7 338.2,102.9 339.2,107.2 340.2,111.8 341.3,116.9 342.3,122.2 343.3,127.6 344.3,133.2 345.3,138.5 346.4,144.5 347.4,149.8 348.4,155.0 349.4,160.5 350.4,165.4 351.5,170.1 352.5,174.4 353.5,178.3 354.5,182.6 355.5,185.7 356.5,189.0 357.6,191.4 358.6,193.1 359.6,194.8 360.6,195.9 361.6,196.3 362.7,196.0 363.7,195.7 364.7,194.7 365.7,193.2 366.7,191.4 367.7,189.6 368.8,187.3 369.8,184.6 370.8,181.2 371.8,177.9 372.8,174.5 373.9,171.2 374.9,167.8 375.9,164.3 376.9,160.4 377.9,156.9 379.0,153.5 380.0,150.5 381.0,147.7 382.0,144.8 383.0,142.5 384.0,139.9 385.1,137.8 386.1,136.5 387.1,135.1 388.1,133.8 389.1,133.5 390.2,133.3 391.2,133.5 392.2,134.1 393.2,134.9 394.2,136.1 394.7,136.7 395.3,137.6 395.8,138.4 396.3,139.1 397.3,141.4 398.3,143.7 399.3,145.8 400.3,148.3 401.4,150.3 402.4,152.8 403.4,155.3 404.4,157.3 405.4,159.1 406.5,160.7 407.5,162.1 408.5,163.4 409.5,163.9 410.5,164.7 411.6,165.2 412.6,165.2 413.6,164.8 414.6,163.9 415.6,163.0 416.6,161.7 417.7,159.7 418.7,157.3 419.7,154.7 420.7,151.6 421.7,148.1 422.8,144.1 423.8,140.5 424.8,136.0 425.8,131.4 426.8,126.3 427.9,121.6 428.9,116.7 429.9,111.4 430.9,106.9 431.9,102.0 432.9,97.1 434.0,92.2 435.0,87.9 436.0,83.7" fill="none" stroke="var(--text)" stroke-width="1.6" stroke-dasharray="3,2" />
+  <polyline points="54.0,95.4 55.0,97.4 56.0,99.9 57.1,103.0 58.1,106.3 59.1,110.2 60.1,114.4 61.1,118.7 62.1,123.4 63.2,128.0 64.2,132.9 65.2,138.1 66.2,143.4 67.2,148.7 68.3,154.0 69.3,159.1 70.3,164.1 71.3,169.0 72.3,173.6 73.4,178.1 74.4,182.1 75.4,185.7 76.4,189.0 77.4,191.9 78.4,194.4 79.5,196.6 80.5,198.4 81.5,199.5 82.5,200.1 83.5,200.3 84.6,199.9 85.6,199.0 86.6,197.8 87.6,196.4 88.6,194.5 89.7,192.1 90.7,189.0 91.7,185.7 92.7,182.3 93.7,178.5 94.7,174.7 95.8,170.7 96.8,166.7 97.8,162.5 98.8,158.4 99.8,154.2 100.9,150.2 101.9,146.5 102.9,143.1 103.9,139.9 104.9,137.1 106.0,134.3 107.0,131.8 108.0,129.6 109.0,127.8 110.0,126.1 111.0,125.0 112.1,124.2 113.1,124.0 114.1,124.0 115.1,124.3 116.1,124.8 117.2,125.8 118.2,127.1 119.2,128.5 120.2,130.0 121.2,131.8 122.3,133.9 123.3,135.8 124.3,137.8 125.3,139.7 126.3,141.6 127.3,143.6 128.4,145.5 129.4,147.0 130.4,148.5 131.4,149.7 132.4,150.5 133.5,150.9 134.5,151.2 135.5,151.0 136.5,150.4 137.5,149.3 138.5,147.7 139.6,145.7 140.6,143.5 141.6,140.9 142.6,138.0 143.6,134.7 144.7,130.9 145.7,127.1 146.7,123.0 147.7,118.6 148.7,114.0 149.8,109.3 150.8,104.6 151.8,100.1 152.8,95.5 153.8,91.1 154.8,86.7 155.9,82.6 156.9,78.6 157.9,74.9 158.9,71.4 159.9,68.2 161.0,65.5 162.0,63.2 163.0,61.3 164.0,59.8 165.0,58.8 166.1,58.2 167.1,58.2 168.1,58.8 169.1,59.8 170.1,61.2 171.1,63.0 172.2,65.3 173.2,68.3 174.2,71.5 175.2,75.1 176.2,79.0 177.3,83.3 178.3,87.7 179.3,92.5 180.3,97.2 181.3,102.2 182.4,107.2 183.4,112.2 184.4,117.1 185.4,121.8 186.4,126.3 187.4,130.7 188.5,134.9 189.5,138.8 190.5,142.4 191.5,145.7 192.5,148.7 193.6,151.2 194.6,153.4 195.6,155.2 196.6,156.4 197.6,157.3 198.7,158.0 199.7,158.1 200.7,157.9 201.7,157.4 202.7,156.4 203.7,155.1 204.8,153.5 205.8,151.7 206.8,149.8 207.8,147.9 208.8,145.9 209.9,143.6 210.9,141.3 211.9,139.0 212.9,136.9 213.9,135.1 214.9,133.4 216.0,132.0 217.0,130.9 218.0,129.9 219.0,129.2 220.0,128.9 221.1,128.7 222.1,129.0 223.1,129.6 224.1,130.6 225.1,131.9 226.2,133.7 227.2,135.8 228.2,138.2 229.2,140.9 230.2,143.9 231.2,147.1 232.3,150.4 233.3,154.0 234.3,157.6 235.3,161.4 236.3,165.4 237.4,169.2 238.4,172.9 239.4,176.6 240.4,180.4 241.4,183.7 242.5,186.7 243.5,189.6 244.5,192.0 245.5,193.8 246.5,195.2 247.5,196.3 248.6,196.8 249.6,196.9 250.6,196.6 251.6,195.8 252.6,194.7 253.7,192.9 254.7,190.8 255.7,188.2 256.7,185.4 257.7,182.1 258.8,178.4 259.8,174.3 260.8,169.9 261.8,165.1 262.8,159.9 263.8,154.8 264.9,149.5 265.9,144.3 266.9,138.9 267.9,133.5 268.9,128.2 270.0,123.0 271.0,118.1 272.0,113.4 273.0,109.0 274.0,104.7 275.1,100.9 276.1,97.5 277.1,94.7 278.1,92.0 279.1,89.9 280.1,88.1 281.2,86.6 282.2,85.6 283.2,85.1 284.2,85.1 285.2,85.5 286.3,86.4 287.3,87.5 288.3,89.0 289.3,90.8 290.3,92.9 291.3,95.2 292.4,97.6 293.4,100.3 294.4,103.0 295.4,105.7 296.4,108.3 297.5,111.1 298.5,113.6 299.5,116.2 300.5,118.5 301.5,120.5 302.6,122.3 303.6,123.9 304.6,125.2 305.6,126.2 306.6,126.8 307.6,127.0 308.7,126.8 309.7,126.3 310.7,125.4 311.7,124.3 312.7,122.9 313.8,121.1 314.8,118.9 315.8,116.6 316.8,114.0 317.8,111.5 318.9,108.8 319.9,106.1 320.9,103.4 321.9,100.6 322.9,97.8 323.9,95.1 325.0,92.5 326.0,90.1 327.0,87.7 328.0,85.6 329.0,83.7 330.1,82.3 331.1,81.3 332.1,80.7 333.1,80.4 334.1,80.6 335.2,81.4 336.2,82.7 337.2,84.4 338.2,86.5 339.2,89.0 340.2,92.1 341.3,95.7 342.3,99.5 343.3,103.6 344.3,108.1 345.3,112.8 346.4,117.8 347.4,122.9 348.4,128.3 349.4,133.9 350.4,139.4 351.5,145.0 352.5,150.5 353.5,155.8 354.5,161.0 355.5,165.8 356.5,170.4 357.6,174.9 358.6,179.1 359.6,182.8 360.6,186.1 361.6,189.0 362.7,191.4 363.7,193.1 364.7,194.6 365.7,195.7 366.7,196.3 367.7,196.3 368.8,195.8 369.8,194.7 370.8,193.2 371.8,191.5 372.8,189.3 373.9,186.9 374.9,184.1 375.9,181.0 376.9,178.0 377.9,174.6 379.0,171.0 380.0,167.5 381.0,163.9 382.0,160.4 383.0,157.1 384.0,153.8 385.1,150.6 386.1,147.5 387.1,144.7 388.1,142.2 389.1,140.0 390.2,138.0 391.2,136.4 392.2,135.2 393.2,134.2 394.2,133.6 394.7,133.4 395.3,126.8 395.8,115.3 396.3,113.1 397.3,123.1 398.3,131.0 399.3,136.9 400.3,141.4 401.4,144.9 402.4,147.5 403.4,149.5 404.4,151.2 405.4,152.8 406.5,154.3 407.5,155.7 408.5,157.3 409.5,158.7 410.5,159.9 411.6,161.1 412.6,162.1 413.6,163.0 414.6,163.8 415.6,164.2 416.6,164.5 417.7,164.4 418.7,164.0 419.7,163.3 420.7,162.2 421.7,160.7 422.8,158.9 423.8,156.8 424.8,154.0 425.8,150.7 426.8,147.3 427.9,143.5 428.9,139.5 429.9,135.2 430.9,130.7 431.9,125.8 432.9,121.1 434.0,116.2 435.0,111.3 436.0,106.2" fill="none" stroke="#d97706" stroke-width="1.9" />
+  <polyline points="54.0,108.9 55.0,113.0 56.0,117.5 57.1,122.2 58.1,127.0 59.1,132.6 60.1,137.7 61.1,143.0 62.1,148.2 63.2,152.8 64.2,158.2 65.2,163.7 66.2,168.6 67.2,173.5 68.3,177.8 69.3,181.8 70.3,185.6 71.3,189.1 72.3,192.2 73.4,194.7 74.4,196.7 75.4,198.1 76.4,199.3 77.4,199.7 78.4,200.4 79.5,200.1 80.5,199.6 81.5,198.2 82.5,196.5 83.5,194.5 84.6,191.6 85.6,188.9 86.6,185.9 87.6,183.0 88.6,179.6 89.7,175.3 90.7,171.0 91.7,166.7 92.7,162.7 93.7,158.6 94.7,154.4 95.8,150.7 96.8,146.8 97.8,143.1 98.8,139.6 99.8,136.3 100.9,133.7 101.9,131.3 102.9,129.3 103.9,128.0 104.9,126.8 106.0,125.2 107.0,124.5 108.0,124.2 109.0,123.9 110.0,124.1 111.0,124.6 112.1,125.7 113.1,127.1 114.1,128.6 115.1,130.2 116.1,131.8 117.2,133.9 118.2,136.1 119.2,137.9 120.2,139.9 121.2,142.1 122.3,144.0 123.3,145.6 124.3,147.3 125.3,148.3 126.3,149.6 127.3,150.8 128.4,151.1 129.4,151.5 130.4,151.5 131.4,151.1 132.4,149.8 133.5,148.7 134.5,146.8 135.5,144.8 136.5,142.1 137.5,139.0 138.5,135.3 139.6,131.7 140.6,127.9 141.6,123.9 142.6,119.8 143.6,114.9 144.7,110.4 145.7,105.5 146.7,101.0 147.7,96.1 148.7,91.2 149.8,86.7 150.8,82.4 151.8,78.7 152.8,75.0 153.8,71.4 154.8,68.5 155.9,65.8 156.9,63.4 157.9,61.5 158.9,59.7 159.9,58.8 161.0,58.4 162.0,58.2 163.0,58.6 164.0,59.6 165.0,61.0 166.1,62.7 167.1,65.3 168.1,68.3 169.1,71.3 170.1,74.7 171.1,78.3 172.2,82.8 173.2,87.2 174.2,91.9 175.2,96.6 176.2,101.5 177.3,106.4 178.3,111.4 179.3,116.4 180.3,121.2 181.3,126.0 182.4,130.4 183.4,134.7 184.4,138.5 185.4,141.9 186.4,145.2 187.4,147.9 188.5,150.7 189.5,153.0 190.5,154.6 191.5,156.1 192.5,157.2 193.6,157.6 194.6,158.0 195.6,157.5 196.6,156.9 197.6,156.2 198.7,155.3 199.7,153.5 200.7,152.2 201.7,150.0 202.7,147.9 203.7,145.6 204.8,143.5 205.8,141.0 206.8,139.2 207.8,137.2 208.8,135.4 209.9,133.5 210.9,131.6 211.9,130.1 212.9,129.2 213.9,128.6 214.9,128.1 216.0,128.5 217.0,129.1 218.0,129.3 219.0,130.6 220.0,131.8 221.1,133.4 222.1,135.3 223.1,137.6 224.1,140.3 225.1,143.3 226.2,146.7 227.2,150.0 228.2,153.6 229.2,157.4 230.2,161.2 231.2,164.9 232.3,168.7 233.3,172.5 234.3,175.9 235.3,179.6 236.3,183.2 237.4,186.1 238.4,189.0 239.4,191.8 240.4,194.0 241.4,195.5 242.5,196.9 243.5,197.9 244.5,197.9 245.5,197.3 246.5,196.4 247.5,195.3 248.6,193.3 249.6,191.3 250.6,188.6 251.6,185.7 252.6,182.2 253.7,178.4 254.7,174.4 255.7,170.0 256.7,165.8 257.7,160.7 258.8,155.8 259.8,150.5 260.8,145.1 261.8,139.4 262.8,133.8 263.8,128.5 264.9,123.6 265.9,118.7 266.9,113.9 267.9,109.3 268.9,105.0 270.0,101.0 271.0,97.8 272.0,94.5 273.0,91.9 274.0,89.5 275.1,87.8 276.1,86.7 277.1,85.8 278.1,85.4 279.1,85.5 280.1,85.6 281.2,86.1 282.2,87.2 283.2,88.7 284.2,90.4 285.2,92.7 286.3,94.9 287.3,97.4 288.3,100.1 289.3,102.8 290.3,105.6 291.3,108.3 292.4,111.0 293.4,113.8 294.4,116.2 295.4,118.3 296.4,120.4 297.5,122.4 298.5,123.9 299.5,125.5 300.5,126.3 301.5,126.8 302.6,127.1 303.6,127.1 304.6,126.8 305.6,126.1 306.6,125.0 307.6,123.2 308.7,121.5 309.7,119.3 310.7,117.0 311.7,114.8 312.7,112.1 313.8,109.1 314.8,106.0 315.8,102.8 316.8,100.0 317.8,97.3 318.9,94.7 319.9,92.4 320.9,89.8 321.9,87.9 322.9,85.6 323.9,83.9 325.0,82.6 326.0,81.2 327.0,80.4 328.0,80.0 329.0,80.0 330.1,80.8 331.1,82.0 332.1,83.4 333.1,85.1 334.1,87.9 335.2,91.1 336.2,94.8 337.2,98.2 338.2,102.5 339.2,106.9 340.2,112.1 341.3,116.9 342.3,122.1 343.3,127.5 344.3,132.9 345.3,138.4 346.4,143.7 347.4,149.2 348.4,154.9 349.4,160.1 350.4,165.2 351.5,170.2 352.5,174.5 353.5,178.7 354.5,182.4 355.5,185.5 356.5,188.6 357.6,191.2 358.6,193.2 359.6,194.7 360.6,195.9 361.6,196.6 362.7,196.4 363.7,195.6 364.7,195.1 365.7,194.0 366.7,192.4 367.7,190.1 368.8,187.5 369.8,184.4 370.8,181.5 371.8,178.2 372.8,174.8 373.9,171.4 374.9,167.8 375.9,164.1 376.9,161.0 377.9,157.1 379.0,153.7 380.0,150.3 381.0,147.4 382.0,144.7 383.0,142.4 384.0,140.0 385.1,138.1 386.1,136.3 387.1,135.1 388.1,134.4 389.1,133.5 390.2,133.1 391.2,133.7 392.2,134.0 393.2,134.7 394.2,135.7 394.7,136.3 395.3,137.1 395.8,138.3 396.3,139.0 397.3,140.7 398.3,143.0 399.3,145.0 400.3,147.8 401.4,150.2 402.4,152.6 403.4,155.0 404.4,157.3 405.4,159.4 406.5,161.3 407.5,162.9 408.5,164.4 409.5,165.2 410.5,165.5 411.6,165.6 412.6,165.3 413.6,164.9 414.6,164.0 415.6,162.9 416.6,161.3 417.7,159.1 418.7,156.9 419.7,154.1 420.7,151.2 421.7,147.8 422.8,144.2 423.8,140.3 424.8,135.5 425.8,131.0 426.8,125.9 427.9,121.2 428.9,116.4 429.9,111.3 430.9,106.4 431.9,101.3 432.9,96.9 434.0,92.1 435.0,87.6 436.0,83.4" fill="none" stroke="#0284c7" stroke-width="2.3" />
+  <line x1="395.3" y1="50" x2="395.3" y2="212" stroke="#dc2626" stroke-width="1.3" stroke-dasharray="3,3" />
+  <text x="389.3" y="66" text-anchor="end" font-size="11.3" font-weight="600" fill="#dc2626">0.82s 飞点(+0.28rad) · χ² 拦截</text>
+  <text x="245" y="246" text-anchor="middle" font-size="11.2" fill="var(--muted)">污染序列仿真 (rad/s) · 虚线真值，灰底纹后向差分(峰值 281.3)</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 2 · 1 kHz 旋转关节角速度估计、抗飞点与未知外力矩恢复实验。</strong> (a) <code>25 Hz</code> 低通（橙）因 <code>10 ms</code> 相位滞后产生 <code>3.86 rad/s</code> 动态跟踪误差；三维增广 KF（蓝）实现 <code>0 ms</code> 滞后、<code>0.130 rad/s</code> 速度跟踪，并在 <code>0.82 s</code>（<code>NIS = 81552 &gt; 25</code>）拦截编码器飞点。(b) 物理定标 KF（绿，均值 <code>NIS = 0.97 ≈ 1</code>）仅凭位置编码器与指令力矩在 <code>18 ms</code> 内恢复未知 <code>−6.5 N·m</code> 外负载；将 <code>Q</code> 设小 <code>10<sup>4</sup></code> 倍的失配 KF（红虚线）发生假收敛漏检外力，同时 <code>NIS</code> 升至 <code>52.3 ≫ 1</code> 触发一致性告警。</div>
+          <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto;" viewBox="0 0 460 254" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="干净序列上因果40拍滑动NIS一致性诊断对数曲线">
+  <text x="230" y="20" text-anchor="middle" font-size="13.2" font-weight="600" fill="var(--text)">(b) 干净序列因果 40 ms 滑动 NIS（对数纵轴）</text>
+  <text x="54" y="40" font-size="11.4" font-weight="600" fill="#16a34a">— 物理定标 Q (均值 1.04)</text>
+  <text x="232" y="40" font-size="11.4" fill="#dc2626">-- Q 偏小 10⁴× (均值 43.5)</text>
+  <rect x="54" y="50" width="382" height="162" fill="var(--code-bg)" stroke="var(--border)" />
+  <line x1="54" y1="212.0" x2="436" y2="212.0" stroke="var(--border)" stroke-width="0.8" />
+  <text x="47" y="216.0" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.1</text>
+  <line x1="54" y1="171.5" x2="436" y2="171.5" stroke="#16a34a" stroke-width="1.1" stroke-dasharray="4,3" opacity="0.75" />
+  <text x="47" y="175.5" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" font-weight="600" fill="#16a34a">1.0</text>
+  <line x1="54" y1="131.0" x2="436" y2="131.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="47" y="135.0" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">10</text>
+  <line x1="54" y1="90.5" x2="436" y2="90.5" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="47" y="94.5" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">100</text>
+  <line x1="54" y1="50.0" x2="436" y2="50.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="47" y="54.0" text-anchor="end" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">1000</text>
+  <text x="103.9" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.2s</text>
+  <text x="187.0" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.4s</text>
+  <text x="270.2" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.6s</text>
+  <text x="353.3" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">0.8s</text>
+  <text x="436.0" y="227" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" fill="var(--muted)">1.0s</text>
+  <polyline points="54.0,151.8 55.7,152.2 57.3,152.4 59.0,153.2 60.7,158.1 62.3,160.9 64.0,163.1 65.6,153.5 67.3,149.9 69.0,140.1 70.6,133.7 72.3,126.4 74.0,121.6 75.6,116.4 77.3,113.3 78.9,109.6 80.6,106.1 82.3,104.3 83.9,102.7 85.6,101.2 87.3,99.4 88.9,98.0 90.6,97.3 92.2,96.3 93.9,95.1 95.6,94.7 97.2,94.5 98.9,94.1 100.6,94.2 102.2,94.9 103.9,96.0 105.5,97.5 107.2,98.6 108.9,101.1 110.5,103.4 112.2,105.6 113.9,109.0 115.5,112.4 117.2,115.1 118.8,117.3 120.5,121.0 122.2,123.8 123.8,125.0 125.5,124.3 127.2,125.1 128.8,126.4 130.5,125.3 132.1,123.8 133.8,123.2 135.5,121.5 137.1,120.4 138.8,119.5 140.5,120.1 142.1,121.5 143.8,123.1 145.4,123.6 147.1,124.9 148.8,126.9 150.4,127.4 152.1,130.9 153.8,133.4 155.4,137.4 157.1,139.4 158.7,139.2 160.4,136.2 162.1,133.0 163.7,130.9 165.4,128.5 167.1,126.7 168.7,123.3 170.4,120.9 172.1,117.9 173.7,115.4 175.4,112.8 177.0,111.5 178.7,109.0 180.4,106.8 182.0,104.8 183.7,102.7 185.4,101.3 187.0,100.0 188.7,99.2 190.3,98.6 192.0,98.2 193.7,98.4 195.3,99.5 197.0,100.9 198.7,103.1 200.3,106.0 202.0,109.2 203.6,112.7 205.3,116.7 207.0,121.9 208.6,128.2 210.3,132.9 212.0,140.3 213.6,144.6 215.3,144.8 216.9,142.5 218.6,138.8 220.3,137.4 221.9,136.6 223.6,135.7 225.3,137.2 226.9,138.6 228.6,138.9 230.2,140.6 231.9,143.0 233.6,147.3 235.2,151.1 236.9,152.3 238.6,150.2 240.2,152.2 241.9,151.7 243.5,152.0 245.2,151.7 246.9,151.8 248.5,150.9 250.2,148.9 251.9,148.8 253.5,150.2 255.2,150.6 256.8,146.8 258.5,144.4 260.2,140.6 261.8,136.8 263.5,133.5 265.2,128.8 266.8,124.4 268.5,121.7 270.1,118.8 271.8,115.9 273.5,113.3 275.1,110.3 276.8,107.6 278.5,104.9 280.1,102.5 281.8,100.4 283.4,98.3 285.1,96.4 286.8,94.3 288.4,92.3 290.1,90.9 291.8,89.8 293.4,88.9 295.1,88.5 296.8,88.4 298.4,88.4 300.1,88.3 301.7,87.9 303.4,87.9 305.1,88.0 306.7,88.2 308.4,88.4 310.1,88.8 311.7,89.1 313.4,88.5 315.0,88.5 316.7,88.3 318.4,88.4 320.0,88.2 321.7,88.1 323.4,87.3 325.0,86.2 326.7,84.6 328.3,83.0 330.0,81.9 331.7,80.4 333.3,79.3 335.0,78.4 336.7,77.9 338.3,77.4 340.0,77.5 341.6,78.1 343.3,79.3 345.0,80.9 346.6,82.7 348.3,85.4 350.0,88.7 351.6,92.6 353.3,96.8 354.9,103.0 356.6,109.4 358.3,116.4 359.9,123.5 361.6,131.3 363.3,139.9 364.9,143.0 366.6,146.5 368.2,149.7 369.9,150.6 371.6,150.1 373.2,149.9 374.9,150.2 376.6,150.2 378.2,149.9 379.9,146.5 381.5,144.2 383.2,141.3 384.9,140.6 386.5,138.2 388.2,137.6 389.9,137.8 391.5,137.6 393.2,135.5 394.8,132.9 396.5,130.3 398.2,125.5 399.8,120.2 401.5,113.0 403.2,108.7 404.8,105.0 406.5,101.4 408.2,98.8 409.8,97.1 411.5,95.7 413.1,94.8 414.8,94.9 416.5,95.7 418.1,97.3 419.8,98.9 421.5,100.9 423.1,103.8 424.8,106.8 426.4,109.8 428.1,113.6 429.8,117.1 431.4,119.2 433.1,119.6 434.8,121.9" fill="none" stroke="#dc2626" stroke-width="1.9" stroke-dasharray="5,3" />
+  <polyline points="54.0,172.0 55.7,172.5 57.3,171.4 59.0,171.9 60.7,176.6 62.3,176.1 64.0,175.6 65.6,171.7 67.3,171.8 69.0,171.6 70.6,175.0 72.3,175.2 74.0,175.6 75.6,174.7 77.3,174.0 78.9,173.7 80.6,170.8 82.3,174.2 83.9,174.9 85.6,175.4 87.3,171.5 88.9,171.2 90.6,167.8 92.2,167.2 93.9,168.2 95.6,168.0 97.2,170.5 98.9,171.1 100.6,169.9 102.2,169.2 103.9,170.0 105.5,169.4 107.2,175.1 108.9,173.8 110.5,170.2 112.2,167.7 113.9,167.7 115.5,167.4 117.2,168.2 118.8,168.9 120.5,171.7 122.2,169.9 123.8,166.4 125.5,166.3 127.2,169.3 128.8,170.6 130.5,170.8 132.1,171.0 133.8,170.8 135.5,170.9 137.1,169.7 138.8,168.8 140.5,172.4 142.1,173.2 143.8,171.4 145.4,172.7 147.1,171.3 148.8,169.5 150.4,167.5 152.1,165.4 153.8,165.8 155.4,168.7 157.1,167.1 158.7,167.6 160.4,167.4 162.1,167.0 163.7,167.3 165.4,166.9 167.1,169.3 168.7,170.9 170.4,172.0 172.1,170.3 173.7,171.5 175.4,170.9 177.0,172.3 178.7,171.8 180.4,170.2 182.0,171.3 183.7,170.5 185.4,169.0 187.0,168.1 188.7,169.5 190.3,170.0 192.0,170.6 193.7,168.0 195.3,169.0 197.0,171.8 198.7,172.6 200.3,172.9 202.0,175.2 203.6,172.4 205.3,171.2 207.0,170.3 208.6,170.3 210.3,173.0 212.0,171.0 213.6,170.2 215.3,169.5 216.9,168.2 218.6,168.3 220.3,167.5 221.9,169.1 223.6,168.9 225.3,170.0 226.9,171.2 228.6,172.5 230.2,173.3 231.9,172.4 233.6,173.8 235.2,171.0 236.9,174.3 238.6,172.5 240.2,171.0 241.9,168.7 243.5,166.0 245.2,165.6 246.9,165.7 248.5,165.1 250.2,165.1 251.9,168.1 253.5,167.7 255.2,168.4 256.8,170.9 258.5,172.5 260.2,175.0 261.8,175.0 263.5,174.3 265.2,174.3 266.8,175.3 268.5,174.4 270.1,174.7 271.8,173.0 273.5,172.7 275.1,173.7 276.8,175.1 278.5,172.4 280.1,173.5 281.8,173.5 283.4,172.1 285.1,172.6 286.8,172.3 288.4,171.4 290.1,170.6 291.8,170.1 293.4,169.4 295.1,172.2 296.8,168.6 298.4,170.7 300.1,169.6 301.7,168.3 303.4,169.5 305.1,170.2 306.7,170.6 308.4,170.3 310.1,170.8 311.7,169.2 313.4,169.5 315.0,168.8 316.7,168.9 318.4,170.3 320.0,170.1 321.7,169.5 323.4,168.7 325.0,169.6 326.7,168.3 328.3,170.9 330.0,172.8 331.7,174.4 333.3,177.1 335.0,175.8 336.7,172.9 338.3,176.0 340.0,175.4 341.6,171.2 343.3,170.8 345.0,169.5 346.6,168.8 348.3,166.5 350.0,165.7 351.6,165.8 353.3,168.4 354.9,168.5 356.6,169.2 358.3,170.4 359.9,172.1 361.6,173.8 363.3,173.9 364.9,176.6 366.6,175.2 368.2,175.4 369.9,173.5 371.6,172.4 373.2,172.6 374.9,171.7 376.6,170.9 378.2,169.8 379.9,170.9 381.5,171.6 383.2,173.1 384.9,171.7 386.5,169.1 388.2,169.6 389.9,168.1 391.5,169.6 393.2,168.8 394.8,169.3 396.5,169.8 398.2,169.9 399.8,170.7 401.5,166.4 403.2,168.4 404.8,166.1 406.5,168.4 408.2,168.1 409.8,167.1 411.5,167.7 413.1,167.8 414.8,167.3 416.5,165.3 418.1,168.9 419.8,169.3 421.5,172.8 423.1,172.4 424.8,174.0 426.4,176.2 428.1,173.2 429.8,173.2 431.4,174.3 433.1,177.0 434.8,179.7" fill="none" stroke="#16a34a" stroke-width="2.3" />
+  <text x="428" y="198" text-anchor="end" font-size="11.3" font-weight="600" fill="#16a34a">理论期望 𝔼[NIS] = m = 1</text>
+  <text x="428" y="64" text-anchor="end" font-size="11.3" fill="#dc2626">协方差过早坍缩 → 失配告警</text>
+  <text x="245" y="246" text-anchor="middle" font-size="11.2" fill="var(--muted)">干净序列仿真 (k = 80..999) · 无须真值即可在线检测模型/噪声失配</text>
+</svg>
+          <div class="plot-caption"><strong>Fig. 3 · 1 kHz 二维旋转关节独立仿真对比与因果 NIS 一致性诊断（统一采用 <code>Q = G σ<sub>a</sub><sup>2</sup> G<sup>T</sup></code>）。</strong> (a) 污染序列（预热后窗口 <code>k = 50..999</code>）：<code>25 Hz</code> 低通（橙）因 <code>9 ms</code> 滞后产生 <code>3.350 rad/s</code> RMSE；二维 KF + <code>χ<sup>2</sup></code> 门控（蓝）预热后窗口 RMSE <code>0.090 rad/s</code>，并在 <code>k = 820</code>（<code>NIS = 100,554 &gt; 25</code>）拦截飞点。(b) 干净序列上的因果 40 拍滑动均值 NIS（<code>k = 80..999</code>）：物理定标 <code>Q</code>（绿，<code>k = 50..999</code> 均值 <code>1.04</code>）紧贴理论期望 <code>1.0</code>；将 <code>Q</code> 缩小 <code>10<sup>4</sup></code> 倍的失配滤波器（红虚线，均值 <code>43.5</code>，因果滑动峰值 <code>212.3</code>，干净 RMSE 退化至 <code>0.185 rad/s</code>）迅速暴露一致性失配。</div>
         </div>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th style="width:32%">1 kHz 关节在线估计方案</th>
-                <th>无飞点速度 RMSE ↓</th>
-                <th>含飞点全程 RMSE ↓</th>
-                <th>飞点峰值误差 ↓</th>
-                <th>相位滞后 ↓</th>
-                <th>未知外力矩估计</th>
+                <th style="width:31%">1 kHz 关节测速方案（仿真）</th>
+                <th>干净序列 RMSE ↓<br/><small>(k=50..999)</small></th>
+                <th>污染序列 RMSE ↓<br/><small>(k=50..999)</small></th>
+                <th>飞点峰值误差 ↓<br/><small>(k=818..839)</small></th>
+                <th>互相关延迟 ↓<br/><small>(±1 ms)</small></th>
+                <th>干净均值 NIS<br/><small>(k=50..999)</small></th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td><strong>1. 原始后向差分</strong> <code>(z<sub>k</sub> − z<sub>k−1</sub>)/Δt</code></td>
-                <td class="num">1.104 rad/s</td>
-                <td class="num">12.729 rad/s</td>
-                <td class="num">279.67 rad/s</td>
-                <td class="num">1 ms</td>
-                <td>不支持</td>
+                <td class="num">1.107 rad/s</td>
+                <td class="num">12.917 rad/s</td>
+                <td class="num">281.31 rad/s</td>
+                <td class="num">0 ms*</td>
+                <td>—</td>
               </tr>
               <tr>
                 <td><strong>2. 二阶 Butterworth 低通</strong> (<code>f<sub>c</sub> = 25 Hz</code>)</td>
-                <td class="num">3.860 rad/s</td>
-                <td class="num">3.817 rad/s</td>
-                <td class="num">7.63 rad/s</td>
-                <td class="num">10 ms</td>
-                <td>不支持</td>
+                <td class="num">3.343 rad/s</td>
+                <td class="num">3.350 rad/s</td>
+                <td class="num">6.15 rad/s</td>
+                <td class="num">9 ms</td>
+                <td>—</td>
               </tr>
               <tr>
-                <td><strong>3. 二维纯运动学 KF</strong> (<code>[θ, ω]<sup>T</sup> + χ<sup>2</sup></code> 门控)</td>
-                <td class="num">0.694 rad/s</td>
-                <td class="num">0.687 rad/s</td>
-                <td class="num">0.21 rad/s</td>
-                <td class="num">2 ms</td>
-                <td>无力矩模型，负载期偏置</td>
+                <td><strong>3. 二维 KF</strong>（物理 <code>Q</code>，无 <code>χ<sup>2</sup></code> 门控）</td>
+                <td class="num">0.090 rad/s</td>
+                <td class="num">0.533 rad/s</td>
+                <td class="num">10.99 rad/s</td>
+                <td class="num">0 ms</td>
+                <td class="num">1.04</td>
               </tr>
               <tr>
-                <td><strong>4. 三维动力学增广 KF</strong> (<code>[θ, ω, τ<sub>d</sub>]<sup>T</sup> + Joseph + χ<sup>2</sup></code>)</td>
-                <td class="num best">0.130 rad/s</td>
-                <td class="num best">0.130 rad/s</td>
-                <td class="num best">0.15 rad/s</td>
+                <td><strong>4. 二维 KF + Joseph + <code>χ<sup>2</sup></code> 门控</strong></td>
+                <td class="num best">0.090 rad/s</td>
+                <td class="num best">0.090 rad/s</td>
+                <td class="num best">0.19 rad/s</td>
                 <td class="num best">0 ms</td>
-                <td class="best">18 ms 达 90% (17.35 ns/步)</td>
+                <td class="num best">1.04 (0 误拒)</td>
               </tr>
             </tbody>
           </table>
         </div>
+        <p class="where-line"><strong>表注：</strong> 干净序列上两套二维 KF 完全一致（精确 RMSE <code>0.089576 rad/s</code>，精确均值 NIS <code>1.041395</code>，<code>χ<sup>2</sup> = 25.0</code> 门控在干净序列上 <code>0</code> 次误拒，在污染序列上精确拦截 <code>k = 820</code> 共 <code>1</code> 次）。<code>*</code>后向差分理论群延迟为半拍（<code>0.5 ms</code>），在 <code>1 ms</code> 整数采样互相关分辨率下记为 <code>0 ms</code>；二维 KF 的 <code>0 ms</code> 互相关偏移反映已知力矩前馈下的主轨跟踪无采样拍延迟。</p>
+
+        <p>整个二维滤波器的 <strong><code>double</code>（<code>float64</code>）</strong> 实时热路径仅需十余行标量运算，每行与第 4 章五条方程一一对应。在本机计时基准（<code>Intel Core i7-13700KF</code>、<code>g++ 11.4.0 -O3 -std=c++17</code>、预生成 <code>4096</code> 拍输入缓冲区以排除三角函数开销、<code>500,000</code> 步预热、<code>21 × 500,000</code> 步 <code>steady_clock</code> 批次计时、<code>volatile double</code> 防优化死代码消除）下，<strong>21 个批次均值（每批 500,000 步，非单次调用尾延迟）的分位数为 p50 中位数 <code>10.5 ns/step</code></strong>（<code>min 10.4 ns</code>，<code>p95 / p99 15.1 ns</code>）；按此单核批次中位数做线性估算，<code>29</code> 自由度串行执行约 <code>0.30 μs</code>（属线性外推估算，未计入多关节缓存竞争与调度开销）：</p>
+
+        <div class="code-wrap">
+          <div class="code-head">
+            <span>joint_kalman_2d.hpp · 核心单步 step()（double / Joseph 形式）与第 4 章五方程逐行对应</span>
+            <span>C++17 · double · p50 10.5 ns/step</span>
+          </div>
+          <pre class="code-block"><code>// 1. 时间预测 (§4.1): x^- = A x^+ + B u,  P^- = A P^+ A^T + Q
+const double xm0 = x[0] + dt * x[1] + B[0] * tau_cmd;
+const double xm1 = a11 * x[1] + B[1] * tau_cmd;
+const double ap00 = P[0][0] + dt * P[1][0], ap01 = P[0][1] + dt * P[1][1];
+const double pm00 = ap00 + dt * ap01 + Q[0][0];
+const double pm01 = a11 * ap01 + Q[0][1],   pm11 = a11 * a11 * P[1][1] + Q[1][1];
+
+// 2. 新息与卡方野值门控 (§4.3 &amp; §5.1): y = z - H x^-, S = P_00^- + R
+const double y = z_theta - xm0, S = pm00 + R, nis = (y * y) / S;
+if (nis &gt; chi2_gate) {
+    x[0] = xm0; x[1] = xm1; P[0][0] = pm00; P[0][1] = P[1][0] = pm01; P[1][1] = pm11; return nis;
+}
+
+// 3. 最优增益与 Joseph 对称保半正定更新 (§4.2 &amp; §4.3): K = P^- H^T S^-1
+const double k0 = pm00 / S, k1 = pm01 / S;
+x[0] = xm0 + k0 * y;  x[1] = xm1 + k1 * y;
+const double i00 = 1.0 - k0, i10 = -k1;
+const double t00 = i00 * pm00, t01 = i00 * pm01, t10 = i10 * pm00 + pm01, t11 = i10 * pm01 + pm11;
+P[0][0] = t00 * i00 + k0 * R * k0;
+P[0][1] = P[1][0] = t00 * i10 + t01 + k0 * R * k1;
+P[1][1] = t10 * i10 + t11 + k1 * R * k1;</code></pre>
+        </div>
 
         <details class="fold">
-          <summary>展开 C++17 零动态内存分配参考实现（joint_kalman_observer.hpp · 含物理噪声定标、χ² 门控与 Joseph 更新）</summary>
+          <summary>展开完整零动态内存分配双精度头文件（joint_kalman_2d.hpp · 含 configure() 统一 Q = G σ_a² Gᵀ 定标）</summary>
           <div class="code-wrap">
             <div class="code-head">
-              <span>joint_kalman_observer.hpp · Zero-Allocation 3-State KF + Disturbance Observer</span>
+              <span>joint_kalman_2d.hpp · Zero-Allocation 2-State Linear KF (double)</span>
               <span>C++17 · Header-Only</span>
             </div>
             <pre class="code-block"><code>#pragma once
-#include &lt;array&gt;
 #include &lt;cmath&gt;
 
-struct JointKalmanObserver {
-    std::array&lt;double, 3&gt; x{0.0, 0.0, 0.0}; // [theta (rad), omega (rad/s), tau_d (N*m)]^T
-    double P[3][3]{{1e-5, 0, 0}, {0, 1.0, 0}, {0, 0, 4.0}};
-    double A[3][3]{}, B[3]{}, Q[3][3]{};
-    double R{5.75e-7}, chi2_gate{25.0};
+struct JointKalman2D {
+    double x[2]{0.0, 0.0};                     // [theta (rad), omega (rad/s)]^T
+    double P[2][2]{{1e-5, 0.0}, {0.0, 4.0}};     // error covariance (double)
+    double dt{0.001}, a11{0.9966666666666667};
+    double B[2]{}, Q[2][2]{};
+    double R{5.747557e-7}, chi2_gate{25.0};
 
-    void configure(double dt, double J, double b,
-                   double sigma_acc, double sigma_td_rate, double r_enc) noexcept {
+    void configure(double dt_, double J, double b, double sigma_a, double r_enc) noexcept {
+        dt = dt_;
+        a11 = 1.0 - (b / J) * dt;
+        const double g0 = 0.5 * dt * dt, g1 = dt;
+        B[0] = g0 / J;
+        B[1] = g1 / J;
+        const double qa = sigma_a * sigma_a;
+        // 严格采用正文第 2 章同一套口径: Q = G * sigma_a^2 * G^T
+        Q[0][0] = qa * g0 * g0;
+        Q[0][1] = Q[1][0] = qa * g0 * g1;
+        Q[1][1] = qa * g1 * g1;
         R = r_enc;
-        A[0][0] = 1.0; A[0][1] = dt;                 A[0][2] = 0.5 * dt * dt / J;
-        A[1][0] = 0.0; A[1][1] = 1.0 - (b / J) * dt; A[1][2] = dt / J;
-        A[2][0] = 0.0; A[2][1] = 0.0;                A[2][2] = 1.0;
-        B[0] = 0.5 * dt * dt / J; B[1] = dt / J; B[2] = 0.0;
-
-        const double q_a = sigma_acc * sigma_acc, q_d = sigma_td_rate * sigma_td_rate;
-        Q[0][0] = 0.25 * std::pow(dt, 4) * q_a;
-        Q[0][1] = Q[1][0] = 0.5 * std::pow(dt, 3) * q_a;
-        Q[1][1] = dt * dt * q_a + (dt / J) * (dt / J) * (q_d * dt / 3.0);
-        Q[1][2] = Q[2][1] = (dt / J) * 0.5 * q_d * dt * dt;
-        Q[2][2] = q_d * dt;
     }
 
     double step(double tau_cmd, double z_theta, bool* accepted = nullptr) noexcept {
-        x = {A[0][0]*x[0] + A[0][1]*x[1] + A[0][2]*x[2] + B[0]*tau_cmd,
-                            A[1][1]*x[1] + A[1][2]*x[2] + B[1]*tau_cmd,
-                                           x[2]};
-        double AP[3][3]{}, Pm[3][3]{};
-        for (int i = 0; i &lt; 3; ++i)
-            for (int j = 0; j &lt; 3; ++j)
-                AP[i][j] = A[i][0]*P[0][j] + A[i][1]*P[1][j] + A[i][2]*P[2][j];
-        for (int i = 0; i &lt; 3; ++i)
-            for (int j = 0; j &lt; 3; ++j)
-                Pm[i][j] = AP[i][0]*A[j][0] + AP[i][1]*A[j][1] + AP[i][2]*A[j][2] + Q[i][j];
+        const double xm0 = x[0] + dt * x[1] + B[0] * tau_cmd;
+        const double xm1 = a11 * x[1] + B[1] * tau_cmd;
+        const double ap00 = P[0][0] + dt * P[1][0], ap01 = P[0][1] + dt * P[1][1];
+        const double pm00 = ap00 + dt * ap01 + Q[0][0];
+        const double pm01 = a11 * ap01 + Q[0][1];
+        const double pm11 = a11 * a11 * P[1][1] + Q[1][1];
 
-        const double y = z_theta - x[0], S = Pm[0][0] + R, nis = (y * y) / S;
+        const double y = z_theta - xm0, S = pm00 + R, nis = (y * y) / S;
         if (nis &gt; chi2_gate) {
-            for (int i = 0; i &lt; 3; ++i)
-                for (int j = 0; j &lt; 3; ++j) P[i][j] = Pm[i][j];
+            x[0] = xm0; x[1] = xm1;
+            P[0][0] = pm00; P[0][1] = P[1][0] = pm01; P[1][1] = pm11;
             if (accepted) *accepted = false;
             return nis;
         }
-        const double K[3]{Pm[0][0] / S, Pm[1][0] / S, Pm[2][0] / S};
-        for (int i = 0; i &lt; 3; ++i) x[i] += K[i] * y;
+        const double k0 = pm00 / S, k1 = pm01 / S;
+        x[0] = xm0 + k0 * y;
+        x[1] = xm1 + k1 * y;
 
-        const double IKH[3][3]{{1.0 - K[0], 0.0, 0.0}, {-K[1], 1.0, 0.0}, {-K[2], 0.0, 1.0}};
-        double T[3][3]{};
-        for (int i = 0; i &lt; 3; ++i)
-            for (int j = 0; j &lt; 3; ++j)
-                T[i][j] = IKH[i][0]*Pm[0][j] + IKH[i][1]*Pm[1][j] + IKH[i][2]*Pm[2][j];
-        for (int i = 0; i &lt; 3; ++i)
-            for (int j = 0; j &lt; 3; ++j)
-                P[i][j] = T[i][0]*IKH[j][0] + T[i][1]*IKH[j][1] + T[i][2]*IKH[j][2] + K[i]*R*K[j];
+        const double i00 = 1.0 - k0, i10 = -k1;
+        const double t00 = i00 * pm00, t01 = i00 * pm01;
+        const double t10 = i10 * pm00 + pm01, t11 = i10 * pm01 + pm11;
+        P[0][0] = t00 * i00 + k0 * R * k0;
+        P[0][1] = P[1][0] = t00 * i10 + t01 + k0 * R * k1;
+        P[1][1] = t10 * i10 + t11 + k1 * R * k1;
         if (accepted) *accepted = true;
         return nis;
     }
@@ -809,8 +850,8 @@ struct JointKalmanObserver {
           </div>
         </details>
 
-        <h3>5.2 从线性卡尔曼向外延伸的算法谱系</h3>
-        <p>当实际工程问题逐一打破第 4.1 节的线性、欧氏空间或无约束单峰假设时，线性卡尔曼滤波便沿四条清晰的主线向外演化：</p>
+        <h3>5.3 从线性卡尔曼向外延伸的算法谱系</h3>
+        <p>当实际系统逐一放宽第 4.1 节的线性、欧氏空间或无约束单峰假设时，线性卡尔曼滤波沿四条主线向外生长：</p>
 
         <div class="table-wrap">
           <table>
@@ -825,36 +866,45 @@ struct JointKalmanObserver {
               <tr>
                 <td><strong>1. 非线性演化或观测</strong><br/><code>x<sub>k</sub> = f(x<sub>k−1</sub>, u), z = h(x)</code></td>
                 <td><strong>EKF / IEKF / UKF</strong></td>
-                <td>在当前均值处作一阶泰勒线性化（<code>EKF</code>），单帧内重复重线性化等价高斯-牛顿迭代（<code>IEKF</code>，如激光惯导 <code>FAST-LIO2</code>），或采集 <code>2n+1</code> 个对称 Sigma 点免求导传递二阶曲率（<code>UKF</code>）。</td>
+                <td>在当前均值处一阶泰勒线性化（<code>EKF</code>），单帧内重复重线性化等价高斯-牛顿迭代（<code>IEKF</code>，如激光惯导 <code>FAST-LIO2</code>），或用 <code>2n+1</code> 个对称 Sigma 点免求导传递曲率（<code>UKF</code>）。</td>
               </tr>
               <tr>
                 <td><strong>2. 非欧三维旋转流形</strong><br/>三维姿态 <code>R ∈ SO(3)</code></td>
                 <td><strong>ESKF / 右不变 InEKF</strong></td>
-                <td>主状态在旋转群上做非线性乘法积分，仅在李代数切空间估计 3 维微小角度误差（<code>ESKF</code>）；进一步嵌入扩展李群 <code>SE<sub>3</sub>(3)</code> 定义右不变误差（<code>InEKF</code>）可使线性化雅可比脱离状态估值，消除足式盲走里程计的航向虚假可观性。</td>
+                <td>主状态在旋转群上乘法积分，仅在李代数切空间估计 3 维小角度误差（<code>ESKF</code>）；嵌入扩展李群定义右不变误差（<code>InEKF</code>）可消除足式盲走里程计的航向虚假可观性。</td>
               </tr>
               <tr>
-                <td><strong>3. 硬不等式约束或多峰分布</strong><br/>物理边界或全局对称模糊</td>
+                <td><strong>3. 硬不等式约束或多峰分布</strong><br/>物理边界或全局模糊</td>
                 <td><strong>滚动时域 MHE / 粒子滤波</strong></td>
-                <td>保留最近 <code>N</code> 步窗口在线求解第 4.4 节附加不等式约束 <code>G x ≤ h</code> 的凸二次规划即为 <code>MHE</code>（如限制接触力 <code>f<sub>z</sub> ≥ 0</code>）；用大量带权随机样本替代单峰高斯即为粒子滤波（如激光走廊全局重定位）。</td>
+                <td>在最近 <code>N</code> 步窗口内求解附加 <code>G x ≤ h</code> 约束的 MAP 凸二次规划即为 <code>MHE</code>（如限制接触力 <code>f<sub>z</sub> ≥ 0</code>）；用带权随机粒子替代单峰高斯即为粒子滤波（全局重定位）。</td>
               </tr>
               <tr>
                 <td><strong>4. 时间轴反转的控制对偶</strong><br/><code>(A, H, Q, R) ↔ (A<sup>T</sup>, B<sup>T</sup>, Q<sub>c</sub>, R<sub>c</sub>)</code></td>
                 <td><strong>离散 LQR / 约束 MPC</strong><br/>(<a href="../control/optimization-qp-mpc-guide.html">最优控制与 MPC 卷 →</a>)</td>
-                <td>第 4.4 节正向递推的稳态先验 <code>DARE</code> 与最优控制 <code>LQR</code> 逆向动态规划的 Riccati 方程在代数上完全同构；在此基础上纳入执行器饱和与状态安全边界便构成在线滚动模型预测控制（<code>MPC</code>）。</td>
+                <td>第 4.4 节正向递推的稳态 <code>DARE</code> 与 <code>LQR</code> 逆向动态规划 Riccati 方程代数完全同构；再纳入执行器限幅与安全边界即构成滚动优化 <code>MPC</code>。</td>
               </tr>
             </tbody>
           </table>
         </div>
+
+        <details class="fold">
+          <summary>证据溯源与核验边界（仿真 / 本机计时 / 理论推论区分）</summary>
+          <ul>
+            <li><strong>本机数值仿真与可复现范围（Python / NumPy / SciPy）</strong>：归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_kalman_guide.py"><code>scripts/reproduce_kalman_guide.py</code></a> 可一键复现第 3.2 节冷启动 <code>0..18 ms</code> 与渐近稳态矩阵、第 5.1 节 <code>float32</code> Joseph 特征值对照、第 5.2 节独立干净/污染 <code>1 kHz</code> 序列数组与指标表（<code>seed = 42</code>，<code>k = 50..999</code>），以及 Fig. 2(a) 示意曲线的一维高斯参数（先验 <code>𝒩(0.0, 0.89<sup>2</sup>)</code> 与编码器 <code>𝒩(0.85, 0.76<sup>2</sup>)</code> 融合得后验 <code>𝒩(0.4916, 0.5780<sup>2</sup>) mrad</code>）。页面内联 SVG 矢量图基于上述复现数组与参数绘制，并非由该脚本直接导出。</li>
+            <li><strong>本机微基准计时（C++17 <code>double</code>）</strong>：<code>p50 = 10.5 ns/step</code>（<code>min 10.4 ns</code>，<code>p95/p99 15.1 ns</code>）测于 <code>Intel Core i7-13700KF</code> + <code>g++ 11.4.0 -O3 -std=c++17</code>（<code>4096</code> 拍预生成缓冲区、<code>500k</code> 预热、<code>21 × 500k</code> 批次、<code>volatile</code> 防优化）；该分位数为 21 个批次均值的分布统计，并非单次调用的尾延迟，仅代表单核循环热路径微基准，不同 CPU 架构或实机总线同步开销会有所不同。</li>
+            <li><strong>理论推论与外推估算</strong>：<code>29</code> 自由度 <code>≈ 0.30 μs</code> 为基于单步 <code>p50</code> 的单核串行线性估算，非全机多线程实测；第 5.3 节扩展谱系为经典控制与机器人状态估计文献的工程路线归纳。</li>
+          </ul>
+        </details>
       </section>
 
       <nav class="chapter-nav" aria-label="专题连读导航">
         <a class="chapter-link prev" href="../optimization/classical-optimization-qp-guide.html">
           <span class="chapter-dir">← VOL.01 · 上一卷</span>
-          <span class="chapter-name">数值最优化与二次规划（QP）：条件数、KKT 对偶与 SQP</span>
+          <span class="chapter-name">数值最优化与二次规划（QP）：从条件数、KKT 力学直觉到三大求解器与 SQP</span>
         </a>
         <a class="chapter-link next" href="../control/optimization-qp-mpc-guide.html">
           <span class="chapter-dir">VOL.03 · 下一卷 →</span>
-          <span class="chapter-name">最优控制与模型预测控制（MPC）：从 LQR 到机器人全身控制 QP</span>
+          <span class="chapter-name">最优控制与模型预测控制（MPC）：从 LQR 逆向递推、硬墙前瞻制动到递归可行与稳定性</span>
         </a>
       </nav>
     </article>

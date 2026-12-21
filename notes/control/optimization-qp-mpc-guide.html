@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>最优控制与模型预测控制（MPC）：从 LQR 双重解法、非线性轨迹优化到机器人全身控制 QP</title>
-  <meta name="note-title" content="最优控制与模型预测控制（MPC）：从 LQR 双重解法、非线性轨迹优化到机器人全身控制 QP" />
-  <meta name="description" content="从现代最优控制与模型预测控制（MPC）理论主线出发：先阐明离散时间 LQR 的动态规划逆向 Riccati O(N) 与批处理状态消元 O(N³) 双重等价结构及其与卡尔曼滤波的对偶性，再分析线性约束 MPC 的前瞻制动、DARE 终端李雅普诺夫稳定担保与软约束松弛，进而对比非线性轨迹优化三大范式（DDP/iLQR、直接配点、Multiple Shooting Gauss-Newton SQP-RTI）及 HPIPM 部分凝聚耗时交叉律，最后以机器人双频分层控制（质心 MPC + 全身动力学 WQP/HQP）进行本机闭环实测验证。" />
+  <title>最优控制与模型预测控制（MPC）：从 LQR 逆向递推、硬墙前瞻制动到递归可行与稳定性</title>
+  <meta name="note-title" content="最优控制与模型预测控制（MPC）：从 LQR 逆向递推、硬墙前瞻制动到递归可行与稳定性" />
+  <meta name="description" content="以一维双积分质点在硬墙前制动为单一贯穿场景，从两步逆向 Riccati 手算与状态凝聚等价性出发，用仿真对比讲清为何 LQR 加限幅会冲破硬墙、短视界 MPC 会中途无解，严格拆解终端不变集保证递归可行性与 DARE 终端代价保证闭环李雅普诺夫稳定的充分条件，以及精确罚软约束与 O(N) 稀疏 Riccati 扩展优势。" />
   <meta name="category" content="control" />
   <meta name="archetype" content="monograph" />
   <meta name="math-layout" content="progressive" />
-  <meta name="tags" content="Optimal Control, LQR, MPC, iLQR, DDP, Direct Collocation, SQP-RTI, HPIPM, Condensing, Whole-Body Control, WQP, HQP" />
-  <meta name="date" content="2026-12-09" />
+  <meta name="tags" content="Optimal Control, LQR, MPC, Riccati, Recursive Feasibility, Lyapunov Stability, Soft Constraints, SQP-RTI" />
+  <meta name="date" content="2026-12-21" />
   <meta name="arxiv" content="none" />
-  <meta name="venue" content="Technical Note · 最优控制理论与分层机器人实测" />
+  <meta name="venue" content="Technical Monograph · 现代最优控制与 MPC 基础" />
   <script>
     (function () {
       var s = localStorage.getItem("theme");
@@ -40,761 +40,307 @@
     <aside class="toc">
       <div class="toc-title">Contents</div>
       <ul>
-        <li><a href="#sec-lqr">1. 最优控制基石：LQR 的双重等价结构</a></li>
-        <li><a href="#sec-linear-mpc">2. 线性模型预测控制：约束前瞻与稳定性</a></li>
-        <li><a href="#sec-nonlinear-to">3. 非线性轨迹优化与部分凝聚耗时交叉律</a></li>
-        <li><a href="#sec-robotics-wbc">4. 机器人分层案例：质心 MPC 与全身 WQP/HQP</a></li>
-        <li><a href="#sec-bench-selection">5. 耗时基准、参考代码与生态选型指南</a></li>
+        <li><a href="#sec-lqr">1. 最优控制起点：从 LQR 逆向递推到状态凝聚</a></li>
+        <li><a href="#sec-braking">2. 为什么需要预见性：LQR 限幅撞墙与短视界无解</a></li>
+        <li><a href="#sec-stability">3. 递归可行性、闭环稳定充分条件与软约束松弛</a></li>
+        <li><a href="#sec-scaling">4. 长视界标度律、非线性 SQP-RTI 与工程选型</a></li>
       </ul>
     </aside>
 
     <article>
       <header class="hero">
-        <div class="doc-eyebrow">OPTIMAL CONTROL MONOGRAPH · LQR, MPC, TRAJECTORY OPTIMIZATION &amp; WHOLE-BODY QP</div>
-        <h1>最优控制与模型预测控制（MPC）：从 LQR 双重解法、非线性轨迹优化到机器人全身控制 QP</h1>
-        <p class="doc-abstract">真实物理系统几乎总是同时带着三道枷锁：多变量强耦合、执行器力矩饱和、以及不可逾越的摩擦与安全边界。当简单的 LQR 加上输出限幅开始在边界处剧烈超调甚至失控时，现代最优控制给出了环环相扣的四层解法——从无约束 LQR 的 <code>O(N)</code> 动态规划与 <code>O(N<sup>3</sup>)</code> 状态凝聚双重面孔出发，过渡到显式前瞻约束的线性 MPC、面向非线性系统的多重打靶 <code>SQP-RTI</code> 与部分凝聚算法，最终落脚到 1 kHz 机器人全身控制 <code>WQP / HQP</code>，并结合本机（<code>i7-13700KF</code>）耗时交叉实验与足式抗推闭环实测逐一印证。</p>
+        <div class="doc-eyebrow">OPTIMAL CONTROL MONOGRAPH · LQR, RECEDING-HORIZON MPC, STABILITY &amp; REAL-TIME SCALING</div>
+        <h1>最优控制与模型预测控制（MPC）：从 LQR 逆向递推、硬墙前瞻制动到递归可行与稳定性</h1>
+        <p class="doc-abstract">滑块距限位还有 90 厘米，全力制动需要 78 厘米。明明刹得住，为什么给最优反馈加上限幅，仿真里却越界了 106 毫米？先用两步手算追踪第一条加速度指令，再把限位写进预测。沿着这条轨迹，我们会看到控制器何时失去选择、为什么每拍都要重新规划，以及什么条件能保证下一拍仍有可行解。</p>
       </header>
 
       <!-- ==================== SECTION 1 ==================== -->
       <section class="card" id="sec-lqr">
-        <h2>1. 离散时间最优控制基石：LQR 的动态规划与批处理双重面孔</h2>
+        <h2>1. 最优控制起点：从 LQR 逆向递推到状态凝聚</h2>
 
-        <p>做控制工程时，只要从单输入单输出转向多变量强耦合系统（例如倒立摆小车、四旋翼姿态或人形机器人质心），经典频域 PID 很快就会失效——手工试凑 <code>n<sub>u</sub> × n<sub>x</sub></code> 个交叉增益既难以保证闭环稳定，也无法定量平衡“响应速度”与“电机能耗”。最优控制的思路非常干脆：不再手工凑增益，而是把期望的物理权衡写成一个二次能量代价函数，让代数方程直接给出全局最优反馈律。</p>
-
-        <h3>1.1 状态空间性能指标与有限视界 LQR</h3>
-        <p>考虑离散线性时不变系统 <code>x<sub>k+1</sub> = A x<sub>k</sub> + B u<sub>k</sub></code>。<strong>离散时间线性二次型调节器（LQR）</strong>在有限预测视界 <code>N</code> 上最小化状态偏差与控制能耗的加权二次和：</p>
+        <p>目标是让滑块停在 <code>0.92 m</code>。每隔 <code>0.1 s</code>，你可以重新给一次加速度。若眼下只追求靠近目标，会忽略到达时还带着多少速度。为此，把位置误差和速度记成一对数 <code>x = [p − 0.92, v]ᵀ</code>，控制量 <code>u</code> 是这一拍内保持不变的加速度。匀加速运动给出 <code>p′ = p + v Δt + ½u Δt²</code>、<code>v′ = v + u Δt</code>，写成矩阵就是下面的状态方程。</p>
+        <p>离散线性二次调节器（LQR）把每拍偏离目标的程度和控制力度分别按 <code>Q</code> 和 <code>R</code> 计价，最后再按 <code>Q<sub>f</sub></code> 给终点计价。如何评价今天的加速会给明天增加多少负担？从终点往回算。用矩阵 <code>P<sub>k+1</sub></code> 表示下一拍起的最小剩余代价的曲率，当前拍只需优化一次，便能得到把误差转成制动指令的反馈增益 <code>K<sub>k</sub></code>。</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>有限视界离散时间 LQR 标准问题</span><span>Finite-Horizon Discrete-Time LQR</span></div>
+          <div class="eq-label"><span>有限视界离散时间 LQR 问题与逆向 Riccati 递推</span><span>Discrete-Time LQR &amp; Backward Riccati</span></div>
           <div class="eq-row">
-            <span class="eq-tag">阶段与终端二次指标</span>
+            <span class="eq-tag">二次代价与动力学</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
-                <munder><mo>min</mo><mrow><msub><mi>u</mi><mn>0</mn></msub><mo>,</mo><mo>…</mo><mo>,</mo><msub><mi>u</mi><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow></munder><mspace width="0.4em"/>
+                <munder><mo>min</mo><msub><mi>u</mi><mrow><mn>0</mn><mo>:</mo><mi>N</mi><mo>−</mo><mn>1</mn></mrow></msub></munder>
+                <mspace width="0.25em"/>
                 <mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mi>x</mi><mi>N</mi><mi>T</mi></msubsup><msub><mi>Q</mi><mi>f</mi></msub><msub><mi>x</mi><mi>N</mi></msub>
                 <mo>+</mo>
-                <munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow></munderover>
                 <mfrac><mn>1</mn><mn>2</mn></mfrac>
+                <munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow></munderover>
                 <mrow><mo>(</mo><msubsup><mi>x</mi><mi>k</mi><mi>T</mi></msubsup><mi>Q</mi><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><msubsup><mi>u</mi><mi>k</mi><mi>T</mi></msubsup><mi>R</mi><msub><mi>u</mi><mi>k</mi></msub><mo>)</mo></mrow>
-                <mo>,</mo><mspace width="1.2em"/>
-                <mtext>s.t.</mtext><mspace width="0.5em"/>
+                <mspace width="0.9em"/><mtext>s.t.</mtext><mspace width="0.5em"/>
                 <msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><mi>A</mi><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><mi>B</mi><msub><mi>u</mi><mi>k</mi></msub>
               </mrow>
             </math>
           </div>
-        </div>
-        <p class="where-line"><strong>符号说明：</strong><code>x<sub>k</sub> ∈ ℝ<sup>n<sub>x</sub></sup></code> 与 <code>u<sub>k</sub> ∈ ℝ<sup>n<sub>u</sub></sup></code> 分别为第 <code>k</code> 拍状态与控制输入，<code>Q, Q<sub>f</sub> ⪰ 0</code> 为阶段与终端状态权重，<code>R ≻ 0</code> 为严格正定控制权重（避免出现无穷大控制脉冲）。</p>
-
-        <h3>1.2 同一个 LQR 的两种等价代数解法：逆向 Riccati O(N) vs 批处理状态凝聚 O(N³)</h3>
-        <p>理解现代实时轨迹优化求解器（如 <code>HPIPM</code>、<code>qpOASES</code>、<code>iLQR</code>）架构差异的总钥匙，在于看清上述无约束 LQR 拥有两条结果在小数点后 15 位完全一致、计算复杂度却截然相反的求解路径：</p>
-        <ul>
-          <li><strong>路径 A · Bellman 动态规划与逆向 Riccati 递推（稀疏 <code>O(N)</code> 流派的源头）</strong>：利用马尔可夫因果性从终端 <code>k = N</code> 倒退回 <code>k = 0</code>。已知第 <code>k+1</code> 步的最优剩余价值函数为二次型 <code>V<sub>k+1</sub>(x) = ½ x<sup>T</sup> P<sub>k+1</sub> x</code>（初值 <code>P<sub>N</sub> = Q<sub>f</sub></code>），则第 <code>k</code> 步只需对单个 <code>n<sub>u</sub></code> 维控制量求极小 <code>min<sub>u</sub> ½ u<sup>T</sup> R u + ½ (Ax + Bu)<sup>T</sup> P<sub>k+1</sub> (Ax + Bu)</code>，仅需分解一个极小的 <code>n<sub>u</sub> × n<sub>u</sub></code> 矩阵即可直接得到<strong>闭环线性状态反馈律</strong> <code>u<sub>k</sub>* = −K<sub>k</sub> x<sub>k</sub></code>（其中 <code>K<sub>k</sub> = (R + B<sup>T</sup> P<sub>k+1</sub> B)<sup>−1</sup> B<sup>T</sup> P<sub>k+1</sub> A</code>），代回后矩阵遵循<strong>离散 Riccati 方程</strong>递推。总计算量随视界步数严格呈线性增长 <code>O(N (n<sub>x</sub><sup>3</sup> + n<sub>u</sub><sup>3</sup>))</code>。当 <code>N → ∞</code> 且 <code>(A, B)</code> 可镇定、<code>(A, Q<sup>1/2</sup>)</code> 可检测时，<code>P<sub>k</sub></code> 收敛至<strong>离散代数 Riccati 方程（DARE）</strong>的唯一正定解 <code>P<sub>∞</sub></code>。</li>
-          <li><strong>路径 B · 批处理状态消元 / 状态凝聚（稠密 <code>O(N<sup>3</sup>)</code> 流派的源头）</strong>：沿着时间正向把动力学等式逐拍代入，未来所有状态 <code>X = [x<sub>1</sub><sup>T</sup>, …, x<sub>N</sub><sup>T</sup>]<sup>T</sup></code> 可直接表示为初态 <code>x<sub>0</sub></code> 与控制序列 <code>U = [u<sub>0</sub><sup>T</sup>, …, u<sub>N−1</sub><sup>T</sup>]<sup>T</sup></code> 的仿射函数 <code>X = Φ x<sub>0</sub> + Γ U</code>（<code>Γ</code> 为下三角块 Toeplitz 脉冲响应矩阵）。将其代入目标函数消去全部中间状态变量后，问题瞬间变成一个仅含 <code>N n<sub>u</sub></code> 个控制变量的<strong>无约束稠密二次型</strong> <code>min<sub>U</sub> ½ U<sup>T</sup> H<sub>c</sub> U + (x<sub>0</sub><sup>T</sup> F<sub>c</sub><sup>T</sup>) U</code>（其中凝聚海森 <code>H<sub>c</sub> = Γ<sup>T</sup> Q̄ Γ + R̄ ≻ 0</code>）。直接做一次 Cholesky 分解的复杂度为 <code>O(N<sup>3</sup> n<sub>u</sub><sup>3</sup>)</code>。</li>
-        </ul>
-        <p>此外，对比滤波专题中的稳态卡尔曼滤波器可以发现<strong>控制与估计的对偶性（Kalman Duality）</strong>：把 LQR 的系统四元组做代换 <code>(A, B, Q, R) ↔ (A<sup>T</sup>, H<sup>T</sup>, Q<sub>w</sub>, R<sub>v</sub>)</code>，LQR 逆向时间递推的 Riccati 方程与卡尔曼滤波正向时间演化的先验协方差 Riccati 方程在代数上逐项同构——最优反馈控制增益 <code>K<sub>∞</sub></code> 与最优稳态卡尔曼观测增益本质上是同一组二次优化方程在时间轴正反两个方向上的投影。</p>
-
-        <details class="fold">
-          <summary>展开完整矩阵推导：逆向 Riccati 递推、无限视界 DARE 与状态凝聚灵敏度矩阵 Γ 闭式构造</summary>
-          <div class="fold-body">
-            <div class="math-box">
-          <div class="eq-label"><span>Discrete-Time LQR Backward Riccati Recursion &amp; Infinite-Horizon DARE</span><span>Bellman Dynamic Programming O(N)</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">无约束 LQR 原问题</span>
-            <math display="block">
-              <munder><mo>min</mo><mrow><msub><mi>u</mi><mn>0</mn></msub><mo>,</mo><mo>…</mo><mo>,</mo><msub><mi>u</mi><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow></munder>
-              <mspace width="0.3em"/>
-              <mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mi>x</mi><mi>N</mi><mo>⊤</mo></msubsup><msub><mi>P</mi><mi>N</mi></msub><msub><mi>x</mi><mi>N</mi></msub>
-              <mo>+</mo>
-              <munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow></munderover>
-              <mfrac><mn>1</mn><mn>2</mn></mfrac>
-              <mrow><mo>(</mo><msubsup><mi>x</mi><mi>k</mi><mo>⊤</mo></msubsup><mi>Q</mi><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><msubsup><mi>u</mi><mi>k</mi><mo>⊤</mo></msubsup><mi>R</mi><msub><mi>u</mi><mi>k</mi></msub><mo>)</mo></mrow>
-              <mspace width="0.9em"/><mtext>s.t.</mtext><mspace width="0.5em"/>
-              <msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><mi>A</mi><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><mi>B</mi><msub><mi>u</mi><mi>k</mi></msub>
-            </math>
-          </div>
           <div class="eq-row">
             <span class="eq-tag">逆向 Riccati 递推</span>
-            <math display="block">
-              <msub><mi>K</mi><mi>k</mi></msub><mo>=</mo><msup><mrow><mo>(</mo><mi>R</mi><mo>+</mo><msup><mi>B</mi><mo>⊤</mo></msup><msub><mi>P</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mi>B</mi><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup><msup><mi>B</mi><mo>⊤</mo></msup><msub><mi>P</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mi>A</mi>
-              <mo>,</mo><mspace width="0.9em"/>
-              <msubsup><mi>u</mi><mi>k</mi><mo>*</mo></msubsup><mo>=</mo><mo>−</mo><msub><mi>K</mi><mi>k</mi></msub><msub><mi>x</mi><mi>k</mi></msub>
-              <mo>,</mo><mspace width="0.9em"/>
-              <msub><mi>P</mi><mi>k</mi></msub><mo>=</mo><mi>Q</mi><mo>+</mo><msup><mi>A</mi><mo>⊤</mo></msup><msub><mi>P</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mrow><mo>(</mo><mi>A</mi><mo>−</mo><mi>B</mi><msub><mi>K</mi><mi>k</mi></msub><mo>)</mo></mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">稳态 DARE 方程</span>
-            <math display="block">
-              <msub><mi>V</mi><mi>k</mi></msub><mo>(</mo><msub><mi>x</mi><mi>k</mi></msub><mo>)</mo><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mi>x</mi><mi>k</mi><mo>⊤</mo></msubsup><msub><mi>P</mi><mi>k</mi></msub><msub><mi>x</mi><mi>k</mi></msub>
-              <mo>,</mo><mspace width="1.1em"/>
-              <msub><mi>P</mi><mo>∞</mo></msub><mo>=</mo><mi>Q</mi><mo>+</mo><msup><mi>A</mi><mo>⊤</mo></msup><msub><mi>P</mi><mo>∞</mo></msub><mi>A</mi><mo>−</mo><msup><mi>A</mi><mo>⊤</mo></msup><msub><mi>P</mi><mo>∞</mo></msub><mi>B</mi><msup><mrow><mo>(</mo><mi>R</mi><mo>+</mo><msup><mi>B</mi><mo>⊤</mo></msup><msub><mi>P</mi><mo>∞</mo></msub><mi>B</mi><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup><msup><mi>B</mi><mo>⊤</mo></msup><msub><mi>P</mi><mo>∞</mo></msub><mi>A</mi>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msub><mi>K</mi><mi>k</mi></msub><mo>=</mo><msup><mrow><mo>(</mo><mi>R</mi><mo>+</mo><msup><mi>B</mi><mi>T</mi></msup><msub><mi>P</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mi>B</mi><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup><msup><mi>B</mi><mi>T</mi></msup><msub><mi>P</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mi>A</mi>
+                <mo>,</mo><mspace width="1.0em"/>
+                <msub><mi>P</mi><mi>k</mi></msub><mo>=</mo><mi>Q</mi><mo>+</mo><msup><mi>A</mi><mi>T</mi></msup><msub><mi>P</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mrow><mo>(</mo><mi>A</mi><mo>−</mo><mi>B</mi><msub><mi>K</mi><mi>k</mi></msub><mo>)</mo></mrow>
+              </mrow>
             </math>
           </div>
         </div>
-            <div class="math-box">
-          <div class="eq-label"><span>State Elimination &amp; DenseQP Construction</span><span>Condensing O(N² n_x n_u²) → Cholesky O(N³ n_u³)</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">状态展开映射</span>
-            <math display="block">
-              <mi>Δ</mi><mi>X</mi><mo>=</mo><mi>Φ</mi><mi>Δ</mi><msub><mi>x</mi><mn>0</mn></msub><mo>+</mo><msub><mi>c</mi><mtext>free</mtext></msub><mo>+</mo><mi>Γ</mi><mi>Δ</mi><mi>U</mi>
-              <mo>,</mo><mspace width="1.0em"/>
-              <msub><mi>Γ</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>=</mo>
-              <mrow><mo>{</mo><mtable columnalign="left">
-                <mtr><mtd><msub><mi>B</mi><mi>j</mi></msub><mo>,</mo></mtd><mtd><mi>i</mi><mo>=</mo><mi>j</mi><mo>+</mo><mn>1</mn></mtd></mtr>
-                <mtr><mtd><msub><mi>A</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>⋯</mo><msub><mi>A</mi><mrow><mi>j</mi><mo>+</mo><mn>1</mn></mrow></msub><msub><mi>B</mi><mi>j</mi></msub><mo>,</mo></mtd><mtd><mi>i</mi><mo>&gt;</mo><mi>j</mi><mo>+</mo><mn>1</mn></mtd></mtr>
-                <mtr><mtd><mn>0</mn><mo>,</mo></mtd><mtd><mi>i</mi><mo>≤</mo><mi>j</mi></mtd></mtr>
-              </mtable></mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">稠密海森与梯度</span>
-            <math display="block">
-              <msub><mi>H</mi><mtext>dense</mtext></msub><mo>=</mo><mover><mi>R</mi><mo>¯</mo></mover><mo>+</mo><msup><mi>Γ</mi><mo>⊤</mo></msup><mover><mi>Q</mi><mo>¯</mo></mover><mi>Γ</mi><mo>≻</mo><mn>0</mn>
-              <mo>,</mo><mspace width="1.0em"/>
-              <msub><mi>g</mi><mtext>dense</mtext></msub><mo>=</mo><mover><mi>r</mi><mo>¯</mo></mover><mo>+</mo><msup><mi>Γ</mi><mo>⊤</mo></msup><mrow><mo>[</mo><mover><mi>q</mi><mo>¯</mo></mover><mo>+</mo><mover><mi>Q</mi><mo>¯</mo></mover><mo>(</mo><mi>Φ</mi><mi>Δ</mi><msub><mi>x</mi><mn>0</mn></msub><mo>+</mo><msub><mi>c</mi><mtext>free</mtext></msub><mo>)</mo><mo>]</mo></mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">DenseQP 标准型</span>
-            <math display="block">
-              <munder><mo>min</mo><mrow><mi>Δ</mi><mi>U</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><mi>N</mi><msub><mi>n</mi><mi>u</mi></msub></mrow></msup></mrow></munder>
-              <mspace width="0.3em"/>
-              <mfrac><mn>1</mn><mn>2</mn></mfrac><mi>Δ</mi><msup><mi>U</mi><mo>⊤</mo></msup><msub><mi>H</mi><mtext>dense</mtext></msub><mi>Δ</mi><mi>U</mi><mo>+</mo><msubsup><mi>g</mi><mtext>dense</mtext><mo>⊤</mo></msubsup><mi>Δ</mi><mi>U</mi>
-              <mspace width="0.8em"/><mtext>s.t.</mtext><mspace width="0.5em"/>
-              <msub><munder><mi>h</mi><mo>_</mo></munder><mtext>dense</mtext></msub><mo>(</mo><mi>Δ</mi><msub><mi>x</mi><mn>0</mn></msub><mo>)</mo>
-              <mo>≤</mo><msub><mi>C</mi><mtext>dense</mtext></msub><mi>Δ</mi><mi>U</mi><mo>≤</mo>
-              <msub><mover><mi>h</mi><mo>¯</mo></mover><mtext>dense</mtext></msub><mo>(</mo><mi>Δ</mi><msub><mi>x</mi><mn>0</mn></msub><mo>)</mo>
-            </math>
-          </div>
-        </div>
-            <p class="where-line"><strong>符号说明：</strong><code>Δx<sub>0</sub></code> 为初始状态扰动，<code>ΔU ∈ ℝ<sup>N n<sub>u</sub></sup></code> 为堆叠控制增量向量，<code>Φ, Γ</code> 为自由响应与输入灵敏度分块矩阵，<code>c<sub>free</sub></code> 为仿射漂移项，<code>H<sub>dense</sub>, g<sub>dense</sub></code> 与 <code>C<sub>dense</sub>, h<sub>dense</sub></code> 分别为凝聚后的稠密二次型海森、梯度与不等式约束边界。</p>
-          </div>
+        <p class="where-line"><strong>符号与前提：</strong> <code>x<sub>k</sub> ∈ ℝ<sup>n<sub>x</sub></sup></code> 为相对目标的误差状态，<code>u<sub>k</sub> ∈ ℝ<sup>n<sub>u</sub></sup></code> 为控制输入，<code>A, B</code> 为离散动力学矩阵，<code>Q ⪰ 0, Q<sub>f</sub> ⪰ 0</code> 与 <code>R ≻ 0</code> 保证每步 <code>R + B<sup>T</sup> P<sub>k+1</sub> B ≻ 0</code> 恒可逆。从终端 <code>P<sub>N</sub> = Q<sub>f</sub></code> 倒推至 <code>k = 0</code>，最优律为线性状态反馈 <code>u<sub>k</sub><sup>*</sup> = −K<sub>k</sub> x<sub>k</sub></code>，复杂度随视界线性增长 <code>O(N)</code>；当 <code>N → ∞</code> 且 <code>(A, B)</code> 可镇定、<code>(A, Q<sup>1/2</sup>)</code> 可检测时，<code>P<sub>k</sub></code> 收敛至离散代数 Riccati 方程（<code>DARE</code>）唯一半正定稳定化解 <code>P<sub>∞</sub></code>（与<a href="../estimation/filtering-kalman-estimation-guide.html">卡尔曼滤波卷</a>中的协方差递推在转置系统和反向时间索引下对偶）。</p>
+        <details class="fold">
+          <summary>为什么从最后一步往回推，就能得到反馈增益？</summary>
+          <p>终点没有下一条指令，剩余代价是 <code>½ xᵀQ<sub>f</sub>x</code>。假设下一拍的最小剩余代价是 <code>½ x′ᵀP x′</code>，其中 <code>P = P<sub>k+1</sub></code>。代入 <code>x′ = Ax + Bu</code>，把本拍的代价加进去，只看与输入有关的项，得到 <code>½ uᵀ S u + uᵀ BᵀPAx</code>，其中 <code>S = R + BᵀPB</code>。</p>
+          <p>令导数为零，解 <code>Su = −BᵀPAx</code>。因为 S 正定，解唯一。代回后剩下关于 x 的二次型，曲率恰是 <code>Q + AᵀPA − AᵀPBK</code>。形式保持不变，于是可以再往前推一拍。</p>
         </details>
+
+        <p>同一个无约束 LQR 还有第二副面孔——<strong>批处理状态凝聚（Condensing）</strong>：把状态递推全部展开成 <code>X = Φ x<sub>0</sub> + Γ U</code> 代入二次代价，直接消去全部中间状态，得到仅关于控制序列 <code>U = [u<sub>0</sub><sup>T</sup>, …, u<sub>N−1</sub><sup>T</sup>]<sup>T</sup></code> 的一道稠密无约束 QP：</p>
+
+        <div class="math-box">
+          <div class="eq-label"><span>批处理状态凝聚（State Elimination）与稠密二次规划海森</span><span>Dense Condensing Form</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">状态展开与稠密海森</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <mi>X</mi><mo>=</mo><mi>Φ</mi><msub><mi>x</mi><mn>0</mn></msub><mo>+</mo><mi>Γ</mi><mi>U</mi>
+                <mo>,</mo><mspace width="1.2em"/>
+                <msub><mi>H</mi><mtext>dense</mtext></msub><mo>=</mo><msup><mi>Γ</mi><mi>T</mi></msup><mover><mi>Q</mi><mo>¯</mo></mover><mi>Γ</mi><mo>+</mo><mover><mi>R</mi><mo>¯</mo></mover>
+                <mo>,</mo><mspace width="1.2em"/>
+                <msup><mi>U</mi><mo>*</mo></msup><mo>=</mo><mo>−</mo><msubsup><mi>H</mi><mtext>dense</mtext><mrow><mo>−</mo><mn>1</mn></mrow></msubsup><msup><mi>Γ</mi><mi>T</mi></msup><mover><mi>Q</mi><mo>¯</mo></mover><mi>Φ</mi><msub><mi>x</mi><mn>0</mn></msub>
+              </mrow>
+            </math>
+          </div>
+        </div>
+        <p class="where-line"><strong>符号说明：</strong> <code>X ∈ ℝ<sup>N n<sub>x</sub></sup></code> 与 <code>U ∈ ℝ<sup>N n<sub>u</sub></sup></code> 分别为堆叠预测状态与控制序列，<code>Φ, Γ</code> 为自由响应与输入灵敏度分块矩阵，<code>Q̄ = diag(Q, …, Q<sub>f</sub>), R̄ = diag(R, …, R)</code>，<code>H<sub>dense</sub> ≻ 0</code> 为稠密海森矩阵，<code>U<sup>*</sup></code> 为无约束最优控制序列。</p>
+
+        <p>下面在本文贯穿的<strong>一维双积分质点</strong>（<code>Δt = 0.1 s</code>，<code>A = [[1, 0.1], [0, 1]]</code>，<code>B = [0.005, 0.1]<sup>T</sup></code>，<code>Q = diag(100, 0.2)</code>，<code>R = 0.5</code>，误差初态 <code>x<sub>0</sub> = [−0.82 m, +1.85 m/s]<sup>T</sup></code>）上做一次两步手算对照：</p>
+
+        <div class="trace-box">
+          <div class="trace-title">两步 LQR 手算核验 · 逆向 Riccati 递推 vs 批处理状态凝聚完全等价</div>
+          <ol style="margin:0;padding-left:18px;">
+            <li><strong>逆向动态规划（<code>k = 1 → 0</code>，取 <code>P<sub>2</sub> = Q</code>）：</strong> 用 <code>S₁ = 0.5045</code> 去除 <code>BᵀQA = [0.5, 0.07]</code>，得到 <code>K<sub>1</sub> = [0.9911, 0.1388]</code> 与 <code>P₁ = [[199.5045, 9.9306], [9.9306, 1.3903]]</code>；倒推至第 0 步得 <code>K<sub>0</sub> = [3.7642, 0.7332]</code>。代入 <code>x<sub>0</sub> = [−0.82, 1.85]<sup>T</sup></code>，前推得 <code>u<sub>0</sub> = −K<sub>0</sub> x<sub>0</sub> = +1.7302 m/s<sup>2</sup></code>、<code>u<sub>1</sub> = +0.3401 m/s<sup>2</sup></code>。</li>
+            <li><strong>批处理状态凝聚（一步解 <code>2 × 2</code> 线性方程）：</strong> 把两步的输入系数排成 <code>Γ = [[0.005, 0], [0.1, 0], [0.015, 0.005], [0.1, 0.1]]</code>。代入得 <code>H = [[0.529, 0.0095], [0.0095, 0.5045]]</code>、<code>g = [−0.9185, −0.188]ᵀ</code>。解 <code>H<sub>dense</sub> U = −g<sub>dense</sub></code>，得 <code>U = [+1.7302, +0.3401]<sup>T</sup> m/s<sup>2</sup></code>，两种算法最大偏差仅 <code>6.66 × 10<sup>−16</sup></code>（机器精度）。</li>
+            <li><strong>无限视界 <code>DARE</code> 解：</strong> 收敛得稳态增益 <strong><code>K<sub>∞</sub> = [10.8283, 4.6788]</code></strong>、稳态代价矩阵 <code>P<sub>∞</sub> = [[432.089, 70.746], [70.746, 27.131]]</code>。</li>
+          </ol>
+        </div>
       </section>
 
       <!-- ==================== SECTION 2 ==================== -->
-      <section class="card" id="sec-linear-mpc">
-        <h2>2. 线性模型预测控制（MPC）：约束预见、终端稳定性与软约束松弛</h2>
+      <section class="card" id="sec-braking">
+        <h2>2. 为什么需要预见性：LQR 限幅撞墙与短视界无解</h2>
 
-        <h3>2.1 为什么“给 LQR 输出直接加 clip 饱和截断”会导致越界失控</h3>
-        <p>真实物理执行器一定存在幅值上限 <code>u<sub>min</sub> ≤ u<sub>k</sub> ≤ u<sub>max</sub></code>，工作空间也常存在安全边界 <code>p<sub>k</sub> ≤ p<sub>wall</sub></code>。工程中最常见的误区是：先按无约束 LQR 算出稳态反馈律 <code>u = −K<sub>∞</sub> (x − x<sub>ref</sub>)</code>，再在输出端硬加一行饱和裁剪 <code>u = clip(u, u<sub>min</sub>, u<sub>max</sub>)</code>。</p>
-        <p>这种事后截断存在两个根本缺陷：第一，<code>K<sub>∞</sub></code> 是在“假设未来需要多大制动推力都能瞬间兑现”的前提下算出的增益，对前方的硬位置墙 <code>p<sub>wall</sub></code> 完全失明；第二，当目标设定点 <code>p<sub>ref</sub></code> 紧靠墙壁、系统带较大初速度冲向目标时，由于当前位置尚未到达 <code>p<sub>ref</sub></code>，位置误差项仍在鼓励向前推进，抵消了速度阻尼项，导致控制器错过了“必须提前满额制动才能在墙前停住”的最后物理窗口。</p>
-        <p><strong>线性模型预测控制（Linear MPC）</strong>的破局方式是：在每个采样时刻测得当前状态 <code>x<sub>0</sub> = x(t)</code> 后，把未来 <code>N</code> 步的执行器限幅与状态安全边界全部作为线性不等式写进一道有限视界<strong>凸二次规划（Convex QP）</strong>在线求解，仅将解出的控制序列第一步 <code>u<sub>0</sub>*</code> 下发给执行器，下一采样周期根据新测量值滚动重算（Receding Horizon Control）：</p>
+        <p>现在给这台一维双积分滑块加上两道真实物理硬约束：执行器最大加减速 <strong><code>|u<sub>k</sub>| ≤ 2.2 m/s<sup>2</sup></code></strong>，前方在 <strong><code>p<sub>wall</sub> = 1.00 m</code></strong> 处有一堵不可逾越的机械硬限位墙。滑块从 <code>p<sub>0</sub> = 0.10 m</code> 以初速度 <code>v<sub>0</sub> = 1.85 m/s</code> 冲向靠近墙壁的目标设定点 <code>p<sub>ref</sub> = 0.92 m</code>。先算一笔物理底账：即便从 <code>t = 0</code> 立刻满额制动 <code>u = −2.2 m/s<sup>2</sup></code>，最短停机位置也要到 <strong><code>p<sub>stop</sub> = 0.10 + 1.85<sup>2</sup> / (2 × 2.2) = 0.8778 m</code></strong>——物理上完全刹得住，但余量只剩 <code>122 mm</code>。</p>
 
-        <div class="svg-wrap">
-          <svg viewBox="0 0 850 302" role="img" aria-label="LQR加限幅撞墙与短视界MPC及带DARE终端权重MPC实测对比">
-  <rect x="52" y="42" width="350" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
-  <text x="227" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(a) 位置响应 p(t)：硬墙边界 p ≤ 1.00 m 与设定点 p_ref = 0.92 m</text>
-  <rect x="52" y="42" width="350" height="68.3" fill="rgba(220, 38, 38, 0.09)"/>
-  <line x1="52" y1="262.0" x2="402" y2="262.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="46" y="265.5" text-anchor="end" font-size="10" fill="var(--muted)">0.0m</text><line x1="52" y1="186.1" x2="402" y2="186.1" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="46" y="189.6" text-anchor="end" font-size="10" fill="var(--muted)">0.5m</text><line x1="52" y1="110.3" x2="402" y2="110.3" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="46" y="113.8" text-anchor="end" font-size="10" fill="var(--muted)">1.0m</text><line x1="52" y1="49.6" x2="402" y2="49.6" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="46" y="53.1" text-anchor="end" font-size="10" fill="var(--muted)">1.4m</text>
-  <text x="52.0" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">0.0s</text><text x="139.5" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">1.0s</text><text x="227.0" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">2.0s</text><text x="314.5" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">3.0s</text><text x="402.0" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">4.0s</text>
-  <line x1="52" y1="110.3" x2="402" y2="110.3" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,3"/>
-  <text x="398" y="105.3" text-anchor="end" font-size="9.8" font-weight="600" fill="#dc2626">硬墙上限 p_wall = 1.00 m (禁区)</text>
-  <line x1="52" y1="122.4" x2="402" y2="122.4" stroke="#16a34a" stroke-width="1.0" stroke-dasharray="3,3"/>
-  <polyline points="52.0,246.8 60.8,218.8 69.5,190.9 78.2,163.4 87.0,138.1 95.8,116.1 104.5,97.4 113.2,82.1 122.0,70.1 130.8,61.4 139.5,56.1 148.2,54.1 157.0,55.5 165.8,60.2 174.5,68.2 183.2,79.6 192.0,94.3 200.8,110.6 209.5,126.8 218.2,142.9 227.0,158.9 235.8,174.7 244.5,190.4 253.2,205.9 262.0,221.2 270.8,236.3 279.5,251.2 288.2,262.0 297.0,262.0 305.8,262.0 314.5,262.0 323.2,262.0 332.0,262.0 340.8,262.0 349.5,262.0 358.2,262.0 367.0,262.0 375.8,262.0 384.5,262.0 393.2,262.0 402.0,262.0" fill="none" stroke="#7c3aed" stroke-width="1.7" stroke-dasharray="4,2.5"/>
-  <polyline points="52.0,246.8 60.8,220.3 69.5,196.7 78.2,176.0 87.0,157.9 95.8,142.2 104.5,128.9 113.2,117.6 122.0,108.2 130.8,100.5 139.5,94.4 148.2,89.6 157.0,86.1 165.8,83.7 174.5,82.1 183.2,81.4 192.0,81.3 200.8,81.9 209.5,82.8 218.2,84.2 227.0,85.9 235.8,87.8 244.5,89.8 253.2,92.0 262.0,94.2 270.8,96.5 279.5,98.7 288.2,100.9 297.0,103.0 305.8,105.1 314.5,107.1 323.2,108.9 332.0,110.6 340.8,112.2 349.5,113.7 358.2,115.1 367.0,116.3 375.8,117.5 384.5,118.5 393.2,119.4 402.0,120.2" fill="none" stroke="#d97706" stroke-width="1.9"/>
-  <polyline points="52.0,246.8 60.8,220.4 69.5,197.4 78.2,177.6 87.0,161.1 95.8,147.6 104.5,136.7 113.2,128.1 122.0,121.6 130.8,116.9 139.5,113.7 148.2,111.7 157.0,110.7 165.8,110.3 174.5,110.3 183.2,110.5 192.0,110.8 200.8,111.3 209.5,111.8 218.2,112.4 227.0,113.0 235.8,113.6 244.5,114.3 253.2,115.0 262.0,115.6 270.8,116.3 279.5,116.9 288.2,117.5 297.0,118.1 305.8,118.6 314.5,119.1 323.2,119.6 332.0,120.0 340.8,120.4 349.5,120.7 358.2,121.1 367.0,121.3 375.8,121.6 384.5,121.8 393.2,122.0 402.0,122.2" fill="none" stroke="#0284c7" stroke-width="2.4"/>
-  <text x="245" y="65" font-size="9.8" fill="#7c3aed">短视界 MPC (N=3, 越界至 1.37m)</text>
-  <text x="245" y="92" font-size="9.8" fill="#d97706">LQR + clip (冲过硬墙至 1.19m)</text>
-  <text x="245" y="135" font-size="10" font-weight="600" fill="#0284c7">MPC (N=12 + DARE P_∞, 零越界)</text>
-  <text x="227" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">初态 p₀=0.10 m, v₀=1.85 m/s (最小物理制动距离 0.878 m &lt; 1.00 m)</text>
+        <p>模型预测控制（MPC）在每次采样时先预测未来 N 拍，排除越界的输入序列，再从剩下的序列中选代价最小的一条。只执行第一拍，下次拿到新状态再算。这里把墙当作位置上限，仿真不含接触力，越界量表示指令会把理想质点带到多远。</p>
+        <ul>
+          <li><strong>1. 无约束 <code>LQR + clip</code>（事后硬限幅）</strong>：在 <code>t = 0.0 s</code>，位置误差项拉动 <code>+10.828 × (0.92 − 0.10) = +8.88</code>，略大于速度阻尼项 <code>−4.679 × 1.85 = −8.66</code>，控制器在首拍下发了正向加速 <strong><code>u<sub>0</sub> = +0.223 m/s<sup>2</sup></code></strong>。第二拍已经制动（<code>−1.896 m/s²</code>），但反馈律没有考虑位置上限，第三拍才达到最大制动力。采样位置峰值 <strong>1.1060 m，越界 106.0 mm</strong>。</li>
+          <li><strong>2. 短视界 <code>MPC (N = 3, Q<sub>f</sub> = Q)</code></strong>：每拍在线求解一道 <code>N = 3</code> 步（仅前瞻 <code>0.3 s</code>）的约束凸 QP，但制动需要约 <code>0.84 s</code>。前两拍的指令分别为 <code>+2.200</code> 和 <code>+0.689 m/s²</code>。到 <code>k = 2</code>，位置已到 <code>0.50644 m</code>，速度升至 <code>2.13888 m/s</code>。接下来连续三拍全力制动，位置下界仍是 <code>0.50644 + 0.3 × 2.13888 − ½ × 2.2 × 0.3² ≈ 1.0491 m</code>。<strong>物理约束已经无解</strong>，更换求解器也无法消除这 49 毫米的缺口。</li>
+          <li><strong>3. 较长视界 + DARE 终端代价 <code>MPC (N = 15, Q<sub>f</sub> = P<sub>∞</sub>)</code></strong>：在 <code>t = 0.0 s</code> 就能看清未来 <code>1.5 s</code> 内的硬墙与限幅，首拍果断提前制动 <strong><code>u<sub>0</sub> = −0.981 m/s<sup>2</sup></code></strong>，采样位置峰值为 <strong><code>0.9827 m</code>（<code>0.0 mm</code> 越界）</strong>，随后回落至 <code>0.92 m</code>。</li>
+        </ul>
+        <details class="fold">
+          <summary>是看得更远，还是换了终端代价？分开改变两个条件</summary>
+          <p>固定 <code>Q<sub>f</sub> = Q</code>，仅把视界从 3 增至 15，35 拍内的采样峰值为 <code>0.9845 m</code>。反过来，保持 3 步视界，仅换成 <code>P∞</code>，首次无解从 <code>k = 2</code> 推迟到 <code>k = 4</code>。这个初态下，改善终端代价无法单独补足制动预见距离。这些数字只针对给定初态与采样周期。</p>
+        </details>
 
-  <rect x="464" y="42" width="361" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
-  <text x="644" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(b) 控制输入加速度 u(t)：执行器物理饱和限幅 |u| ≤ 2.2 m/s²</text>
-  <line x1="464" y1="55.2" x2="825" y2="55.2" stroke="#dc2626" stroke-width="1.0" stroke-dasharray="4,3"/>
-  <line x1="464" y1="248.8" x2="825" y2="248.8" stroke="#dc2626" stroke-width="1.0" stroke-dasharray="4,3"/>
-  <line x1="464" y1="152.0" x2="825" y2="152.0" stroke="var(--border)" stroke-width="0.8"/>
-  <text x="458" y="58.7" text-anchor="end" font-size="9.5" fill="#dc2626">+2.2</text>
-  <text x="458" y="155.5" text-anchor="end" font-size="9.5" fill="var(--muted)">0.0</text>
-  <text x="458" y="252.3" text-anchor="end" font-size="9.5" fill="#dc2626">-2.2</text>
-  <text x="464.0" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">0.0s</text><text x="554.2" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">1.0s</text><text x="644.5" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">2.0s</text><text x="734.8" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">3.0s</text><text x="825.0" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">4.0s</text>
-  <polyline points="464.0,154.4 473.0,154.4 473.0,155.2 482.1,155.2 482.1,176.9 491.1,176.9 491.1,248.8 500.1,248.8 500.1,248.8 509.1,248.8 509.1,248.8 518.1,248.8 518.1,248.8 527.2,248.8 527.2,248.8 536.2,248.8 536.2,248.8 545.2,248.8 545.2,248.8 554.2,248.8 554.2,248.8 563.3,248.8 563.3,248.8 572.3,248.8 572.3,248.8 581.3,248.8 581.3,248.8 590.4,248.8 590.4,248.8 599.4,248.8 599.4,248.8 608.4,248.8 608.4,149.3 617.4,149.3 617.4,148.9 626.5,148.9 626.5,148.4 635.5,148.4 635.5,148.0 644.5,148.0 644.5,147.6 653.5,147.6 653.5,147.1 662.5,147.1 662.5,146.7 671.6,146.7 671.6,146.3 680.6,146.3 680.6,145.9 689.6,145.9 689.6,145.5 698.6,145.5 698.6,145.1 707.7,145.1 707.7,144.8 716.7,144.8 716.7,144.4 725.7,144.4 725.7,144.1 734.8,144.1 734.8,143.7 743.8,143.7 743.8,143.4 752.8,143.4 752.8,143.1 761.8,143.1 761.8,142.8 770.8,142.8 770.8,142.5 779.9,142.5 779.9,142.2 788.9,142.2 788.9,141.9 797.9,141.9 797.9,141.6 807.0,141.6 807.0,141.4 816.0,141.4 816.0,141.2 825.0,141.2" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="4,2.5"/>
-  <polyline points="464.0,240.6 473.0,240.6 473.0,236.1 482.1,236.1 482.1,231.2 491.1,231.2 491.1,226.0 500.1,226.0 500.1,220.6 509.1,220.6 509.1,215.2 518.1,215.2 518.1,209.8 527.2,209.8 527.2,204.5 536.2,204.5 536.2,199.3 545.2,199.3 545.2,194.3 554.2,194.3 554.2,189.6 563.3,189.6 563.3,185.1 572.3,185.1 572.3,180.9 581.3,180.9 581.3,177.0 590.4,177.0 590.4,173.3 599.4,173.3 599.4,170.0 608.4,170.0 608.4,167.0 617.4,167.0 617.4,164.2 626.5,164.2 626.5,161.8 635.5,161.8 635.5,159.6 644.5,159.6 644.5,157.6 653.5,157.6 653.5,155.9 662.5,155.9 662.5,154.5 671.6,154.5 671.6,153.2 680.6,153.2 680.6,152.1 689.6,152.1 689.6,151.2 698.6,151.2 698.6,150.4 707.7,150.4 707.7,149.8 716.7,149.8 716.7,149.4 725.7,149.4 725.7,149.0 734.8,149.0 734.8,148.7 743.8,148.7 743.8,148.6 752.8,148.6 752.8,148.5 761.8,148.5 761.8,148.4 770.8,148.4 770.8,148.4 779.9,148.4 779.9,148.5 788.9,148.5 788.9,148.6 797.9,148.6 797.9,148.7 807.0,148.7 807.0,148.9 816.0,148.9 816.0,149.1 825.0,149.1" fill="none" stroke="#d97706" stroke-width="1.8"/>
-  <polyline points="464.0,248.8 473.0,248.8 473.0,248.8 482.1,248.8 482.1,248.8 491.1,248.8 491.1,241.6 500.1,241.6 500.1,233.2 509.1,233.2 509.1,224.7 518.1,224.7 518.1,216.3 527.2,216.3 527.2,207.8 536.2,207.8 536.2,199.5 545.2,199.5 545.2,191.2 554.2,191.2 554.2,183.1 563.3,183.1 563.3,175.1 572.3,175.1 572.3,167.2 581.3,167.2 581.3,159.9 590.4,159.9 590.4,156.1 599.4,156.1 599.4,155.4 608.4,155.4 608.4,154.7 617.4,154.7 617.4,154.0 626.5,154.0 626.5,153.5 635.5,153.5 635.5,153.0 644.5,153.0 644.5,152.6 653.5,152.6 653.5,152.2 662.5,152.2 662.5,151.9 671.6,151.9 671.6,151.7 680.6,151.7 680.6,151.5 689.6,151.5 689.6,151.3 698.6,151.3 698.6,151.2 707.7,151.2 707.7,151.1 716.7,151.1 716.7,151.0 725.7,151.0 725.7,151.0 734.8,151.0 734.8,150.9 743.8,150.9 743.8,150.9 752.8,150.9 752.8,150.9 761.8,150.9 761.8,151.0 770.8,151.0 770.8,151.0 779.9,151.0 779.9,151.0 788.9,151.0 788.9,151.1 797.9,151.1 797.9,151.1 807.0,151.1 807.0,151.2 816.0,151.2 816.0,151.3 825.0,151.3" fill="none" stroke="#0284c7" stroke-width="2.3"/>
-  <text x="474" y="240.8" font-size="9.8" font-weight="600" fill="#0284c7">t=0 立刻满额制动 u = -2.20</text>
-  <text x="545" y="138" font-size="9.8" fill="#d97706">LQR 因 p&lt;p_ref 制动过晚</text>
-  <text x="644" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">时间 t (s) · 唯有长视界/终端集 MPC 预见到刹车预算紧迫而在第 0 拍全力制动</text>
+        <div class="plot-wrap">
+          <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto 14px;" viewBox="0 0 460 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="硬墙前制动位置曲线：LQR加限幅撞墙与短视界无解及长视界MPC对比">
+  <text x="230" y="20" text-anchor="middle" font-size="13.2" font-weight="600" fill="var(--text)">(a) 位置轨迹 p(t)：LQR+clip 撞墙 vs MPC 提前制动</text>
+  <text x="56" y="40" font-size="11.3" fill="#d97706">— LQR+clip (峰值 1.106m)</text>
+  <text x="218" y="40" font-size="11.3" font-weight="600" fill="#0284c7">— MPC N=15 (峰值 0.983m)</text>
+  <rect x="56" y="50" width="370" height="156" fill="var(--code-bg)" stroke="var(--border)" />
+  <rect x="56" y="50" width="370" height="32.8" fill="rgba(220, 38, 38, 0.11)" />
+  <line x1="56" y1="82.8" x2="426" y2="82.8" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="5,3" />
+  <line x1="56" y1="92.7" x2="426" y2="92.7" stroke="#16a34a" stroke-width="1.1" stroke-dasharray="3,3" />
+  <polyline points="56.0,193.7 68.3,170.8 80.7,148.9 93.0,129.5 105.3,112.8 117.7,98.9 130.0,87.6 142.3,79.1 154.7,73.3 167.0,70.1 179.3,69.7 191.7,71.7 204.0,75.1 216.3,79.0 228.7,82.8 241.0,86.1 253.3,88.7 265.7,90.7 278.0,92.0 290.3,92.9 302.7,93.4 315.0,93.6 327.3,93.6 339.7,93.5 352.0,93.4 364.3,93.2 376.7,93.1 389.0,92.9 401.3,92.8 413.7,92.7 426.0,92.7" fill="none" stroke="#d97706" stroke-width="2.1" />
+  <polyline points="56.0,193.7 68.3,171.5 80.7,151.3 93.0,133.7 105.3,118.9 117.7,106.8 130.0,97.5 142.3,90.8 154.7,86.8 167.0,85.1 179.3,84.9 191.7,85.7 204.0,86.9 216.3,88.2 228.7,89.4 241.0,90.5 253.3,91.4 265.7,92.0 278.0,92.5 290.3,92.8 302.7,92.9 315.0,93.0 327.3,93.0 339.7,92.9 352.0,92.9 364.3,92.8 376.7,92.8 389.0,92.7 401.3,92.7 413.7,92.7 426.0,92.7" fill="none" stroke="#0284c7" stroke-width="2.4" />
+  <polyline points="56.0,193.7 68.3,169.5 80.7,143.6" fill="none" stroke="#7c3aed" stroke-width="2.2" />
+  <circle cx="80.7" cy="143.6" r="4.5" fill="#7c3aed" />
+  <text x="88.7" y="157.6" font-size="11.2" font-weight="600" fill="#7c3aed">N=3 在 t=0.2s 无解</text>
+  <text x="418" y="76.8" text-anchor="end" font-size="11.2" font-weight="600" fill="#dc2626">位置上限 1.00 m</text>
+  <text x="418" y="114" text-anchor="end" font-size="11.2" fill="#16a34a">目标位置 0.92 m</text>
+  <text x="56" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">0.0s</text>
+  <text x="179.3" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">1.0s</text>
+  <text x="302.7" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">2.0s</text>
+  <text x="426" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">3.0s</text>
+  <text x="49" y="209" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">0.0</text>
+  <text x="49" y="148" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">0.5</text>
+  <text x="49" y="86.8" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="#dc2626">1.0</text>
+  <text x="240" y="242" text-anchor="middle" font-size="11.2" fill="var(--muted)">教学仿真 · p₀=0.10m, v₀=1.85m/s, 物理最短停机位 0.878m</text>
 </svg>
-          <div class="svg-caption">Fig. 1 · 一维双积分质点（<code>Δt = 0.1 s</code>，初态 <code>p<sub>0</sub> = 0.10 m, v<sub>0</sub> = 1.85 m/s</code>，设定点 <code>p<sub>ref</sub> = 0.92 m</code>，前方硬墙 <code>p<sub>wall</sub> = 1.00 m</code>，最大加减速限幅 <code>|u| ≤ 2.2 m/s<sup>2</sup></code>，理论最短制动停机位置 <code>0.878 m &lt; 1.00 m</code>）在本机上的三方案闭环实测。<code>LQR + clip</code> 因对墙壁失明且制动偏晚，冲破硬墙至 <code>1.191 m</code>；视界过短且无终端集保护的 <code>MPC (N = 3)</code> 仅看得到 <code>0.3 s</code> 内轨迹，发现墙壁时已超过物理制动极限（被迫触发软松弛越界至 <code>1.370 m</code>）；而 <code>MPC (N = 12 + DARE 终端权重 P<sub>∞</sub>)</code> 在 <code>t = 0</code> 第一拍即预见到制动预算紧迫，果断输出满额制动 <code>−2.20 m/s<sup>2</sup></code>，贴近 <code>1.000 m</code> 零越界平稳收敛至 <code>0.92 m</code>。</div>
+          <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto;" viewBox="0 0 460 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="控制输入加速度对比：LQR首拍误加速与MPC首拍即提前制动">
+  <text x="230" y="20" text-anchor="middle" font-size="13.2" font-weight="600" fill="var(--text)">(b) 控制加速度 u(t)：首拍决策分叉决定是否撞墙</text>
+  <text x="56" y="40" font-size="11.3" fill="#d97706">— LQR+clip (u₀ = +0.22 m/s² 误加速)</text>
+  <text x="268" y="40" font-size="11.3" font-weight="600" fill="#0284c7">— MPC (u₀ = −0.98 m/s² 制动)</text>
+  <rect x="56" y="50" width="370" height="156" fill="var(--code-bg)" stroke="var(--border)" />
+  <line x1="56" y1="128" x2="426" y2="128" stroke="var(--border)" stroke-width="0.9" />
+  <line x1="56" y1="65.4" x2="426" y2="65.4" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="4,3" />
+  <line x1="56" y1="190.6" x2="426" y2="190.6" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="4,3" />
+  <polyline points="56.0,121.6 68.3,182.0 80.7,190.6 93.0,190.6 105.3,190.6 117.7,190.6 130.0,190.6 142.3,190.6 154.7,190.6 167.0,190.6 179.3,175.0 191.7,148.1 204.0,130.1 216.3,119.4 228.7,114.0 241.0,112.4 253.3,113.1 265.7,115.1 278.0,117.7 290.3,120.4 302.7,122.7 315.0,124.7 327.3,126.2 339.7,127.3 352.0,128.0 364.3,128.4 376.7,128.6 389.0,128.7 401.3,128.6 413.7,128.5" fill="none" stroke="#d97706" stroke-width="2.1" />
+  <polyline points="56.0,155.9 68.3,190.6 80.7,190.6 93.0,190.6 105.3,190.6 117.7,190.6 130.0,190.6 142.3,190.2 154.7,171.0 167.0,155.1 179.3,142.9 191.7,134.1 204.0,128.3 216.3,124.8 228.7,123.2 241.0,122.7 253.3,123.0 265.7,123.7 278.0,124.6 290.3,125.5 302.7,126.3 315.0,126.9 327.3,127.4 339.7,127.8 352.0,128.0 364.3,128.1 376.7,128.2 389.0,128.2 401.3,128.2 413.7,128.2" fill="none" stroke="#0284c7" stroke-width="2.4" />
+  <text x="418" y="79.4" text-anchor="end" font-size="11.1" fill="#dc2626">上限 +2.2 m/s²</text>
+  <text x="418" y="184.6" text-anchor="end" font-size="11.1" fill="#dc2626">下限 −2.2 m/s²</text>
+  <text x="56" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">0.0s</text>
+  <text x="179.3" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">1.0s</text>
+  <text x="302.7" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">2.0s</text>
+  <text x="426" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">3.0s</text>
+  <text x="49" y="69.4" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">+2.2</text>
+  <text x="49" y="132" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">0.0</text>
+  <text x="49" y="194.6" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">-2.2</text>
+  <text x="240" y="242" text-anchor="middle" font-size="11.2" fill="var(--muted)">限幅 LQR 在 0.1 s 开始制动，0.2 s 达到减速度上限</text>
+</svg>
+          <div class="plot-caption"><strong>Fig. 1 · 一维硬墙前制动教学仿真对比（<code>Δt = 0.1 s</code>，<code>|u| ≤ 2.2 m/s<sup>2</sup></code>，<code>p<sub>wall</sub> = 1.00 m</code>）。</strong> (a) <code>LQR + clip</code>（橙）达到 <code>1.1060 m</code>；短视界 <code>N = 3</code>（紫）在 <code>t = 0.2 s</code> 失去可行解；<code>N = 15 + P<sub>∞</sub></code>（蓝）采样峰值为 <code>0.9827 m</code>。(b) <code>t = 0</code> 时刻的决策分叉：<code>LQR</code> 误加速 <code>+0.223 m/s<sup>2</sup></code>，而 <code>MPC</code> 预见到墙面立刻制动 <code>−0.981 m/s<sup>2</sup></code>。</div>
         </div>
-
-        <h3>2.2 保证线性 MPC 闭环稳定与永不无解的三个核心机制</h3>
-        <p>从图 1 中 <code>N = 3</code> 短视界方案的失败可以看到，“每步解得出一道有限步 QP”绝不自动等价于“闭环系统渐近稳定且永不无解”。工业级 MPC 必须同时具备三项设计：</p>
-        <ol>
-          <li><strong>终端代价 <code>P<sub>∞</sub></code> 与终端不变集 <code>𝒳<sub>f</sub></code>（闭环李雅普诺夫稳定担保）</strong>：将有限预测窗口末端 <code>x<sub>N</sub></code> 的权重矩阵直接设为无限视界 <code>DARE</code> 解 <code>Q<sub>f</sub> = P<sub>∞</sub></code>，相当于替第 <code>N</code> 步之后未被显式展开的无限未来补齐了精确剩余代价；再配合终端受控正不变集 <code>x<sub>N</sub> ∈ 𝒳<sub>f</sub></code>（在该集合内局部反馈律 <code>u = −K<sub>∞</sub> x</code> 自然满足一切状态与输入不等式），即可严格证明相邻两拍的最优价值函数单调递减 <code>V<sub>N</sub>*(x<sub>t+1</sub>) − V<sub>N</sub>*(x<sub>t</sub>) ≤ −½ (x<sub>t</sub><sup>T</sup> Q x<sub>t</sub> + u<sub>0</sub>*<sup>T</sup> R u<sub>0</sub>*)</code>，成为闭环系统的李雅普诺夫函数。</li>
-          <li><strong>状态约束软松弛（<code>L<sub>1</sub> + L<sub>2</sub></code> 精确罚松弛变量）</strong>：执行器电压/力矩上限是物理硬约束，不会能放松；但位置、倾角、温度等<strong>状态不等式</strong>一旦遇到外部阵风或测量毛刺越界 <code>1 mm</code>，硬约束 QP 就会当场报 <code>Infeasible</code> 停机。工程上必须为状态边界引入非负松弛变量 <code>G<sub>x</sub> x<sub>k</sub> ≤ h<sub>x</sub> + ε<sub>k</sub>, ε<sub>k</sub> ≥ 0</code>，并在目标中追加 <code>ρ<sub>1</sub> 1<sup>T</sup> ε<sub>k</sub> + ½ ρ<sub>2</sub> ‖ε<sub>k</sub>‖<sub>2</sub><sup>2</sup></code>——正常工况下只要 <code>ρ<sub>1</sub></code> 大于真实对偶乘子，精确罚性质保证 <code>ε<sub>k</sub>* ≡ 0</code>（与硬约束解完全一致）；极端扰动越界时则平滑退化为最小违背量软拉回。</li>
-          <li><strong>无静差扰动观测增广（Offset-Free MPC）</strong>：当模型存在恒定未建模外力或负载质量偏差（如重力补偿误差）时，纯状态反馈 MPC 会像无积分项的 PD 控制一样产生稳态静差；标准做法是在卡尔曼滤波器中增广一个常值扰动状态 <code>d<sub>k+1</sub> = d<sub>k</sub></code>，将估计出的 <code>d̂<sub>k</sub></code> 实时送入 MPC 预测模型与稳态目标计算器以彻底消除静差。</li>
-        </ol>
       </section>
 
       <!-- ==================== SECTION 3 ==================== -->
-      <section class="card" id="sec-nonlinear-to">
-        <h2>3. 非线性轨迹优化（TO / NMPC）三大范式与部分凝聚耗时交叉律</h2>
+      <section class="card" id="sec-stability">
+        <h2>3. 递归可行性、闭环稳定充分条件与软约束松弛</h2>
 
-        <h3>3.1 非线性轨迹优化三大主流范式的工程分工</h3>
-        <p>当系统演化方程变为非线性 <code>x<sub>k+1</sub> = f(x<sub>k</sub>, u<sub>k</sub>)</code>（如大角度刚体姿态旋转、轮胎魔术公式或接触碰撞动力学）时，工程界根据“是否保留中间状态变量、如何处理不等式约束”分化出三大核心流派：</p>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:20%">轨迹优化范式与代表框架</th>
-                <th style="width:28%">离散化与决策变量组织（LQR 血统）</th>
-                <th style="width:26%">不等式约束与海森处理</th>
-                <th>典型适用场景与局限</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>1. 动态规划派：DDP / iLQR</strong><br/><code>Crocoddyl (BoxFDDP)</code> · <code>ALTRO</code></td>
-                <td>继承 LQR 路径 A（单次打靶）：仅沿当前控制序列正向积分出物理可行轨迹，再做 <code>O(N)</code> 逆向 Riccati 扫描输出局部反馈阵 <code>K<sub>k</sub></code>。</td>
-                <td><code>iLQR</code> 忽略动力学二阶张量（等价 Gauss-Newton）；原生难处理硬状态不等式，需靠增广拉格朗日 + 投影牛顿（<code>ALTRO</code>）补齐。</td>
-                <td>单步极快、任意中间迭代步均保持动力学严格一致且自带高带宽局部反馈增益 <code>K<sub>k</sub></code>；长视界不稳定系统单次打靶易数值发散。</td>
-              </tr>
-              <tr>
-                <td><strong>2. 直接配点派：Direct Collocation</strong><br/><code>Drake</code> · <code>CasADi + IPOPT / SNOPT</code></td>
-                <td>同时把状态节点与控制节点作为 NLP 决策变量，相邻节点间用三次 Hermite-Simpson 或正交多项式样条配点等式拼接。</td>
-                <td>无需正演积分 ODE，直接由大型稀疏 NLP 内点法（<code>IPOPT</code>）或有效集 SQP（<code>SNOPT</code>）利用精确拉格朗日海森求解。</td>
-                <td>对糟糕初值极度宽容、擅长离线生成长周期复杂接触参考轨迹；单次求解达毫秒至秒级，较少直接跑在千赫兹硬实时环。</td>
-              </tr>
-              <tr>
-                <td><strong>3. 多重打靶实时迭代派：Multiple Shooting + GN-SQP-RTI</strong><br/><code>acados + HPIPM</code> · <code>OCS2</code></td>
-                <td>保留所有中间打靶状态节点 <code>x<sub>k</sub></code> 允许迭代途中存在连续性缺陷 <code>d<sub>k</sub> = f(x̄<sub>k</sub>, ū<sub>k</sub>) − x̄<sub>k+1</sub></code>，每步线性化为块三对角稀疏 OCP-QP。</td>
-                <td>采用天然半正定的 Gauss-Newton 阶段海森，<strong>实时迭代（RTI）每控制拍只解 1 次凸 QP</strong>，拆分为后台准备阶段与微秒级反馈阶段。</td>
-                <td><strong>工业界在线带约束 NMPC 主力标准</strong>：兼具多重打靶的数值抗发散能力与硬实时确定性耗时，原生支持任意硬/软状态与输入不等式。</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <p>在第三类多重打靶 <code>SQP-RTI</code> 框架中，单拍需要求解的线性化子问题具有规整的阶段分块稀疏结构（称为 <strong>OCP-QP</strong>）：</p>
+        <p>即使今天排出了 15 拍满足约束的动作，明天还得多排一拍。如何保证末尾总能接得上？预先划出一片区域，让局部反馈在里面既不违反约束，又能让下一步仍留在区域内。这就是终端不变集。下面用一个式子写出硬约束和可松弛的虚拟边界两种设计。</p>
 
         <div class="math-box">
-          <div class="eq-label"><span>多重打靶线性化 Gauss-Newton 阶段稀疏 OCP-QP 子问题</span><span>Multiple-Shooting Stage-wise OCP-QP</span></div>
+          <div class="eq-label"><span>带终端集与软约束松弛的线性 MPC 标准凸 QP 形式</span><span>Stabilized Soft-Constrained Linear MPC</span></div>
           <div class="eq-row">
-            <span class="eq-tag">阶段增量二次目标</span>
+            <span class="eq-tag">目标与约束</span>
             <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
               <mrow>
-                <munder><mo>min</mo><mrow><mi>Δ</mi><mi>X</mi><mo>,</mo><mspace width="0.2em"/><mi>Δ</mi><mi>U</mi></mrow></munder><mspace width="0.4em"/>
-                <munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow></munderover>
-                <mrow><mo>(</mo>
-                  <mfrac><mn>1</mn><mn>2</mn></mfrac>
-                  <msup><mrow><mo>[</mo><mtable><mtr><mtd><mi>Δ</mi><msub><mi>x</mi><mi>k</mi></msub></mtd></mtr><mtr><mtd><mi>Δ</mi><msub><mi>u</mi><mi>k</mi></msub></mtd></mtr></mtable><mo>]</mo></mrow><mi>T</mi></msup>
-                  <mrow><mo>[</mo><mtable><mtr><mtd><msub><mi>Q</mi><mi>k</mi></msub></mtd><mtd><msubsup><mi>S</mi><mi>k</mi><mi>T</mi></msubsup></mtd></mtr><mtr><mtd><msub><mi>S</mi><mi>k</mi></msub></mtd><mtd><msub><mi>R</mi><mi>k</mi></msub></mtd></mtr></mtable><mo>]</mo></mrow>
-                  <mrow><mo>[</mo><mtable><mtr><mtd><mi>Δ</mi><msub><mi>x</mi><mi>k</mi></msub></mtd></mtr><mtr><mtd><mi>Δ</mi><msub><mi>u</mi><mi>k</mi></msub></mtd></mtr></mtable><mo>]</mo></mrow>
-                  <mo>+</mo><msubsup><mi>q</mi><mi>k</mi><mi>T</mi></msubsup><mi>Δ</mi><msub><mi>x</mi><mi>k</mi></msub>
-                  <mo>+</mo><msubsup><mi>r</mi><mi>k</mi><mi>T</mi></msubsup><mi>Δ</mi><msub><mi>u</mi><mi>k</mi></msub>
-                <mo>)</mo></mrow>
-                <mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mi>Δ</mi><msubsup><mi>x</mi><mi>N</mi><mi>T</mi></msubsup><msub><mi>Q</mi><mi>N</mi></msub><mi>Δ</mi><msub><mi>x</mi><mi>N</mi></msub>
-                <mo>+</mo><msubsup><mi>q</mi><mi>N</mi><mi>T</mi></msubsup><mi>Δ</mi><msub><mi>x</mi><mi>N</mi></msub>
-              </mrow>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">含缺陷闭合动力学</span>
-            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-              <mrow>
-                <mtext>s.t.</mtext><mspace width="0.7em"/>
-                <mi>Δ</mi><msub><mi>x</mi><mn>0</mn></msub><mo>=</mo><msub><mi>x</mi><mtext>meas</mtext></msub><mo>−</mo><msub><mover><mi>x</mi><mo>¯</mo></mover><mn>0</mn></msub>
-                <mo>,</mo><mspace width="1.1em"/>
-                <mi>Δ</mi><msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo>
-                <msub><mi>A</mi><mi>k</mi></msub><mi>Δ</mi><msub><mi>x</mi><mi>k</mi></msub>
-                <mo>+</mo><msub><mi>B</mi><mi>k</mi></msub><mi>Δ</mi><msub><mi>u</mi><mi>k</mi></msub>
-                <mo>+</mo><msub><mi>d</mi><mi>k</mi></msub>
-                <mo>,</mo><mspace width="1.1em"/>
-                <msub><mi>C</mi><mi>k</mi></msub><mi>Δ</mi><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><msub><mi>D</mi><mi>k</mi></msub><mi>Δ</mi><msub><mi>u</mi><mi>k</mi></msub><mo>≤</mo><msub><mi>e</mi><mi>k</mi></msub>
-              </mrow>
-            </math>
-          </div>
-        </div>
-        <p class="where-line"><strong>符号说明：</strong><code>(Δx<sub>k</sub>, Δu<sub>k</sub>)</code> 为相对名义轨迹 <code>(x̄<sub>k</sub>, ū<sub>k</sub>)</code> 的阶段增量，<code>Q<sub>k</sub>, S<sub>k</sub>, R<sub>k</sub></code> 为 Gauss-Newton 阶段海森块，<code>d<sub>k</sub> = f(x̄<sub>k</sub>, ū<sub>k</sub>) − x̄<sub>k+1</sub></code> 为多重打靶节点间的动力学闭合缺陷，<code>x<sub>meas</sub></code> 为当拍真实状态估计。</p>
-
-        <h3>3.2 稀疏 Riccati、全凝聚与部分凝聚（Partial Condensing）的本机耗时交叉律</h3>
-        <p>求解上述 <code>OCP-QP</code>（或在原对偶内点法 <code>HPIPM</code> 的每一步求解其块三对角修正法方程）时，究竟应该直接走第 1 章的<strong>纯稀疏 Riccati 分解 <code>O(N)</code></strong>，还是先消去全部状态走<strong>全凝聚 DenseQP <code>O(N<sup>3</sup>)</code></strong>？</p>
-        <p>真实 CPU 硬件测试给出的答案并不是非黑即白，而是存在一条由<strong>矩阵维度比 <code>n<sub>x</sub> / n<sub>u</sub></code> 与 CPU L1/L2 缓存大小</strong>共同决定的交叉曲线：纯稀疏分解虽然渐近是 <code>O(N)</code>，但每一步需要做三次 <code>n<sub>x</sub> × n<sub>x</sub></code> 级矩阵乘与分解（通常 <code>n<sub>x</sub> ≈ 3 n<sub>u</sub></code>）；当视界 <code>N</code> 较短时，全凝聚消去高维状态后得到的 <code>(N n<sub>u</sub>) × (N n<sub>u</sub>)</code> 稠密阵反而更小且内存完全连续。而 Frison 与 Diehl 在 <code>HPIPM</code> 中提出的<strong>部分凝聚（Partial Condensing）</strong>——每隔固定块长度 <code>N<sub>b</sub></code>（例如每 <code>4</code> 拍）做一次局部状态消元，把原视界压缩为 <code>M = N / N<sub>b</sub></code> 个中等块宽的宏阶段后再跑分块 Riccati——恰好兼顾了“消灭大部分高维状态 <code>n<sub>x</sub></code>”与“保持 <code>O(M)</code> 线性扩展并锁在 L1/L2 缓存高吞吐甜点区”两大红利：</p>
-
-        <div class="svg-wrap">
-          <svg viewBox="0 0 850 302" role="img" aria-label="稀疏Riccati与全凝聚及部分凝聚随预测步长N的实测耗时交叉曲线">
-  <rect x="60" y="42" width="405" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
-  <text x="262" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(a) 全视界耗时对比 (n_x=12, n_u=4, N=4..64, 对数坐标)</text>
-  <line x1="60" y1="254.1" x2="465" y2="254.1" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="54" y="257.6" text-anchor="end" font-size="9.8" fill="var(--muted)">20μs</text><line x1="60" y1="222.8" x2="465" y2="222.8" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="54" y="226.3" text-anchor="end" font-size="9.8" fill="var(--muted)">50μs</text><line x1="60" y1="199.1" x2="465" y2="199.1" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="54" y="202.6" text-anchor="end" font-size="9.8" fill="var(--muted)">100μs</text><line x1="60" y1="161.7" x2="465" y2="161.7" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="54" y="165.2" text-anchor="end" font-size="9.8" fill="var(--muted)">300μs</text><line x1="60" y1="120.6" x2="465" y2="120.6" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="54" y="124.1" text-anchor="end" font-size="9.8" fill="var(--muted)">1ms</text><line x1="60" y1="65.7" x2="465" y2="65.7" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="54" y="69.2" text-anchor="end" font-size="9.8" fill="var(--muted)">5ms</text>
-  <text x="60.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">4</text><text x="87.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">8</text><text x="114.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">12</text><text x="141.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">16</text><text x="195.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">24</text><text x="249.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">32</text><text x="357.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">48</text><text x="465.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">64</text>
-  <polyline points="60.0,246.8 87.0,226.6 114.0,209.0 141.0,193.8 195.0,171.9 249.0,83.1 357.0,60.8 465.0,57.1" fill="none" stroke="#dc2626" stroke-width="2.0"/>
-  <polyline points="60.0,217.8 87.0,194.6 114.0,180.9 141.0,171.2 195.0,157.3 249.0,147.8 357.0,134.0 465.0,124.1" fill="none" stroke="#d97706" stroke-width="2.0" stroke-dasharray="5,2.5"/>
-  <polyline points="60.0,229.5 87.0,217.0 114.0,208.4 141.0,201.0 195.0,190.9 249.0,167.7 357.0,155.9 465.0,147.0" fill="none" stroke="#0284c7" stroke-width="2.4"/>
-  <circle cx="60.0" cy="217.8" r="3.0" fill="#d97706"/><circle cx="60.0" cy="246.8" r="3.0" fill="#dc2626"/><circle cx="60.0" cy="229.5" r="3.0" fill="#0284c7"/><circle cx="87.0" cy="194.6" r="3.0" fill="#d97706"/><circle cx="87.0" cy="226.6" r="3.0" fill="#dc2626"/><circle cx="87.0" cy="217.0" r="3.0" fill="#0284c7"/><circle cx="114.0" cy="180.9" r="3.0" fill="#d97706"/><circle cx="114.0" cy="209.0" r="3.0" fill="#dc2626"/><circle cx="114.0" cy="208.4" r="3.0" fill="#0284c7"/><circle cx="141.0" cy="171.2" r="3.0" fill="#d97706"/><circle cx="141.0" cy="193.8" r="3.0" fill="#dc2626"/><circle cx="141.0" cy="201.0" r="3.0" fill="#0284c7"/><circle cx="195.0" cy="157.3" r="3.0" fill="#d97706"/><circle cx="195.0" cy="171.9" r="3.0" fill="#dc2626"/><circle cx="195.0" cy="190.9" r="3.0" fill="#0284c7"/><circle cx="249.0" cy="147.8" r="3.0" fill="#d97706"/><circle cx="249.0" cy="83.1" r="3.0" fill="#dc2626"/><circle cx="249.0" cy="167.7" r="3.0" fill="#0284c7"/><circle cx="357.0" cy="134.0" r="3.0" fill="#d97706"/><circle cx="357.0" cy="60.8" r="3.0" fill="#dc2626"/><circle cx="357.0" cy="155.9" r="3.0" fill="#0284c7"/><circle cx="465.0" cy="124.1" r="3.0" fill="#d97706"/><circle cx="465.0" cy="57.1" r="3.0" fill="#dc2626"/><circle cx="465.0" cy="147.0" r="3.0" fill="#0284c7"/>
-  <text x="458" y="62" text-anchor="end" font-size="10" font-weight="600" fill="#dc2626">全凝聚 Full Condensing O(N³) (N=64: 6.43 ms)</text>
-  <text x="458" y="132" text-anchor="end" font-size="10" fill="#d97706">纯稀疏 Riccati O(N) (N=64: 901 μs)</text>
-  <text x="458" y="175" text-anchor="end" font-size="10" font-weight="600" fill="#0284c7">部分凝聚 Partial (block=4, N=64: 461 μs)</text>
-  <text x="262" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">预测视界步数 N (三种方法数值解最大偏差 &lt; 10⁻¹³)</text>
-
-  <rect x="518" y="42" width="310" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
-  <text x="673" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(b) 中短视界线性坐标放大 (N ≤ 24 交叉区)</text>
-  <line x1="518" y1="262.0" x2="828" y2="262.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="512" y="265.5" text-anchor="end" font-size="9.8" fill="var(--muted)">0μs</text><line x1="518" y1="200.9" x2="828" y2="200.9" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="512" y="204.4" text-anchor="end" font-size="9.8" fill="var(--muted)">100μs</text><line x1="518" y1="139.8" x2="828" y2="139.8" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="512" y="143.3" text-anchor="end" font-size="9.8" fill="var(--muted)">200μs</text><line x1="518" y1="78.7" x2="828" y2="78.7" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="512" y="82.2" text-anchor="end" font-size="9.8" fill="var(--muted)">300μs</text>
-  <text x="518.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">N=4</text><text x="580.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">N=8</text><text x="642.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">N=12</text><text x="704.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">N=16</text><text x="828.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">N=24</text>
-  <polyline points="518.0,246.9 580.0,234.6 642.0,216.2 704.0,190.6 828.0,126.0" fill="none" stroke="#dc2626" stroke-width="2.0"/>
-  <polyline points="518.0,226.6 580.0,192.2 642.0,157.6 704.0,123.5 828.0,53.9" fill="none" stroke="#d97706" stroke-width="2.0" stroke-dasharray="5,2.5"/>
-  <polyline points="518.0,236.9 580.0,225.8 642.0,215.4 704.0,204.2 828.0,184.2" fill="none" stroke="#0284c7" stroke-width="2.4"/>
-  <text x="822" y="64" text-anchor="end" font-size="9.8" fill="#d97706">纯稀疏 (N=24: 341 μs)</text>
-  <text x="822" y="122" text-anchor="end" font-size="9.8" fill="#dc2626">全凝聚 (N=12 前最快, N&gt;13 反超)</text>
-  <text x="822" y="202" text-anchor="end" font-size="10" font-weight="600" fill="#0284c7">部分凝聚 (N≥14 全程最优)</text>
-  <text x="673" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">N=12~14 为全凝聚与部分凝聚的实测性能交点</text>
-</svg>
-          <div class="svg-caption">Fig. 2 · 本机（<code>i7-13700KF</code>）在典型机器人质心/刚体维度（<code>n<sub>x</sub> = 12, n<sub>u</sub> = 4</code>）下随视界 <code>N = 4..64</code> 实测的三种等价消元分解中位耗时曲线（三者解向量最大数值误差 <code>&lt; 10<sup>−13</sup></code>）。短视界 <code>N ≤ 12</code> 时全凝聚最快（<code>24.7 ~ 74.9 μs</code>）；<code>N ≥ 32</code> 后全凝聚遭遇三次方复杂度与缓存溢出陡增至毫秒级；而块长 <code>N<sub>b</sub> = 4</code> 的部分凝聚从 <code>N = 16</code> 起全程领先，在 <code>N = 64</code> 处（<code>461 μs</code>）比纯稀疏快近 2 倍、比全凝聚快 14 倍。</div>
-        </div>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>预测步数 <code>N</code></th>
-                <th>稀疏总维数 / 凝聚后维数</th>
-                <th>全凝聚 Full Condensing <code>O(N³)</code></th>
-                <th>纯稀疏 Riccati <code>O(N)</code></th>
-                <th>部分凝聚 Partial (<code>block = 4</code>)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><td class="num">N = 4</td><td class="num">64 / 16</td><td class="num best">24.72 μs</td><td class="num">57.88 μs</td><td class="num">41.09 μs</td></tr>
-              <tr><td class="num">N = 8</td><td class="num">128 / 32</td><td class="num best">44.79 μs</td><td class="num">114.14 μs</td><td class="num">59.22 μs</td></tr>
-              <tr><td class="num">N = 12</td><td class="num">192 / 48</td><td class="num best">74.89 μs</td><td class="num">170.78 μs</td><td class="num">76.25 μs</td></tr>
-              <tr><td class="num">N = 16</td><td class="num">256 / 64</td><td class="num">116.87 μs</td><td class="num">226.69 μs</td><td class="num best">94.66 μs</td></tr>
-              <tr><td class="num">N = 24</td><td class="num">384 / 96</td><td class="num">222.48 μs</td><td class="num">340.58 μs</td><td class="num best">127.32 μs</td></tr>
-              <tr><td class="num">N = 32</td><td class="num">512 / 128</td><td class="num">3002.34 μs</td><td class="num">449.98 μs</td><td class="num best">251.43 μs</td></tr>
-              <tr><td class="num">N = 48</td><td class="num">768 / 192</td><td class="num">5759.09 μs</td><td class="num">674.73 μs</td><td class="num best">355.50 μs</td></tr>
-              <tr><td class="num">N = 64</td><td class="num">1024 / 256</td><td class="num">6430.33 μs</td><td class="num">900.85 μs</td><td class="num best">461.37 μs</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="trace-box">
-          <div class="trace-title">硬件直觉 · 为什么渐近复杂度同为 O(N)，部分凝聚反而比纯稀疏快一倍？</div>
-          <p style="margin:0;">看 Fig. 2(a) 中 <code>n<sub>x</sub> = 12, n<sub>u</sub> = 4, N = 64</code> 的实测数据：三种方法算出的数值解偏差小于 <code>10<sup>−13</sup></code>，但耗时却拉开了 <strong>14 倍</strong>（全凝聚 <code>6.43 ms</code> vs 纯稀疏 Riccati <code>901 μs</code> vs 部分凝聚 <code>461 μs</code>）。原因不在大 O 符号里，而在硬件维度比上：机器人的状态维数通常是输入维数的 <code>3×</code>，纯稀疏法每拍都要对 <code>12 × 12</code> 矩阵做多次乘法与分解；而每隔 <code>4</code> 拍做一次局部凝聚后，阶段数直接缩减 <code>4×</code>（只剩 <code>16</code> 个宏阶段），每个宏阶段只保留 <code>16</code> 维控制块，刚好完全装进 CPU L1 缓存做连续 SIMD 向量化——这正是 <code>acados + HPIPM</code> 能在笔记本单核上跑进半毫秒的底层秘密。</p>
-        </div>
-
-        <details class="fold">
-          <summary>展开完整矩阵证明：Multiple Shooting 缺陷切线化与 HPIPM 内点法对称正定法方程归约公式</summary>
-          <div class="fold-body">
-            <div class="math-box">
-          <div class="eq-label"><span>Multiple Shooting Linearization &amp; Gauss-Newton Stage-wise OCP-QP</span><span>acados / HPIPM OCP Form</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">目标与 GN 近似</span>
-            <math display="block">
-              <munder><mo>min</mo><mrow><mi>Δ</mi><mi>x</mi><mo>,</mo><mspace width="0.15em"/><mi>Δ</mi><mi>u</mi></mrow></munder>
-              <mspace width="0.3em"/>
-              <munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow></munderover>
-              <mrow><mo>(</mo>
-                <mfrac><mn>1</mn><mn>2</mn></mfrac>
-                <msup><mrow><mo>[</mo><mtable><mtr><mtd><mi>Δ</mi><msub><mi>x</mi><mi>k</mi></msub></mtd></mtr><mtr><mtd><mi>Δ</mi><msub><mi>u</mi><mi>k</mi></msub></mtd></mtr></mtable><mo>]</mo></mrow><mo>⊤</mo></msup>
-                <mrow><mo>[</mo><mtable><mtr><mtd><msub><mi>Q</mi><mi>k</mi></msub></mtd><mtd><msubsup><mi>M</mi><mi>k</mi><mo>⊤</mo></msubsup></mtd></mtr><mtr><mtd><msub><mi>M</mi><mi>k</mi></msub></mtd><mtd><msub><mi>R</mi><mi>k</mi></msub></mtd></mtr></mtable><mo>]</mo></mrow>
-                <mrow><mo>[</mo><mtable><mtr><mtd><mi>Δ</mi><msub><mi>x</mi><mi>k</mi></msub></mtd></mtr><mtr><mtd><mi>Δ</mi><msub><mi>u</mi><mi>k</mi></msub></mtd></mtr></mtable><mo>]</mo></mrow>
+                <munder><mo>min</mo><mrow><mi>U</mi><mo>,</mo><mi>ε</mi><mo>≥</mo><mn>0</mn></mrow></munder>
+                <mspace width="0.25em"/>
+                <mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mi>x</mi><mi>N</mi><mi>T</mi></msubsup><msub><mi>P</mi><mo>∞</mo></msub><msub><mi>x</mi><mi>N</mi></msub>
                 <mo>+</mo>
-                <msup><mrow><mo>[</mo><mtable><mtr><mtd><msub><mi>q</mi><mi>k</mi></msub></mtd></mtr><mtr><mtd><msub><mi>r</mi><mi>k</mi></msub></mtd></mtr></mtable><mo>]</mo></mrow><mo>⊤</mo></msup>
-                <mrow><mo>[</mo><mtable><mtr><mtd><mi>Δ</mi><msub><mi>x</mi><mi>k</mi></msub></mtd></mtr><mtr><mtd><mi>Δ</mi><msub><mi>u</mi><mi>k</mi></msub></mtd></mtr></mtable><mo>]</mo></mrow>
-              <mo>)</mo></mrow>
-              <mo>+</mo>
-              <mfrac><mn>1</mn><mn>2</mn></mfrac><mi>Δ</mi><msubsup><mi>x</mi><mi>N</mi><mo>⊤</mo></msubsup><msub><mi>Q</mi><mi>N</mi></msub><mi>Δ</mi><msub><mi>x</mi><mi>N</mi></msub>
-              <mo>+</mo><msubsup><mi>q</mi><mi>N</mi><mo>⊤</mo></msubsup><mi>Δ</mi><msub><mi>x</mi><mi>N</mi></msub>
+                <munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow></munderover>
+                <mrow><mo>(</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mi>x</mi><mi>k</mi><mi>T</mi></msubsup><mi>Q</mi><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mi>u</mi><mi>k</mi><mi>T</mi></msubsup><mi>R</mi><msub><mi>u</mi><mi>k</mi></msub><mo>+</mo><msub><mi>ρ</mi><mn>1</mn></msub><msub><mi>ε</mi><mi>k</mi></msub><mo>+</mo><mfrac><msub><mi>ρ</mi><mn>2</mn></msub><mn>2</mn></mfrac><msubsup><mi>ε</mi><mi>k</mi><mn>2</mn></msubsup><mo>)</mo></mrow>
+              </mrow>
             </math>
           </div>
           <div class="eq-row">
-            <span class="eq-tag">GN 矩阵构造</span>
-            <math display="block">
-              <msub><mi>H</mi><mrow><mtext>GN</mtext><mo>,</mo><mi>k</mi></mrow></msub>
-              <mo>=</mo>
-              <mrow><mo>[</mo><mtable><mtr><mtd><msub><mi>Q</mi><mi>k</mi></msub></mtd><mtd><msubsup><mi>M</mi><mi>k</mi><mo>⊤</mo></msubsup></mtd></mtr><mtr><mtd><msub><mi>M</mi><mi>k</mi></msub></mtd><mtd><msub><mi>R</mi><mi>k</mi></msub></mtd></mtr></mtable><mo>]</mo></mrow>
-              <mo>:=</mo>
-              <msubsup><mi>J</mi><mrow><mi>e</mi><mo>,</mo><mi>k</mi></mrow><mo>⊤</mo></msubsup><msub><mi>W</mi><mi>k</mi></msub><msub><mi>J</mi><mrow><mi>e</mi><mo>,</mo><mi>k</mi></mrow></msub><mo>⪰</mo><mn>0</mn>
-              <mo>,</mo><mspace width="1.1em"/>
-              <mrow><mo>[</mo><mtable><mtr><mtd><msub><mi>q</mi><mi>k</mi></msub></mtd></mtr><mtr><mtd><msub><mi>r</mi><mi>k</mi></msub></mtd></mtr></mtable><mo>]</mo></mrow>
-              <mo>:=</mo>
-              <msubsup><mi>J</mi><mrow><mi>e</mi><mo>,</mo><mi>k</mi></mrow><mo>⊤</mo></msubsup><msub><mi>W</mi><mi>k</mi></msub><msub><mi>e</mi><mi>k</mi></msub><mo>(</mo><msub><mover><mi>x</mi><mo>¯</mo></mover><mi>k</mi></msub><mo>,</mo><msub><mover><mi>u</mi><mo>¯</mo></mover><mi>k</mi></msub><mo>)</mo>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">缺陷与阶段约束</span>
-            <math display="block">
-              <mtext>s.t.</mtext><mspace width="0.5em"/>
-              <mi>Δ</mi><msub><mi>x</mi><mn>0</mn></msub><mo>=</mo><msub><mover><mi>x</mi><mo>^</mo></mover><mn>0</mn></msub><mo>−</mo><msub><mover><mi>x</mi><mo>¯</mo></mover><mn>0</mn></msub>
-              <mo>,</mo><mspace width="0.8em"/>
-              <mi>Δ</mi><msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>A</mi><mi>k</mi></msub><mi>Δ</mi><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><msub><mi>B</mi><mi>k</mi></msub><mi>Δ</mi><msub><mi>u</mi><mi>k</mi></msub><mo>+</mo><msub><mi>d</mi><mi>k</mi></msub>
-              <mo>,</mo><mspace width="0.8em"/>
-              <msub><munder><mi>h</mi><mo>_</mo></munder><mi>k</mi></msub><mo>≤</mo><msub><mi>C</mi><mi>k</mi></msub><mi>Δ</mi><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><msub><mi>D</mi><mi>k</mi></msub><mi>Δ</mi><msub><mi>u</mi><mi>k</mi></msub><mo>≤</mo><msub><mover><mi>h</mi><mo>¯</mo></mover><mi>k</mi></msub>
+            <span class="eq-tag">终端不变集与软化</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><mi>A</mi><msub><mi>x</mi><mi>k</mi></msub><mo>+</mo><mi>B</mi><msub><mi>u</mi><mi>k</mi></msub>
+                <mo>,</mo><mspace width="0.7em"/>
+                <msub><mi>u</mi><mi>k</mi></msub><mo>∈</mo><mi>𝒰</mi>
+                <mo>,</mo><mspace width="0.7em"/>
+                <msub><mi>G</mi><mi>x</mi></msub><msub><mi>x</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>≤</mo><msub><mi>h</mi><mi>x</mi></msub><mo>+</mo><msub><mi>ε</mi><mi>k</mi></msub>
+                <mo>,</mo><mspace width="0.7em"/>
+                <msub><mi>x</mi><mi>N</mi></msub><mo>∈</mo><msub><mi>𝒳</mi><mi>f</mi></msub>
+              </mrow>
             </math>
           </div>
         </div>
-            <div class="math-box">
-          <div class="eq-label"><span>Mehrotra Predictor-Corrector IPM &amp; SPD Normal Equations Reduction</span><span>HPIPM / BLASFEO Core</span></div>
+        <p class="where-line"><strong>符号与充分条件说明：</strong> <code>𝒰</code> 为不可放松的执行器硬约束集（如 <code>|u<sub>k</sub>| ≤ 2.2</code>），<code>G<sub>x</sub> x<sub>k+1</sub> ≤ h<sub>x</sub></code> 为下一拍的标称边界（本例误差坐标下 <code>Gₓ = [1, 0]</code>，<code>hₓ = 0.08 m</code>），<code>ε<sub>k</sub> ≥ 0</code> 为非负松弛变量（配 <code>L<sub>1</sub> + L<sub>2</sub></code> 罚权重 <code>ρ<sub>1</sub>, ρ<sub>2</sub> &gt; 0</code>），<code>P<sub>∞</sub></code> 为 DARE 解，<code>𝒳<sub>f</sub></code> 为关于局部律 <code>u = −K<sub>∞</sub> x</code> 的正不变终端集（即若 <code>x ∈ 𝒳<sub>f</sub></code>，则 <code>−K<sub>∞</sub> x ∈ 𝒰</code> 且 <code>(A − B K<sub>∞</sub>) x ∈ 𝒳<sub>f</sub></code>）。</p>
+        <p><strong>证明的前提</strong>是初态可行、模型准确、无外扰、每拍求得最优解，令所有松弛量为零，取正定的 Q 和 R。终端集包含原点的一个邻域，且完全位于允许的状态范围内。图 1 只用了终端代价，未强制终端集，因此只能报告这次仿真的结果。</p>
+
+        <ol>
+          <li><strong>递归可行性（Recursive Feasibility）的构造机制</strong>：在标称无扰动模型下，若 <code>t</code> 时刻找到可行控制序列 <code>{u<sub>0</sub><sup>*</sup>, u<sub>1</sub><sup>*</sup>, …, u<sub>N−1</sub><sup>*</sup>}</code> 且末端落入终端不变集 <code>x<sub>N</sub><sup>*</sup> ∈ 𝒳<sub>f</sub></code>，则在下一拍 <code>t + 1</code>，丢掉已执行的第一项，将余下指令依次前移并补上局部反馈 <code>ũ<sub>N−1</sub> = −K<sub>∞</sub> x<sub>N</sub><sup>*</sup></code>，构成候选序列 <code>{u<sub>1</sub><sup>*</sup>, …, u<sub>N−1</sub><sup>*</sup>, −K<sub>∞</sub> x<sub>N</sub><sup>*</sup>}</code>——由 <code>𝒳<sub>f</sub></code> 的正不变性，它<strong>必定是一组可行解</strong>，从而递归保证未来每一拍 QP 永不无解。</li>
+          <li><strong>闭环李雅普诺夫稳定（充分条件）</strong>：以最优价值函数 <code>V<sub>N</sub><sup>*</sup>(x<sub>t</sub>)</code> 作李雅普诺夫候选函数。记 <code>F = A − BK∞</code>。DARE 给出 <code>P∞ − FᵀP∞F = Q + K∞ᵀRK∞</code>，所以补上局部反馈的那一步恰好由终端代价的下降支付。与原计划相比，候选序列总成本少了刚执行的一步。下一拍的最优成本只会更低或相同，因而有</li>
+        </ol>
+
+        <div class="math-box">
+          <div class="eq-label"><span>终端代价 Q_f = P_∞ 导出的最优价值函数李雅普诺夫递减不等式</span><span>Lyapunov Decrease Sufficient Condition</span></div>
           <div class="eq-row">
-            <span class="eq-tag">扰动 KKT 系统</span>
-            <math display="block">
-              <mi>H</mi><mi>z</mi><mo>+</mo><mi>g</mi><mo>+</mo><msup><mi>C</mi><mo>⊤</mo></msup><mi>λ</mi><mo>=</mo><mn>0</mn>
-              <mo>,</mo><mspace width="0.9em"/>
-              <mi>C</mi><mi>z</mi><mo>−</mo><mi>d</mi><mo>+</mo><mi>s</mi><mo>=</mo><mn>0</mn>
-              <mo>,</mo><mspace width="0.9em"/>
-              <mi>S</mi><mi>Λ</mi><mn mathvariant="bold">1</mn><mo>=</mo><mi>σ</mi><mi>μ</mi><mn mathvariant="bold">1</mn>
-              <mo>,</mo><mspace width="0.8em"/>
-              <mi>μ</mi><mo>=</mo><mfrac><mrow><msup><mi>s</mi><mo>⊤</mo></msup><mi>λ</mi></mrow><msub><mi>n</mi><mi>c</mi></msub></mfrac>
-              <mo>,</mo><mspace width="0.5em"/>
-              <mo>(</mo><mi>s</mi><mo>,</mo><mi>λ</mi><mo>)</mo><mo>&gt;</mo><mn>0</mn>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">SPD 法方程归约</span>
-            <math display="block">
-              <munder><munder><mrow><mo>(</mo><mi>H</mi><mo>+</mo><msup><mi>C</mi><mo>⊤</mo></msup><msup><mi>S</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mi>Λ</mi><mi>C</mi><mo>)</mo></mrow><mo>⏟</mo></munder><mrow><msub><mi>H</mi><mtext>IPM</mtext></msub><mo>≻</mo><mn>0</mn><mtext>（每步调用 BLASFEO dpotrf 分解）</mtext></mrow></munder>
-              <mi>Δ</mi><mi>z</mi>
-              <mo>=</mo>
-              <mo>−</mo><msub><mi>r</mi><mtext>dual</mtext></msub>
-              <mo>−</mo><msup><mi>C</mi><mo>⊤</mo></msup><msup><mi>S</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mrow><mo>(</mo><mi>Λ</mi><msub><mi>r</mi><mtext>pri</mtext></msub><mo>+</mo><msub><mi>r</mi><mtext>comp</mtext></msub><mo>)</mo></mrow>
+            <span class="eq-tag">单步价值递减</span>
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <msubsup><mi>V</mi><mi>N</mi><mo>*</mo></msubsup><mrow><mo>(</mo><msub><mi>x</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo></mrow>
+                <mo>−</mo>
+                <msubsup><mi>V</mi><mi>N</mi><mo>*</mo></msubsup><mrow><mo>(</mo><msub><mi>x</mi><mi>t</mi></msub><mo>)</mo></mrow>
+                <mo>≤</mo>
+                <mo>−</mo><mfrac><mn>1</mn><mn>2</mn></mfrac>
+                <mrow><mo>(</mo><msubsup><mi>x</mi><mi>t</mi><mi>T</mi></msubsup><mi>Q</mi><msub><mi>x</mi><mi>t</mi></msub><mo>+</mo><msubsup><mi>u</mi><mn>0</mn><mrow><mo>*</mo><mi>T</mi></mrow></msubsup><mi>R</mi><msubsup><mi>u</mi><mn>0</mn><mo>*</mo></msubsup><mo>)</mo></mrow>
+                <mo>≤</mo><mn>0</mn>
+              </mrow>
             </math>
           </div>
         </div>
-            <p class="where-line"><strong>符号说明：</strong><code>λ &gt; 0</code> 为不等式约束对偶乘子（对角阵 <code>Λ = diag(λ)</code>），<code>s &gt; 0</code> 为松弛变量（对角阵 <code>S = diag(s)</code>），<code>σ ∈ (0, 1)</code> 为中心路径参数，<code>μ = s<sup>⊤</sup>λ / n<sub>c</sub></code> 为互补间隙均值。</p>
-          </div>
-        </details>
+        <p class="where-line"><strong>符号说明：</strong> <code>V<sub>N</sub><sup>*</sup>(x<sub>t</sub>)</code> 为时刻 <code>t</code> 的有限视界最优代价，<code>x<sub>t</sub>, x<sub>t+1</sub></code> 为相邻两拍标称状态，<code>u<sub>0</sub><sup>*</sup></code> 为当拍实际下发的首步最优控制，<code>Q ≻ 0, R ≻ 0</code> 时当且仅当 <code>x<sub>t</sub> = 0</code> 取等号。</p>
+
+        <ol start="3">
+          <li><strong>软约束能恢复求解，能恢复安全吗？</strong> 单独取一个已越过虚拟边界的状态 <code>[p, v] = [1.02 m, +0.25 m/s]</code>。即使立刻全力制动，下一拍仍会到 <code>1.034 m</code>。此时硬约束无解。只对预测位置引入松弛，取 <code>ρ₁ = 50</code>、<code>ρ₂ = 200</code>，脚本得到首拍 <code>−2.200 m/s²</code>，下一拍至少需放宽 34 毫米。这是一次求解，无法证明随后回到安全区。真实机械限位仍须由硬约束和独立保护措施保障。</li>
+          <li><strong>何时能收回松弛？</strong> 对满足强对偶且硬问题可行的凸 QP，若线性罚权 <code>ρ₁</code> 严格超过一组最优乘子中所有对应分量的最大值，则放宽边界所能节省的代价小于罚款，最优松弛为零。一次试算不能保证权重 50 对所有初态都够大。</li>
+        </ol>
       </section>
 
       <!-- ==================== SECTION 4 ==================== -->
-      <section class="card" id="sec-robotics-wbc">
-        <h2>4. 机器人分层控制综合案例：从顶层质心 MPC 到全身动力学 WQP / HQP</h2>
+      <section class="card" id="sec-scaling">
+        <h2>4. 长视界标度律、非线性 SQP-RTI 与工程选型</h2>
 
-        <h3>4.1 为什么要分层：50–100 Hz 简化轨迹 MPC + 1 kHz 全身瞬时控制 QP</h3>
-        <p>在四足或人形机器人控制中，若直接把全身 <code>30+</code> 自由度完整刚体动力学（<code>M(q) q̈ + h(q, q̇) = S<sup>T</sup> τ + J<sub>c</sub><sup>T</sup> f<sub>c</sub></code>）塞进向前看 <code>N = 25</code> 步的非线性 MPC，每拍计算重达数百次高维刚体导数评估，往往需要数毫秒至十余毫秒，跟不上关节底层对抗冲击所需的千赫兹带宽。成熟工程系统普遍采用<strong>双频分层架构</strong>：</p>
-        <ul>
-          <li><strong>顶层（<code>50 ~ 100 Hz</code>，视野 <code>0.5 ~ 1.0 s</code>）</strong>：采用单刚体或质心动力学模型（Centroidal Dynamics，仅关注总质心位置/动量与主躯干姿态，维度 <code>n<sub>x</sub> = 6 ~ 12</code>），在线运行多重打靶 <code>SQP-RTI</code> 或 <code>iLQR</code>，提前规划出满足摩擦锥与摆动跨步时序的未来质心参考加速度 <code>a<sub>com,des</sub></code> 与期望地面反作用力 <code>f<sub>c,des</sub></code>。</li>
-          <li><strong>底层（<code>500 ~ 1000 Hz</code>，瞬时单拍 <code>N = 1</code>）</strong>：由于只考虑<strong>当前这一毫秒</strong>，完整的多刚体关节加速度 <code>q̈ ∈ ℝ<sup>n<sub>v</sub></sup></code>、关节扭矩 <code>τ ∈ ℝ<sup>n<sub>a</sub></sup></code> 与足端三维接触力 <code>f<sub>c</sub> ∈ ℝ<sup>3 n<sub>c</sub></sup></code> 之间是<strong>严格线性的</strong>——因此全身协调控制天然化归为一道每毫秒解一次的<strong>瞬时凸二次规划</strong>。</li>
-        </ul>
+        <p>当预测步长 <code>N</code> 从 5 增长到 80 时，第 1 章提到的两种 LQR/MPC 线性代数结构会出现巨大性能分叉：稠密状态凝聚将控制序列打包成 <code>N n<sub>u</sub> × N n<sub>u</sub></code> 稠密海森，分解复杂度按 <strong><code>O(N<sup>3</sup> n<sub>u</sub><sup>3</sup>)</code></strong> 立方膨胀；而保留分阶段稀疏结构执行逆向 Riccati 分解，复杂度仅随 <code>N</code> 线性增长 <strong><code>O(N (n<sub>x</sub> + n<sub>u</sub>)<sup>3</sup>)</code></strong>。在归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_mpc_guide.py" target="_blank" rel="noopener"><code>scripts/reproduce_mpc_guide.py</code></a> 的 21 批次均值（每批 10 次求解，非单次尾延迟）纯 Python/NumPy 微基准中（<code>Intel Core i7-13700KF</code>，<code>Python 3.10.13</code>，<code>NumPy 2.2.6</code>），<code>N = 80</code> 时逆向 Riccati（<code>0.610 ms</code>）比稠密凝聚（<code>17.589 ms</code>）快约 <strong><code>28.8</code> 倍</strong>：</p>
+        <p>这里计的是无约束 LQR 的两种完整实现。递推法计算增益并取首拍，凝聚法每次还重建矩阵、计算矩阵幂并解出整个序列。图中差距包括这些开销，不能直接推算约束 MPC 在线求解的加速比。</p>
 
-        <h3>4.2 从运动学 Diff-IK 到浮动基消扭矩 WQP 与严格零空间级联 HQP</h3>
-        <p>机器人底层瞬时 QP 按物理层级由浅入深分为三种标准形式：</p>
-        <ol>
-          <li><strong>速度级微分逆运动学（<code>Diff-IK QP</code>，代表库 <code>Pink</code>）</strong>：针对固定基座或位置控机械臂，决策变量为关节角速度 <code>q̇</code>。相比在奇异构型附近会导致关节速度暴冲且无视关节限位的阻尼伪逆公式 <code>q̇ = J<sup>+</sup> v<sub>des</sub></code>，将其写成带阻尼正则与速度/位置积分边界 <code>(q<sub>min</sub> − q)/Δt ≤ q̇ ≤ (q<sub>max</sub> − q)/Δt</code> 的小型凸 QP，可从根源杜绝奇异飞车与越限撞击。</li>
-          <li><strong>动力学级浮动基软加权全身控制（<code>WQP</code>，消去 <code>τ</code> 降维技巧）</strong>：针对足底仅靠单向静摩擦支撑地面、躯干无固定锚点的浮动基机器人，整机牛顿-欧拉方程可按“前 6 行无驱动浮动基座 + 后 <code>n<sub>a</sub></code> 行电机驱动关节”分块拆开：
-            <div class="math-box">
-              <div class="eq-label"><span>浮动基全身动力学分块消元与线性摩擦金字塔约束</span><span>Torque-Eliminated Floating-Base WBC</span></div>
-              <div class="eq-row">
-                <span class="eq-tag">基座动力学等式</span>
-                <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-                  <mrow>
-                    <msub><mi>M</mi><mi>f</mi></msub><mo>(</mo><mi>q</mi><mo>)</mo><mover><mi>q</mi><mo>¨</mo></mover>
-                    <mo>+</mo><msub><mi>h</mi><mi>f</mi></msub><mo>(</mo><mi>q</mi><mo>,</mo><mover><mi>q</mi><mo>˙</mo></mover><mo>)</mo>
-                    <mo>=</mo><msubsup><mi>J</mi><mrow><mi>c</mi><mo>,</mo><mi>f</mi></mrow><mi>T</mi></msubsup><mo>(</mo><mi>q</mi><mo>)</mo><msub><mi>f</mi><mi>c</mi></msub>
-                  </mrow>
-                </math>
-              </div>
-              <div class="eq-row">
-                <span class="eq-tag">驱动力矩不等式</span>
-                <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
-                  <mrow>
-                    <msub><mi>τ</mi><mtext>min</mtext></msub><mo>≤</mo>
-                    <msub><mi>M</mi><mi>a</mi></msub><mo>(</mo><mi>q</mi><mo>)</mo><mover><mi>q</mi><mo>¨</mo></mover>
-                    <mo>+</mo><msub><mi>h</mi><mi>a</mi></msub><mo>(</mo><mi>q</mi><mo>,</mo><mover><mi>q</mi><mo>˙</mo></mover><mo>)</mo>
-                    <mo>−</mo><msubsup><mi>J</mi><mrow><mi>c</mi><mo>,</mo><mi>a</mi></mrow><mi>T</mi></msubsup><mo>(</mo><mi>q</mi><mo>)</mo><msub><mi>f</mi><mi>c</mi></msub>
-                    <mo>≤</mo><msub><mi>τ</mi><mtext>max</mtext></msub>
-                    <mo>,</mo><mspace width="1.1em"/>
-                    <mo>|</mo><msub><mi>f</mi><mrow><mi>c</mi><mo>,</mo><mi>x</mi><mo>/</mo><mi>y</mi></mrow></msub><mo>|</mo><mo>≤</mo><mi>μ</mi><msub><mi>f</mi><mrow><mi>c</mi><mo>,</mo><mi>z</mi></mrow></msub>
-                  </mrow>
-                </math>
-              </div>
-            </div>
-            <p class="where-line"><strong>符号说明：</strong>下标 <code>f</code> 与 <code>a</code> 分别对应前 6 维无驱动浮动基座与后 <code>n<sub>a</sub></code> 维驱动关节，<code>M(q)</code> 为广义质量阵，<code>h(q, q̇)</code> 为科氏力与重力项，<code>J<sub>c</sub></code> 为足端接触雅可比，<code>f<sub>c</sub></code> 为三维接触力，<code>μ</code> 为地面静摩擦系数。</p>
-            利用第二式可直接把电机扭矩 <code>τ</code> 从 QP 决策变量中彻底代数消去，只对 <code>z = [q̈<sup>T</sup>, f<sub>c</sub><sup>T</sup>]<sup>T</sup></code> 求解，把矩阵维度砍掉近四成，解出 <code>(q̈*, f<sub>c</sub>*)</code> 后一步乘法即可回代出下发给电机的前馈力矩 <code>τ*</code>。
-          </li>
-          <li><strong>严格零空间级联二次规划（<code>HQP</code>）</strong>：当全身同时存在多个竞争任务（例如：① 最高优维持质心不摔倒与足底不滑移；② 次高优保持躯干竖直以便顶部雷达建图；③ 最低优维持关节偏向舒适名义姿态）时，单一加权求和的 <code>WQP</code> 会让低优先级姿态正则项反向“拽歪”高优先级质心与躯干；<strong>分层二次规划（<code>HQP</code>）</strong>则按优先级逐层求解，并将低优先级决策空间严格限制在上一层任务雅可比的<strong>零空间投影 <code>N<sub>1</sub> = I − J<sub>1</sub><sup>+</sup> J<sub>1</sub></code></strong>（或等效等式约束 <code>J<sub>1</sub> q̈ = J<sub>1</sub> q̈<sub>1</sub>*</code>）内部，保证次要任务在物理上对核心平衡产生<strong>严格零干扰</strong>。</li>
-        </ol>
-
-        <details class="fold">
-          <summary>展开完整数学形式：运动学 Diff-IK QP、浮动基全身动力学 WQP 与零空间级联 HQP 递推方程</summary>
-          <div class="fold-body">
-            <div class="math-box">
-          <div class="eq-label"><span>Kinematic Diff-IK QP, Reduced Floating-Base WQP &amp; Nullspace HQP</span><span>Pink / TSID / Escande HQP</span></div>
-          <div class="eq-row">
-            <span class="eq-tag">速度级 Diff-IK QP</span>
-            <math display="block">
-              <munder><mo>min</mo><mrow><mover><mi>q</mi><mo>˙</mo></mover><mo>∈</mo><msup><mi>ℝ</mi><msub><mi>n</mi><mi>v</mi></msub></msup></mrow></munder>
-              <mspace width="0.3em"/>
-              <mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mrow><mo>∥</mo><msub><mi>J</mi><mtext>ee</mtext></msub><mo>(</mo><mi>q</mi><mo>)</mo><mover><mi>q</mi><mo>˙</mo></mover><mo>−</mo><msub><mi>v</mi><mtext>des</mtext></msub><mo>∥</mo></mrow><mn>2</mn></msup>
-              <mo>+</mo><mfrac><msub><mi>λ</mi><mi>d</mi></msub><mn>2</mn></mfrac><msup><mrow><mo>∥</mo><mover><mi>q</mi><mo>˙</mo></mover><mo>∥</mo></mrow><mn>2</mn></msup>
-              <mspace width="0.8em"/><mtext>s.t.</mtext><mspace width="0.5em"/>
-              <msub><mover><mi>q</mi><mo>˙</mo></mover><mtext>min</mtext></msub><mo>(</mo><mi>q</mi><mo>)</mo><mo>≤</mo><mover><mi>q</mi><mo>˙</mo></mover><mo>≤</mo><msub><mover><mi>q</mi><mo>˙</mo></mover><mtext>max</mtext></msub><mo>(</mo><mi>q</mi><mo>)</mo>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">动力学降维 WQP</span>
-            <math display="block">
-              <munder><mo>min</mo><mrow><mover><mi>q</mi><mo>¨</mo></mover><mo>,</mo><mspace width="0.15em"/><msub><mi>f</mi><mi>c</mi></msub><mo>,</mo><mspace width="0.15em"/><mi>s</mi></mrow></munder>
-              <mspace width="0.3em"/>
-              <mfrac><mn>1</mn><mn>2</mn></mfrac>
-              <munderover><mo>∑</mo><mrow><mi>m</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover>
-              <msub><mi>w</mi><mi>m</mi></msub>
-              <msup><mrow><mo>∥</mo><msub><mi>J</mi><mi>m</mi></msub><mover><mi>q</mi><mo>¨</mo></mover><mo>+</mo><msub><mover><mi>J</mi><mo>˙</mo></mover><mi>m</mi></msub><mover><mi>q</mi><mo>˙</mo></mover><mo>−</mo><msubsup><mover><mi>x</mi><mo>¨</mo></mover><mi>m</mi><mtext>des</mtext></msubsup><mo>∥</mo></mrow><mn>2</mn></msup>
-              <mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msubsup><mrow><mo>∥</mo><msub><mi>f</mi><mi>c</mi></msub><mo>−</mo><msubsup><mi>f</mi><mi>c</mi><mtext>ref</mtext></msubsup><mo>∥</mo></mrow><msub><mi>W</mi><mi>f</mi></msub><mn>2</mn></msubsup>
-              <mo>+</mo><mfrac><msub><mi>ρ</mi><mi>s</mi></msub><mn>2</mn></mfrac><msup><mrow><mo>∥</mo><mi>s</mi><mo>∥</mo></mrow><mn>2</mn></msup>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">浮动基与摩擦约束</span>
-            <math display="block">
-              <mtext>s.t.</mtext><mspace width="0.5em"/>
-              <msub><mi>M</mi><mi>u</mi></msub><mover><mi>q</mi><mo>¨</mo></mover><mo>+</mo><msub><mi>h</mi><mi>u</mi></msub><mo>=</mo><msubsup><mi>J</mi><mrow><mi>c</mi><mo>,</mo><mi>u</mi></mrow><mo>⊤</mo></msubsup><msub><mi>f</mi><mi>c</mi></msub>
-              <mo>,</mo><mspace width="0.8em"/>
-              <msub><mi>J</mi><mi>c</mi></msub><mover><mi>q</mi><mo>¨</mo></mover><mo>+</mo><msub><mover><mi>J</mi><mo>˙</mo></mover><mi>c</mi></msub><mover><mi>q</mi><mo>˙</mo></mover><mo>=</mo><mi>s</mi>
-              <mo>,</mo><mspace width="0.8em"/>
-              <msub><mi>ℱ</mi><mi>μ</mi></msub><msub><mi>f</mi><mi>c</mi></msub><mo>≤</mo><mn>0</mn>
-              <mo>,</mo><mspace width="0.8em"/>
-              <mo>|</mo><msub><mi>M</mi><mi>a</mi></msub><mover><mi>q</mi><mo>¨</mo></mover><mo>+</mo><msub><mi>h</mi><mi>a</mi></msub><mo>−</mo><msubsup><mi>J</mi><mrow><mi>c</mi><mo>,</mo><mi>a</mi></mrow><mo>⊤</mo></msubsup><msub><mi>f</mi><mi>c</mi></msub><mo>|</mo><mo>≤</mo><msub><mi>τ</mi><mtext>max</mtext></msub>
-            </math>
-          </div>
-          <div class="eq-row">
-            <span class="eq-tag">HQP 第 l 层级联</span>
-            <math display="block">
-              <mi>y</mi><mo>=</mo><msubsup><mi>y</mi><mrow><mi>l</mi><mo>−</mo><mn>1</mn></mrow><mo>*</mo></msubsup><mo>+</mo><msub><mi>Z</mi><mrow><mi>l</mi><mo>−</mo><mn>1</mn></mrow></msub><msub><mi>z</mi><mi>l</mi></msub>
-              <mo>,</mo><mspace width="0.7em"/>
-              <msub><mi>A</mi><mrow><mn>1</mn><mo>:</mo><mi>l</mi><mo>−</mo><mn>1</mn></mrow></msub><msub><mi>Z</mi><mrow><mi>l</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>=</mo><mn>0</mn>
-              <mspace width="0.6em"/><mo>⟹</mo><mspace width="0.6em"/>
-              <munder><mo>min</mo><mrow><msub><mi>z</mi><mi>l</mi></msub><mo>,</mo><mspace width="0.15em"/><msub><mi>v</mi><mi>l</mi></msub><mo>≥</mo><mn>0</mn></mrow></munder>
-              <mspace width="0.3em"/>
-              <mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mrow><mo>∥</mo><msub><mi>A</mi><mi>l</mi></msub><mo>(</mo><msubsup><mi>y</mi><mrow><mi>l</mi><mo>−</mo><mn>1</mn></mrow><mo>*</mo></msubsup><mo>+</mo><msub><mi>Z</mi><mrow><mi>l</mi><mo>−</mo><mn>1</mn></mrow></msub><msub><mi>z</mi><mi>l</mi></msub><mo>)</mo><mo>−</mo><msub><mi>b</mi><mi>l</mi></msub><mo>∥</mo></mrow><mn>2</mn></msup>
-              <mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><msup><mrow><mo>∥</mo><msub><mi>v</mi><mi>l</mi></msub><mo>∥</mo></mrow><mn>2</mn></msup>
-            </math>
-          </div>
-        </div>
-            <p class="where-line"><strong>符号说明：</strong><code>ℱ<sub>μ</sub></code> 为线性化四棱锥摩擦锥矩阵（保证接触力满足 <code>|f<sub>x,y</sub>| ≤ μ f<sub>z</sub></code> 且 <code>f<sub>z</sub> ≥ 0</code>），<code>Z<sub>l−1</sub></code> 为前 <code>l−1</code> 级高优先级任务矩阵 <code>A<sub>1:l−1</sub></code> 的零空间正交基，<code>v<sub>l</sub></code> 为第 <code>l</code> 层松弛变量。</p>
-          </div>
-        </details>
-
-        <h3>4.3 本机闭环实测：湿滑地面 52 N 侧推扰动下「SQP-RTI + WQP vs HQP」抗推对比</h3>
-        <p>我们在本机上搭建了一台三连杆平面足式机器人（总质量 <code>18.0 kg</code>，下蹲站立质心高 <code>0.56 m</code>，地面静摩擦系数仅 <code>μ = 0.40</code>）的双频闭环仿真：顶层以 <code>50 Hz</code> 运行非线性质心动力学 <code>Multiple-Shooting Gauss-Newton SQP-RTI (N = 12)</code>，底层以 <code>500 Hz</code> 跟踪顶层质心加速度并同时协调“躯干保持竖直 <code>θ<sub>torso</sub> → 0°</code>”与一项故意存在几何冲突的“次级髋关节名义姿态偏好 <code>q<sub>3,nom</sub> = +0.15 rad</code>”。在 <code>t ∈ [0.12, 0.30] s</code> 期间对躯干施加 <code>52 N</code> 持续横向推力：</p>
-
-        <div class="svg-wrap">
-          <svg viewBox="0 0 850 302" role="img" aria-label="足式机器人顶层非线性SQP-RTI与底层软加权WQP及严格零空间HQP抗推恢复实测">
-  <rect x="52" y="42" width="353" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
-  <text x="228" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(a) 52 N 侧推扰动下躯干俯仰角 θ_torso(t)：软加权抢权 vs 零空间隔离</text>
-  <rect x="87.3" y="42" width="52.9" height="220" fill="rgba(245, 158, 11, 0.12)"/>
-  <text x="113.8" y="56" text-anchor="middle" font-size="9.2" fill="#d97706">52N 外推</text>
-  <line x1="52" y1="245.1" x2="405" y2="245.1" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="46" y="248.6" text-anchor="end" font-size="9.8" fill="var(--muted)">-2°</text><line x1="52" y1="211.2" x2="405" y2="211.2" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="46" y="214.7" text-anchor="end" font-size="9.8" fill="var(--muted)">0°</text><line x1="52" y1="177.4" x2="405" y2="177.4" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="46" y="180.9" text-anchor="end" font-size="9.8" fill="var(--muted)">2°</text><line x1="52" y1="143.5" x2="405" y2="143.5" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="46" y="147.0" text-anchor="end" font-size="9.8" fill="var(--muted)">4°</text><line x1="52" y1="109.7" x2="405" y2="109.7" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="46" y="113.2" text-anchor="end" font-size="9.8" fill="var(--muted)">6°</text><line x1="52" y1="75.8" x2="405" y2="75.8" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="46" y="79.3" text-anchor="end" font-size="9.8" fill="var(--muted)">8°</text><line x1="52" y1="42.0" x2="405" y2="42.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="46" y="45.5" text-anchor="end" font-size="9.8" fill="var(--muted)">10°</text>
-  <polyline points="52.0,211.2 54.4,210.9 56.7,209.9 59.1,208.3 61.4,206.2 63.8,203.6 66.1,200.7 68.5,197.6 70.8,194.2 73.2,190.6 75.5,186.9 77.9,183.1 80.2,179.2 82.6,175.4 84.9,171.5 87.3,167.7 89.7,163.8 92.0,159.7 94.4,155.4 96.7,151.0 99.1,146.5 101.4,142.0 103.8,137.5 106.1,133.0 108.5,128.5 110.8,124.1 113.2,119.8 115.5,115.5 117.9,111.4 120.2,107.4 122.6,103.5 125.0,99.7 127.3,96.1 129.7,92.5 132.0,89.1 134.4,85.9 136.7,82.8 139.1,79.8 141.4,76.9 143.8,74.5 146.1,72.4 148.5,70.7 150.8,69.3 153.2,68.2 155.5,67.4 157.9,66.9 160.3,66.5 162.6,66.4 165.0,66.4 167.3,66.5 169.7,66.8 172.0,67.2 174.4,67.7 176.7,68.3 179.1,69.0 181.4,69.7 183.8,70.5 186.1,71.3 188.5,72.1 190.8,73.0 193.2,73.9 195.6,74.9 197.9,75.8 200.3,76.7 202.6,77.7 205.0,78.6 207.3,79.6 209.7,80.5 212.0,81.4 214.4,82.3 216.7,83.2 219.1,84.1 221.4,85.0 223.8,85.8 226.1,86.7 228.5,87.5 230.9,88.3 233.2,89.1 235.6,89.8 237.9,90.6 240.3,91.3 242.6,92.0 245.0,92.6 247.3,93.3 249.7,93.9 252.0,94.5 254.4,95.1 256.7,95.7 259.1,96.3 261.4,96.8 263.8,97.3 266.2,97.8 268.5,98.3 270.9,98.8 273.2,99.2 275.6,99.7 277.9,100.1 280.3,100.5 282.6,100.9 285.0,101.2 287.3,101.6 289.7,102.0 292.0,102.3 294.4,102.6 296.7,102.9 299.1,103.2 301.5,103.5 303.8,103.8 306.2,104.1 308.5,104.3 310.9,104.6 313.2,104.8 315.6,105.0 317.9,105.3 320.3,105.5 322.6,105.7 325.0,105.9 327.3,106.1 329.7,106.3 332.0,106.4 334.4,106.6 336.8,106.8 339.1,106.9 341.5,107.1 343.8,107.2 346.2,107.4 348.5,107.5 350.9,107.7 353.2,107.8 355.6,107.9 357.9,108.0 360.3,108.2 362.6,108.3 365.0,108.4 367.3,108.5 369.7,108.6 372.1,108.7 374.4,108.8 376.8,108.9 379.1,108.9 381.5,109.0 383.8,109.1 386.2,109.2 388.5,109.3 390.9,109.3 393.2,109.4 395.6,109.5 397.9,109.6 400.3,109.6 402.6,109.7" fill="none" stroke="#d97706" stroke-width="2.0" stroke-dasharray="5,2.5"/>
-  <polyline points="52.0,211.2 54.4,211.2 56.7,211.2 59.1,211.2 61.4,211.2 63.8,211.2 66.1,211.2 68.5,211.2 70.8,211.2 73.2,211.2 75.5,211.2 77.9,211.2 80.2,211.2 82.6,211.2 84.9,211.2 87.3,211.2 89.7,211.1 92.0,210.7 94.4,210.0 96.7,209.2 99.1,208.2 101.4,207.0 103.8,205.8 106.1,204.4 108.5,203.1 110.8,201.6 113.2,200.1 115.5,198.6 117.9,197.1 120.2,195.6 122.6,194.1 125.0,192.6 127.3,191.1 129.7,189.7 132.0,188.3 134.4,186.9 136.7,185.6 139.1,184.3 141.4,183.1 143.8,182.1 146.1,181.4 148.5,181.0 150.8,180.8 153.2,180.8 155.5,181.0 157.9,181.2 160.3,181.7 162.6,182.2 165.0,182.8 167.3,183.5 169.7,184.2 172.0,185.0 174.4,185.8 176.7,186.7 179.1,187.6 181.4,188.5 183.8,189.3 186.1,190.2 188.5,191.1 190.8,192.0 193.2,192.8 195.6,193.7 197.9,194.5 200.3,195.3 202.6,196.1 205.0,196.8 207.3,197.6 209.7,198.3 212.0,198.9 214.4,199.6 216.7,200.2 219.1,200.8 221.4,201.4 223.8,202.0 226.1,202.5 228.5,203.0 230.9,203.5 233.2,204.0 235.6,204.4 237.9,204.8 240.3,205.2 242.6,205.6 245.0,205.9 247.3,206.3 249.7,206.6 252.0,206.9 254.4,207.2 256.7,207.4 259.1,207.7 261.4,207.9 263.8,208.1 266.2,208.3 268.5,208.5 270.9,208.7 273.2,208.9 275.6,209.0 277.9,209.2 280.3,209.4 282.6,209.5 285.0,209.6 287.3,209.7 289.7,209.8 292.0,209.9 294.4,210.0 296.7,210.1 299.1,210.2 301.5,210.3 303.8,210.4 306.2,210.4 308.5,210.5 310.9,210.5 313.2,210.6 315.6,210.6 317.9,210.7 320.3,210.7 322.6,210.8 325.0,210.8 327.3,210.8 329.7,210.9 332.0,210.9 334.4,210.9 336.8,211.0 339.1,211.0 341.5,211.0 343.8,211.0 346.2,211.0 348.5,211.1 350.9,211.1 353.2,211.1 355.6,211.1 357.9,211.1 360.3,211.1 362.6,211.1 365.0,211.1 367.3,211.1 369.7,211.2 372.1,211.2 374.4,211.2 376.8,211.2 379.1,211.2 381.5,211.2 383.8,211.2 386.2,211.2 388.5,211.2 390.9,211.2 393.2,211.2 395.6,211.2 397.9,211.2 400.3,211.2 402.6,211.2" fill="none" stroke="#0284c7" stroke-width="2.4"/>
-  <text x="398" y="96" text-anchor="end" font-size="10" fill="#d97706">软加权 WQP (峰值 8.56°, 稳态残余倾角 6.00°)</text>
-  <text x="398" y="201.2" text-anchor="end" font-size="10" font-weight="600" fill="#0284c7">严格级联 HQP (峰值 1.80°, 稳态 0.001°)</text>
-  <text x="228" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">时间 t (s) · 次级关节偏好任务在 WQP 中拉偏躯干，在 HQP 中被投影至零空间</text>
-
-  <rect x="464" y="42" width="361" height="220" fill="none" stroke="var(--border)" stroke-width="1"/>
-  <text x="644" y="24" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">(b) 足底切向/法向接触力比值 |F_x| / F_z (湿滑地面摩擦锥上限 μ = 0.40)</text>
-  <rect x="464" y="42" width="361" height="36.7" fill="rgba(220, 38, 38, 0.09)"/>
-  <rect x="500.1" y="42" width="54.1" height="220" fill="rgba(245, 158, 11, 0.10)"/>
-  <line x1="464" y1="262.0" x2="825" y2="262.0" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="458" y="265.5" text-anchor="end" font-size="9.8" fill="var(--muted)">0.0</text><line x1="464" y1="216.2" x2="825" y2="216.2" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="458" y="219.7" text-anchor="end" font-size="9.8" fill="var(--muted)">0.1</text><line x1="464" y1="170.3" x2="825" y2="170.3" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="458" y="173.8" text-anchor="end" font-size="9.8" fill="var(--muted)">0.2</text><line x1="464" y1="124.5" x2="825" y2="124.5" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="458" y="128.0" text-anchor="end" font-size="9.8" fill="var(--muted)">0.3</text><line x1="464" y1="78.7" x2="825" y2="78.7" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/><text x="458" y="82.2" text-anchor="end" font-size="9.8" fill="var(--muted)">0.4</text>
-  <line x1="464" y1="78.7" x2="825" y2="78.7" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,3"/>
-  <text x="820" y="72.7" text-anchor="end" font-size="9.8" font-weight="600" fill="#dc2626">摩擦锥打滑红线 μ = 0.40</text>
-  <polyline points="464.0,192.0 466.4,181.5 468.8,184.5 471.2,180.8 473.6,184.4 476.0,180.0 478.4,184.3 480.8,188.9 483.3,187.8 485.7,193.2 488.1,194.3 490.5,200.3 492.9,206.4 495.3,209.8 497.7,216.1 500.1,220.7 502.5,213.4 504.9,206.7 507.3,193.6 509.7,188.4 512.1,179.0 514.5,175.0 516.9,171.3 519.4,165.4 521.8,162.5 524.2,158.8 526.6,156.4 529.0,154.3 531.4,152.3 533.8,150.4 536.2,149.4 538.6,147.8 541.0,146.2 543.4,145.9 545.8,144.4 548.2,144.4 550.6,143.0 553.0,141.6 555.5,145.5 557.9,158.1 560.3,177.3 562.7,187.3 565.1,196.5 567.5,210.8 569.9,218.0 572.3,229.0 574.7,234.6 577.1,239.7 579.5,247.3 581.9,251.2 584.3,256.9 586.7,259.8 589.1,261.5 591.6,257.8 594.0,255.8 596.4,253.3 598.8,251.8 601.2,250.5 603.6,249.1 606.0,248.1 608.4,247.3 610.8,246.6 613.2,246.1 615.6,245.9 618.0,245.5 620.4,245.7 622.8,245.5 625.2,245.3 627.7,245.7 630.1,245.6 632.5,246.2 634.9,246.1 637.3,246.2 639.7,246.9 642.1,246.9 644.5,247.7 646.9,247.7 649.3,247.8 651.7,248.6 654.1,248.7 656.5,249.5 658.9,249.5 661.3,249.7 663.8,250.4 666.2,250.5 668.6,251.2 671.0,251.3 673.4,251.4 675.8,252.1 678.2,252.2 680.6,252.9 683.0,252.9 685.4,253.0 687.8,253.6 690.2,253.7 692.6,254.3 695.0,254.3 697.4,254.3 699.9,254.9 702.3,254.9 704.7,255.4 707.1,255.4 709.5,255.5 711.9,255.9 714.3,256.0 716.7,256.4 719.1,256.4 721.5,256.5 723.9,256.8 726.3,256.9 728.7,257.2 731.1,257.2 733.5,257.2 736.0,257.6 738.4,257.6 740.8,257.9 743.2,257.9 745.6,257.9 748.0,258.2 750.4,258.2 752.8,258.4 755.2,258.5 757.6,258.5 760.0,258.7 762.4,258.7 764.8,258.9 767.2,258.9 769.6,259.0 772.1,259.2 774.5,259.2 776.9,259.3 779.3,259.3 781.7,259.4 784.1,259.5 786.5,259.5 788.9,259.7 791.3,259.7 793.7,259.7 796.1,259.8 798.5,259.8 800.9,260.0 803.3,260.0 805.7,260.0 808.2,260.1 810.6,260.2 813.0,260.3 815.4,260.3 817.8,260.3 820.2,260.4 822.6,260.4" fill="none" stroke="#d97706" stroke-width="1.8" stroke-dasharray="5,2.5"/>
-  <polyline points="464.0,243.2 466.4,245.5 468.8,247.5 471.2,242.1 473.6,244.2 476.0,247.2 478.4,248.8 480.8,250.2 483.3,252.0 485.7,253.1 488.1,254.3 490.5,255.2 492.9,255.9 495.3,256.8 497.7,257.4 500.1,258.0 502.5,255.9 504.9,246.6 507.3,229.1 509.7,222.0 512.1,209.8 514.5,204.3 516.9,199.2 519.4,191.6 521.8,187.6 524.2,182.8 526.6,179.5 529.0,176.4 531.4,174.0 533.8,171.4 536.2,170.5 538.6,168.2 541.0,166.2 543.4,166.4 545.8,164.6 548.2,165.5 550.6,163.8 553.0,162.4 555.5,165.7 557.9,171.7 560.3,188.2 562.7,192.7 565.1,197.1 567.5,209.7 569.9,212.9 572.3,222.4 574.7,224.8 577.1,227.1 579.5,233.8 581.9,235.4 584.3,240.4 586.7,241.6 589.1,242.8 591.6,246.1 594.0,247.0 596.4,249.3 598.8,250.0 601.2,250.6 603.6,252.1 606.0,252.6 608.4,253.6 610.8,254.0 613.2,254.4 615.6,254.9 618.0,255.3 620.4,255.6 622.8,255.9 625.2,256.2 627.7,256.3 630.1,256.6 632.5,256.5 634.9,256.9 637.3,257.1 639.7,257.1 642.1,257.3 644.5,257.2 646.9,257.5 649.3,257.7 651.7,257.6 654.1,257.9 656.5,257.7 658.9,258.0 661.3,258.2 663.8,258.1 666.2,258.4 668.6,258.2 671.0,258.5 673.4,258.7 675.8,258.6 678.2,258.9 680.6,258.7 683.0,259.0 685.4,259.2 687.8,259.2 690.2,259.4 692.6,259.3 695.0,259.5 697.4,259.8 699.9,259.7 702.3,259.9 704.7,259.8 707.1,260.0 709.5,260.2 711.9,260.2 714.3,260.4 716.7,260.3 719.1,260.5 721.5,260.6 723.9,260.6 726.3,260.8 728.7,260.7 731.1,260.9 733.5,261.0 736.0,260.9 738.4,261.1 740.8,261.1 743.2,261.2 745.6,261.3 748.0,261.3 750.4,261.4 752.8,261.4 755.2,261.5 757.6,261.6 760.0,261.5 762.4,261.6 764.8,261.6 767.2,261.7 769.6,261.8 772.1,261.8 774.5,261.9 776.9,261.8 779.3,261.9 781.7,262.0 784.1,261.9 786.5,262.0 788.9,262.0 791.3,262.0 793.7,261.9 796.1,262.0 798.5,261.9 800.9,262.0 803.3,261.9 805.7,261.8 808.2,261.9 810.6,261.8 813.0,261.9 815.4,261.8 817.8,261.7 820.2,261.8 822.6,261.7" fill="none" stroke="#0284c7" stroke-width="2.2"/>
-  <text x="52.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">0.0s</text><text x="464.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">0.0s</text><text x="140.2" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">0.3s</text><text x="554.2" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">0.3s</text><text x="228.5" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">0.6s</text><text x="644.5" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">0.6s</text><text x="316.8" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">0.9s</text><text x="734.8" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">0.9s</text><text x="405.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">1.2s</text><text x="825.0" y="276" text-anchor="middle" font-size="9.8" fill="var(--muted)">1.2s</text>
-  <text x="818" y="130" text-anchor="end" font-size="10" fill="#0284c7">抗推期贴紧摩擦锥上界 0.400 制动而不打滑</text>
-  <text x="644" y="290" text-anchor="middle" font-size="10.5" fill="var(--muted)">时间 t (s) · 顶层 50 Hz 质心 SQP-RTI + 底层 500 Hz 全身动力学 QP 双频闭环</text>
+        <div class="plot-wrap">
+          <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto;" viewBox="0 0 460 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="预测视界N从5增至80时逆向Riccati与稠密状态凝聚耗时标度对比">
+  <text x="230" y="20" text-anchor="middle" font-size="13.2" font-weight="600" fill="var(--text)">预测步长 N 扩展耗时标度（21 批次均值 p50，对数纵轴）</text>
+  <text x="56" y="40" font-size="11.3" font-weight="600" fill="#16a34a">— 逆向 Riccati O(N) (N=80: 0.61 ms)</text>
+  <text x="268" y="40" font-size="11.3" fill="#d97706">— 稠密凝聚 O(N³) (17.59 ms)</text>
+  <rect x="56" y="50" width="370" height="156" fill="var(--code-bg)" stroke="var(--border)" />
+  <line x1="56" y1="176.2" x2="426" y2="176.2" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="49" y="180.2" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">0.1</text>
+  <line x1="56" y1="126.5" x2="426" y2="126.5" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="49" y="130.5" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">1.0</text>
+  <line x1="56" y1="76.8" x2="426" y2="76.8" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3" />
+  <text x="49" y="80.8" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">10</text>
+  <polyline points="56.0,182.9 80.7,160.8 130.0,130.5 179.3,111.8 278.0,87.3 426.0,64.7" fill="none" stroke="#d97706" stroke-width="2.2" />
+  <polyline points="56.0,195.9 80.7,181.6 130.0,166.8 179.3,157.2 278.0,147.0 426.0,137.5" fill="none" stroke="#16a34a" stroke-width="2.3" />
+  <circle cx="56.0" cy="182.9" r="3.4" fill="#d97706" />
+  <circle cx="80.7" cy="160.8" r="3.4" fill="#d97706" />
+  <circle cx="130.0" cy="130.5" r="3.4" fill="#d97706" />
+  <circle cx="179.3" cy="111.8" r="3.4" fill="#d97706" />
+  <circle cx="278.0" cy="87.3" r="3.4" fill="#d97706" />
+  <circle cx="426.0" cy="64.7" r="3.4" fill="#d97706" />
+  <circle cx="56.0" cy="195.9" r="3.4" fill="#16a34a" />
+  <circle cx="80.7" cy="181.6" r="3.4" fill="#16a34a" />
+  <circle cx="130.0" cy="166.8" r="3.4" fill="#16a34a" />
+  <circle cx="179.3" cy="157.2" r="3.4" fill="#16a34a" />
+  <circle cx="278.0" cy="147.0" r="3.4" fill="#16a34a" />
+  <circle cx="426.0" cy="137.5" r="3.4" fill="#16a34a" />
+  <text x="56" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">N=5</text>
+  <text x="179.3" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">N=30</text>
+  <text x="278.0" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">N=50</text>
+  <text x="426" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">N=80</text>
+  <text x="240" y="242" text-anchor="middle" font-size="11.2" fill="var(--muted)">Python/NumPy 微基准 (ms) · N=80 时稀疏 Riccati 较稠密凝聚快约 28.8×</text>
 </svg>
-          <div class="svg-caption">Fig. 3 · 足式机器人双频分层控制（顶层 50 Hz 质心非线性 SQP-RTI + 底层 500 Hz 全身 QP）在湿滑地面（<code>μ = 0.40</code>）遭遇 52 N 侧推时的本机实测响应。(a) 软加权 <code>WQP</code> 因次级姿态权重与躯干竖直目标互相抢夺自由度，外推下峰值倾角达 <code>8.56°</code> 且稳态残留 <code>6.00°</code> 永久前倾；严格零空间 <code>HQP</code> 将峰值倾角压在 <code>1.80°</code> 以内并精确恢复至 <code>0.001°</code> 竖直；(b) 抗推制动期间切向/法向接触力比值 <code>|F<sub>x</sub>| / F<sub>z</sub></code> 精准贴紧 <code>0.400</code> 摩擦锥红线满额发力而未发生越界打滑。</div>
+          <div class="plot-caption"><strong>Fig. 2 · 逆向 Riccati <code>O(N)</code> 与稠密凝聚 <code>O(N<sup>3</sup>)</code> 耗时标度实测（Python/NumPy，21 批次均值 p50）。</strong> 步长从 <code>N = 5</code> 增至 <code>80</code>（<code>16×</code>），Riccati 仅增 <code>15.3×</code>（<code>0.040 → 0.610 ms</code>），而稠密凝聚暴增 <code>241×</code>（<code>0.073 → 17.589 ms</code>）。工业级 C 库（如 <code>HPIPM</code> / <code>acados</code>）还会结合块消元做部分凝聚（Partial Condensing），在稀疏 <code>O(N)</code> 与密集矩阵向量化吞吐之间折中。</div>
         </div>
 
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>分层控制方案（<code>μ = 0.40</code>, <code>52 N</code> 侧推实测）</th>
-                <th>侧推期间最大质心横移</th>
-                <th>最大躯干俯仰倾角</th>
-                <th>稳态残余躯干倾角 (<code>t = 1.2 s</code>)</th>
-                <th>峰值摩擦锥占用比 <code>max(|Fₓ|/F_z)</code></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>顶层 SQP-RTI + 底层软加权 WQP</strong></td>
-                <td class="num">11.48 cm</td>
-                <td class="num">8.56°</td>
-                <td class="num">6.001°（次级任务抢权拉偏）</td>
-                <td class="num">0.263 ≤ 0.400</td>
-              </tr>
-              <tr>
-                <td><strong>顶层 SQP-RTI + 底层严格零空间 HQP</strong></td>
-                <td class="num best">2.98 cm</td>
-                <td class="num best">1.80°</td>
-                <td class="num best">0.001°（零空间严格解耦）</td>
-                <td class="num best">0.217 ≤ 0.400</td>
-              </tr>
-            </tbody>
-          </table>
+        <p>当动力学变为非线性 <code>x<sub>k+1</sub> = f(x<sub>k</sub>, u<sub>k</sub>)</code> 时，实时非线性 MPC（<code>NMPC</code>）广泛采用 <strong>多重打靶 + Gauss-Newton <code>SQP-RTI</code>（Real-Time Iteration）</strong>：借用<a href="../optimization/classical-optimization-qp-guide.html">数值最优化与 QP 卷</a>第 4 章的 SQP 思想，在上一拍轨迹附近把非线性动力学与约束做一次线性化，每拍仅解 <strong>1 道阶段稀疏凸 QP</strong>（由 <code>HPIPM</code> 等内点求解器用 <code>O(N)</code> Riccati 分解求解）便立刻下发 <code>u<sub>0</sub><sup>*</sup></code>，将剩余收敛迭代分摊到后续控制周期中。例如，上层 MPC 可以预判接触切换，底层全身控制 QP 再根据当下测量分配关节力矩。若接触突然改变，上轮轨迹可能已不适合作为线性化起点。单次迭代不保证收敛，发指令前还要检查约束残差、求解状态和计算时限。</p>
+
+        <div class="code-wrap">
+          <div class="code-head">
+            <span>scripts/reproduce_mpc_guide.py · 逆向 Riccati O(N) 核心递推（double）</span>
+            <span>Python / NumPy · 核心计算</span>
+          </div>
+          <pre class="code-block"><code>P = Q.copy()
+Ks = []
+for _ in range(N):
+    S = R + B.T @ P @ B
+    K = np.linalg.solve(S, B.T @ P @ A)
+    P = Q + A.T @ P @ (A - B @ K)
+    Ks.append(K)
+u0 = -(Ks[-1] @ (x_cur - x_ref))</code></pre>
         </div>
-      </section>
-
-      <!-- ==================== SECTION 5 ==================== -->
-      <section class="card" id="sec-bench-selection">
-        <h2>5. 本机耗时基准、参考代码与求解器生态选型指南</h2>
-
-        <h3>5.1 最优控制与机器人全身 QP 算子本机耗时实测</h3>
-        <p>在 <code>13th Gen Intel(R) Core(TM) i7-13700KF</code>（单核 <code>NumPy 2.2.6 / SciPy LAPACK</code>）上对前文各层级核心控制算子连续运行 <code>250~600</code> 拍的实测微秒耗时如下：</p>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:48%">控制层级与算子规模（单核 Python / LAPACK 实测）</th>
-                <th>平均耗时 (Mean)</th>
-                <th>中位耗时 (p50)</th>
-                <th>尾部耗时 (p99)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><td><strong>离散 LQR 逆向 Riccati 递推 (12 维状态, N=25)</strong></td><td class="num">290.52 μs</td><td class="num">289.45 μs</td><td class="num">306.21 μs</td></tr>
-              <tr><td><strong>7-DoF 机械臂阻尼限幅 Diff-IK QP (n=7, m=14)</strong></td><td class="num">230.80 μs</td><td class="num">229.84 μs</td><td class="num">247.32 μs</td></tr>
-              <tr><td><strong>浮动基全身动力学 WQP (消去 τ 后 24 维变量, m=28)</strong></td><td class="num">294.81 μs</td><td class="num">293.57 μs</td><td class="num">315.02 μs</td></tr>
-              <tr><td><strong>双层零空间级联 HQP (CoM 优先 + 零空间躯干姿态)</strong></td><td class="num">314.43 μs</td><td class="num">311.61 μs</td><td class="num">354.63 μs</td></tr>
-              <tr><td><strong>非线性质心动力学 SQP-RTI 单拍全流程 (线性化+凝聚+IPM, N=12)</strong></td><td class="num">1122.05 μs</td><td class="num">1116.64 μs</td><td class="num">1193.05 μs</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <p>可以看到，即便在未编译的纯 Python 矩阵调用下，<code>Diff-IK</code>、消扭矩浮动基 <code>WQP</code> 与双层 <code>HQP</code> 的单拍耗时也均在 <code>0.23 ~ 0.31 ms</code> 之内（在 C++ <code>Pinocchio + ProxQP / acados + HPIPM</code> 中进一步压缩至 <code>15 ~ 180 μs</code>），完全满足 <code>1 kHz</code> 底层控制环与 <code>100 ~ 200 Hz</code> 顶层实时非线性 MPC 的硬周期预算。</p>
 
         <details class="fold">
-          <summary>展开可运行参考实现：约 90 行纯 NumPy 实现逆向 Riccati LQR、部分凝聚块消元与双层零空间 HQP</summary>
-          <div class="fold-body">
-            <pre><code class="language-python">import numpy as np
-from scipy import linalg
-
-def lqr_backward_riccati(A, B, Q, R,Qf, N):
-    """路径 A: O(N) 离散时间有限视界 LQR 逆向 Riccati 递推"""
-    nu, nx = B.shape[1], A.shape[0]
-    P = Qf.copy()
-    K_gains = np.empty((N, nu, nx))
-    for k in range(N - 1, -1, -1):
-        BTP = B.T @ P
-        K_gains[k] = linalg.cho_solve(linalg.cho_factor(R + BTP @ B, lower=True), BTP @ A)
-        P = Q + A.T @ P @ (A - B @ K_gains[k])
-    return K_gains, P
-
-def build_condensed_hessian(A, B, Q, R, Qf, N):
-    """路径 B: 状态凝聚 X = Phi x0 + Gamma U 构造 N*nu 维稠密 QP 矩阵"""
-    nx, nu = A.shape[0], B.shape[1]
-    Phi = np.zeros((N * nx, nx))
-    Gamma = np.zeros((N * nx, N * nu))
-    AB_pows = [B.copy()]
-    for _ in range(1, N):
-        AB_pows.append(A @ AB_pows[-1])
-    Ak = np.eye(nx)
-    for i in range(N):
-        Ak = A @ Ak
-        Phi[i * nx:(i + 1) * nx] = Ak
-        for j in range(i + 1):
-            Gamma[i * nx:(i + 1) * nx, j * nu:(j + 1) * nu] = AB_pows[i - j]
-    Q_bar = linalg.block_diag(*([Q] * (N - 1) + [Qf]))
-    R_bar = linalg.block_diag(*([R] * N))
-    H_c = Gamma.T @ Q_bar @ Gamma + R_bar
-    F_c = Gamma.T @ Q_bar @ Phi
-    return H_c, F_c
-
-def solve_two_level_nullspace_hqp(J1, b1, J2, b2, G, h, solve_qp_fn):
-    """双层严格优先级 HQP: 先在不等式 G x <= h 下最优满足任务 1，再在 ker(J1) 内满足任务 2"""
-    n = J1.shape[1]
-    x1, _ = solve_qp_fn(J1.T @ J1 + 1e-6 * np.eye(n), -J1.T @ b1, G, h)
-    # SVD 提取 J1 的正交零空间基矩阵 Z (满足 J1 @ Z == 0)
-    _, s_vals, Vt = np.linalg.svd(J1, full_matrices=True)
-    rank = int(np.sum(s_vals &gt; 1e-9))
-    Z = Vt[rank:].T
-    if Z.shape[1] == 0:
-        return x1
-    J2Z = J2 @ Z
-    Hz = J2Z.T @ J2Z + 1e-6 * np.eye(Z.shape[1])
-    gz = -J2Z.T @ (b2 - J2 @ x1)
-    z_opt, _ = solve_qp_fn(Hz, gz, G @ Z, h - G @ x1)
-    return x1 + Z @ z_opt
-
-if __name__ == "__main__":
-    A = np.array([[1.0, 0.1], [0.0, 1.0]])
-    B = np.array([[0.005], [0.1]])
-    Q, R = np.diag([4.0, 0.3]), np.array([[1.8]])
-    P_inf = linalg.solve_discrete_are(A, B, Q, R)
-    Ks, _ = lqr_backward_riccati(A, B, Q, R, P_inf, N=12)
-    Hc, Fc = build_condensed_hessian(A, B, Q, R, P_inf, N=12)
-    x0 = np.array([0.5, -0.4])
-    u0_riccati = float((-Ks[0] @ x0)[0])
-    u0_dense = float(linalg.cho_solve(linalg.cho_factor(Hc, lower=True), -Fc @ x0)[0])
-    print(f"u0 Riccati = {u0_riccati:.12f} | u0 Condensed = {u0_dense:.12f} | diff = {abs(u0_riccati-u0_dense):.2e}")</code></pre>
-          </div>
-        </details>
-
-        <h3>5.2 开源求解器生态选型矩阵与真机闭环排障要点</h3>
-        <p>针对不同控制层级与硬件算力约束，主流开源框架的适用边界归纳如下：</p>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:20%">控制任务类型</th>
-                <th style="width:22%">推荐开源技术栈</th>
-                <th style="width:24%">底层算法内核</th>
-                <th>选型依据与部署要点</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>线性 / 时变嵌入式高频 MPC</strong></td>
-                <td><code>OSQP</code> / <code>qpOASES</code> / <code>TinyMPC</code></td>
-                <td>算子分裂 ADMM 或凝聚态参数有效集</td>
-                <td>短视界（<code>N ≤ 15</code>）凝聚后接 <code>qpOASES</code> 热启动最快；微控制器（MCU）无浮点除法风险场景首选 <code>TinyMPC / OSQP</code>。</td>
-              </tr>
-              <tr>
-                <td><strong>在线带约束非线性 NMPC</strong></td>
-                <td><code>acados</code> + <code>HPIPM / BLASFEO</code></td>
-                <td>Multiple Shooting + GN-SQP-RTI + 部分凝聚 IPM</td>
-                <td>自动生成 C 代码与 AVX2/NEON 汇编级小矩阵内核；视界 <code>N = 20 ~ 60</code> 时开启部分凝聚（<code>N<sub>b</sub> ≈ 4 ~ 8</code>）可榨干 L1/L2 缓存。</td>
-              </tr>
-              <tr>
-                <td><strong>全身多刚体快速轨迹优化</strong></td>
-                <td><code>Crocoddyl (BoxFDDP)</code> / <code>ALTRO</code></td>
-                <td>可行性驱动 FDDP / 增广拉格朗日 iLQR</td>
-                <td>结合 <code>Pinocchio</code> 解析刚体导数可在数毫秒内跑通人形/四足全身跳跃轨迹并输出高带宽局部反馈阵 <code>K<sub>k</sub></code>。</td>
-              </tr>
-              <tr>
-                <td><strong>离线复杂非凸轨迹生成</strong></td>
-                <td><code>Drake</code> / <code>CasADi + IPOPT</code></td>
-                <td>Direct Collocation + 精确海森稀疏 NLP 内点法</td>
-                <td>适合步态库离线发现、机械臂长周期穿过狭窄空间等非凸初值敏感任务，不建议直接放入微秒级中断。</td>
-              </tr>
-              <tr>
-                <td><strong>1 kHz 机械臂逆运动学与浮动基 WBC</strong></td>
-                <td><code>Pink</code> (IK) / <code>TSID + ProxQP</code> (WBC)</td>
-                <td>李群流形阻尼 Diff-IK / 近端增广拉格朗日 QP</td>
-                <td><code>ProxQP</code> 原生耐受多接触共线与雅可比奇异引起的半正定退化，无需人为调大 Tikhonov 阻尼牺牲跟踪精度。</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <p>在真实物理系统闭环上线前，需逐项核查五个高频失效点：① <strong>计算延迟补偿</strong>——若 NMPC 求解耗时 <code>2 ms</code>，必须以向前一步预测状态 <code>x̂(t + Δt<sub>solve</sub>)</code> 作为 <code>x<sub>0</sub></code> 喂入求解器，否则等效相位滞后会诱发高频极限环振荡；② <strong>圆锥摩擦线性化内接保守度</strong>——四棱锥近似 <code>|f<sub>x,y</sub>| ≤ (μ / √2) f<sub>z</sub></code> 才能严格内接于真实圆锥 <code>√(f<sub>x</sub><sup>2</sup> + f<sub>y</sub><sup>2</sup>) ≤ μ f<sub>z</sub></code>，直接写 <code>μ f<sub>z</sub></code> 会在对角线方向超出物理摩擦极限 <code>41.4%</code>；③ <strong>RTI 跨接触相切换初值跳变</strong>——足端触地/抬腿瞬间参考轨迹需按新接触序列对齐移位，避免线性化点远离真实状态；④ <strong>姿态误差流形表示</strong>——三维基座姿态误差必须取 <code>SO(3)</code> 对数映射切空间向量而非欧拉角差，防止大倾角奇异锁死；⑤ <strong>顶层与底层动力学模型一致性</strong>——底层 WBC 的总质量与惯量参数必须与顶层质心 MPC 严格同步，否则顶层规划出的接触力在底层浮动基等式中无法配平。</p>
-
-        <div class="callout">
-          <strong>经典参考文献与延伸阅读</strong>
-          <ul style="margin:6px 0 0;padding-left:18px;font-size:13.2px;line-height:1.65;">
-            <li>R. E. Kalman, "Contributions to the theory of optimal control," <em>Boletín de la Sociedad Matemática Mexicana</em>, 5:102–119, 1960.</li>
-            <li>D. Q. Mayne, J. B. Rawlings, C. V. Rao &amp; P. O. M. Scokaert, "Constrained model predictive control: Stability and optimality," <em>Automatica</em>, 36(6):789–814, 2000.</li>
-            <li>J. B. Rawlings, D. Q. Mayne &amp; M. Diehl, <em>Model Predictive Control: Theory, Computation, and Design</em>, 2nd ed., Nob Hill Publishing, 2017.</li>
-            <li>M. Diehl, H. G. Bock &amp; J. P. Schlöder, "A real-time iteration scheme for nonlinear optimization in optimal feedback control," <em>SIAM Journal on Control and Optimization</em>, 43(5):1714–1736, 2005.</li>
-            <li>Y. Tassa, T. Erez &amp; E. Todorov, "Synthesis and stabilization of complex behaviors through online trajectory optimization (iLQR)," <em>IEEE/RSJ IROS</em>, pp. 4906–4913, 2012.</li>
-            <li>G. Frison &amp; M. Diehl, "HPIPM: a high-performance quadratic programming framework for model predictive control," <em>IFAC-PapersOnLine</em>, 53(2):6563–6569, 2020.</li>
-            <li>A. Escande, N. Mansard &amp; P.-B. Wieber, "Hierarchical quadratic programming: Fast online humanoid-robot motion generation," <em>IJRR</em>, 33(7):1006–1028, 2014.</li>
+          <summary>证据溯源与核验边界（教学仿真 / 微基准计时 / 理论推论区分）</summary>
+          <ul>
+            <li><strong>本机教学仿真与可复现范围</strong>：归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_mpc_guide.py" target="_blank" rel="noopener"><code>scripts/reproduce_mpc_guide.py</code></a>（运行命令：<code>python3 scripts/reproduce_mpc_guide.py</code>）可一键复现第 1 章两步 Riccati vs 凝聚等价性（<code>max_diff = 6.66 × 10<sup>−16</sup></code>）与 DARE 解、第 2–3 章硬墙前制动全部数值（<code>LQR+clip 1.1060 m</code>、<code>N=3</code> 在 <code>k=2</code> 无解、<code>N=15 0.9827 m</code>、独立越界状态硬/软约束对照）。页面内联 SVG 基于脚本数组绘制，非脚本直接导出。</li>
+            <li><strong>本机微基准计时（Python / NumPy）</strong>：Fig. 2 标度曲线测于 <code>Intel Core i7-13700KF</code>、<code>Python 3.10.13</code>、<code>NumPy 2.2.6</code>，为 21 个批次均值（每批 10 次求解，3 次预热）的 p50 分位数，非单次调用尾延迟，仅用于展示这两份实现随视界增加的耗时变化，不等同于 C/C++ 编译求解器耗时。</li>
+            <li><strong>经典参考</strong>：J. B. Rawlings, D. Q. Mayne &amp; M. Diehl, <a href="https://sites.engineering.ucsb.edu/~jbraw/mpc/">Model Predictive Control: Theory, Computation, and Design</a> (2nd ed., 2017)；M. Diehl et al., <a href="https://doi.org/10.1137/S0363012902400713">A Real-Time Iteration Scheme for Nonlinear Optimization in Optimal Feedback Control</a> (SQP-RTI, 2005)；G. Frison &amp; M. Diehl, <em>HPIPM</em> (2020)。</li>
           </ul>
-        </div>
+        </details>
       </section>
 
       <nav class="chapter-nav" aria-label="专题连读导航">
         <a class="chapter-link prev" href="../estimation/filtering-kalman-estimation-guide.html">
           <span class="chapter-dir">← VOL.02 · 上一卷</span>
-          <span class="chapter-name">卡尔曼滤波（Kalman Filter）：递推状态估计原理与实时实现</span>
+          <span class="chapter-name">卡尔曼滤波（Kalman Filter）：从一维信任天平、跨维状态恢复到实时矩阵实现</span>
         </a>
-        <a class="chapter-link next" href="../surveys/humanoid-motion-tracking-world-models.html">
-          <span class="chapter-dir">VOL.04 · 延伸横评 →</span>
-          <span class="chapter-name">人形全身动作跟踪与可微世界模型演进（2024–2026）</span>
+        <a class="chapter-link next" href="../vla/vla-foundation-guide.html">
+          <span class="chapter-dir">VOL.04 · 下一卷 →</span>
+          <span class="chapter-name">视觉语言动作模型（VLA）：从多模态条件流匹配到实时动作块衔接</span>
         </a>
       </nav>
     </article>

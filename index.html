@@ -155,6 +155,8 @@
       font-size: 12.2px;
       color: var(--muted);
     }
+    .track-sub a { color: var(--accent); text-decoration: none; }
+    .track-sub a:hover { text-decoration: underline; }
     .track-steps {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -580,8 +582,8 @@
 
     <section class="track-box" aria-label="核心基础专题阅读路径">
       <div class="track-head">
-        <span class="track-title">核心基础专题主线（按前置依赖顺次阅读）</span>
-        <span class="track-sub">数值优化 → 状态估计 → 最优控制 → 具身全身控制与世界模型</span>
+        <span class="track-title">核心基础专题 · 四卷连读</span>
+        <span class="track-sub">延伸阅读 · <a href="notes/surveys/humanoid-motion-tracking-world-models.html">人形动作跟踪与可微世界模型 →</a></span>
       </div>
       <div class="track-steps">
         <a class="track-step" href="notes/optimization/classical-optimization-qp-guide.html">
@@ -596,13 +598,13 @@
         </a>
         <a class="track-step" href="notes/control/optimization-qp-mpc-guide.html">
           <span class="track-num">VOL.03 · CONTROL</span>
-          <span class="track-name">LQR、MPC 与机器人全身控制</span>
-          <span class="track-desc">Riccati 对偶、线性约束 MPC、非线性轨迹优化与 WQP/HQP</span>
+          <span class="track-name">最优控制与模型预测控制 MPC</span>
+          <span class="track-desc">从滑块制动看预测视界、递归可行性与稳定条件</span>
         </a>
-        <a class="track-step" href="notes/surveys/humanoid-motion-tracking-world-models.html">
-          <span class="track-num">VOL.04 · EMBODIED</span>
-          <span class="track-name">人形动作跟踪与可微世界模型</span>
-          <span class="track-desc">从 Model-Free RL 到可微世界模型 BPTT 的三代演进</span>
+        <a class="track-step" href="notes/vla/vla-foundation-guide.html">
+          <span class="track-num">VOL.04 · VLA</span>
+          <span class="track-name">视觉语言动作模型 VLA</span>
+          <span class="track-desc">从双峰绕障看条件流匹配与延迟下的动作块衔接</span>
         </a>
       </div>
     </section>
