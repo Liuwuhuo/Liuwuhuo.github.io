@@ -51,15 +51,15 @@
       <header class="hero">
         <div class="doc-eyebrow">OPTIMAL CONTROL MONOGRAPH · LQR, RECEDING-HORIZON MPC, STABILITY &amp; REAL-TIME SCALING</div>
         <h1>最优控制与模型预测控制（MPC）：从 LQR 逆向递推、硬墙前瞻制动到递归可行与稳定性</h1>
-        <p class="doc-abstract">滑块距限位还有 90 厘米，全力制动需要 78 厘米。明明刹得住，为什么给最优反馈加上限幅，仿真里却越界了 106 毫米？先用两步手算追踪第一条加速度指令，再把限位写进预测。沿着这条轨迹，我们会看到控制器何时失去选择、为什么每拍都要重新规划，以及什么条件能保证下一拍仍有可行解。</p>
+        <p class="doc-abstract">滑块离硬限位墙还有 90 cm，满额制动只需 78 cm。物理上明明刹得住，为什么把“最优”的 LQR 反馈加上执行器限幅后，滑块反而会冲过墙面 106 mm？本文从这道反直觉的刹停问题出发：先用两步手算拆解 LQR 的逆向递推与状态凝聚，再把限位墙写进预测视界，看清控制器何时丧失余地、为何每拍都要滚动重算，以及终端不变集与软约束如何守住闭环底线。</p>
       </header>
 
       <!-- ==================== SECTION 1 ==================== -->
       <section class="card" id="sec-lqr">
         <h2>1. 最优控制起点：从 LQR 逆向递推到状态凝聚</h2>
 
-        <p>目标是让滑块停在 <code>0.92 m</code>。每隔 <code>0.1 s</code>，你可以重新给一次加速度。若眼下只追求靠近目标，会忽略到达时还带着多少速度。为此，把位置误差和速度记成一对数 <code>x = [p − 0.92, v]ᵀ</code>，控制量 <code>u</code> 是这一拍内保持不变的加速度。匀加速运动给出 <code>p′ = p + v Δt + ½u Δt²</code>、<code>v′ = v + u Δt</code>，写成矩阵就是下面的状态方程。</p>
-        <p>离散线性二次调节器（LQR）把每拍偏离目标的程度和控制力度分别按 <code>Q</code> 和 <code>R</code> 计价，最后再按 <code>Q<sub>f</sub></code> 给终点计价。如何评价今天的加速会给明天增加多少负担？从终点往回算。用矩阵 <code>P<sub>k+1</sub></code> 表示下一拍起的最小剩余代价的曲率，当前拍只需优化一次，便能得到把误差转成制动指令的反馈增益 <code>K<sub>k</sub></code>。</p>
+        <p>设想一台沿直线轨道滑行的执行器，目标是稳稳停在 <code>0.92 m</code>，控制器每隔 <code>0.1 s</code> 下发一次恒定加速度指令 <code>u</code>。如果眼下只盯着“离目标还有多远”，就很容易在冲到终点时还带着一身刹不住的余速；因此必须把位置误差与当前速度打包成二维状态 <code>x = [p − 0.92, v]<sup>T</sup></code>，让匀加速运动 <code>p′ = p + v Δt + ½ u Δt<sup>2</sup></code> 与 <code>v′ = v + u Δt</code> 构成离散状态方程。</p>
+        <p>离散线性二次调节器（LQR）把每拍的状态偏离与控制能耗分别按权重矩阵 <code>Q</code> 和 <code>R</code> 计价，再按 <code>Q<sub>f</sub></code> 给终点收尾。要判断“今天多踩一脚油门会给明天添多少麻烦”，最自然的视角是从终点倒着往回算：用矩阵 <code>P<sub>k+1</sub></code> 浓缩从下一拍到终点的最小剩余代价曲率，当前拍便只需解一次局部二次优化，直接算出线性反馈增益 <code>K<sub>k</sub></code>。</p>
 
         <div class="math-box">
           <div class="eq-label"><span>有限视界离散时间 LQR 问题与逆向 Riccati 递推</span><span>Discrete-Time LQR &amp; Backward Riccati</span></div>
@@ -93,8 +93,8 @@
         <p class="where-line"><strong>符号与前提：</strong> <code>x<sub>k</sub> ∈ ℝ<sup>n<sub>x</sub></sup></code> 为相对目标的误差状态，<code>u<sub>k</sub> ∈ ℝ<sup>n<sub>u</sub></sup></code> 为控制输入，<code>A, B</code> 为离散动力学矩阵，<code>Q ⪰ 0, Q<sub>f</sub> ⪰ 0</code> 与 <code>R ≻ 0</code> 保证每步 <code>R + B<sup>T</sup> P<sub>k+1</sub> B ≻ 0</code> 恒可逆。从终端 <code>P<sub>N</sub> = Q<sub>f</sub></code> 倒推至 <code>k = 0</code>，最优律为线性状态反馈 <code>u<sub>k</sub><sup>*</sup> = −K<sub>k</sub> x<sub>k</sub></code>，复杂度随视界线性增长 <code>O(N)</code>；当 <code>N → ∞</code> 且 <code>(A, B)</code> 可镇定、<code>(A, Q<sup>1/2</sup>)</code> 可检测时，<code>P<sub>k</sub></code> 收敛至离散代数 Riccati 方程（<code>DARE</code>）唯一半正定稳定化解 <code>P<sub>∞</sub></code>（与<a href="../estimation/filtering-kalman-estimation-guide.html">卡尔曼滤波卷</a>中的协方差递推在转置系统和反向时间索引下对偶）。</p>
         <details class="fold">
           <summary>为什么从最后一步往回推，就能得到反馈增益？</summary>
-          <p>终点没有下一条指令，剩余代价是 <code>½ xᵀQ<sub>f</sub>x</code>。假设下一拍的最小剩余代价是 <code>½ x′ᵀP x′</code>，其中 <code>P = P<sub>k+1</sub></code>。代入 <code>x′ = Ax + Bu</code>，把本拍的代价加进去，只看与输入有关的项，得到 <code>½ uᵀ S u + uᵀ BᵀPAx</code>，其中 <code>S = R + BᵀPB</code>。</p>
-          <p>令导数为零，解 <code>Su = −BᵀPAx</code>。因为 S 正定，解唯一。代回后剩下关于 x 的二次型，曲率恰是 <code>Q + AᵀPA − AᵀPBK</code>。形式保持不变，于是可以再往前推一拍。</p>
+          <p>动态规划之所以能把 <code>N</code> 拍耦合决策拆成单拍求解，全靠二次型在倒推时的“自封闭”性质。站在终点 <code>k = N</code> 时，一切已成定局，剩余账单就是 <code>½ x<sup>T</sup> Q<sub>f</sub> x</code>。退回一步看第 <code>k</code> 拍：假设我们已经算好了下一拍起的最优剩余账单 <code>½ x′<sup>T</sup> P x′</code>（记 <code>P = P<sub>k+1</sub></code>），把状态转移 <code>x′ = A x + B u</code> 塞进去，当前拍要选的 <code>u</code> 面对的就只剩一个简单的一元二次碗：<code>½ u<sup>T</sup> S u + u<sup>T</sup> B<sup>T</sup> P A x</code>，其中 <code>S = R + B<sup>T</sup> P B</code>。</p>
+          <p>因为 <code>R</code> 严格正定，<code>S</code> 恒正定可逆，令导数为零即得唯一最优反馈 <code>u<sup>*</sup> = −S<sup>−1</sup> B<sup>T</sup> P A x = −K<sub>k</sub> x</code>。把这个最优解代回账单，整理后它依然是关于 <code>x</code> 的纯二次型 <code>½ x<sup>T</sup> (Q + A<sup>T</sup> P A − A<sup>T</sup> P B K<sub>k</sub>) x</code>——账单的数学长相丝毫没变，只是曲率矩阵从 <code>P<sub>k+1</sub></code> 更新为 <code>P<sub>k</sub></code>，于是同一套招数可以一路倒推回 <code>k = 0</code>。</p>
         </details>
 
         <p>同一个无约束 LQR 还有第二副面孔——<strong>批处理状态凝聚（Condensing）</strong>：把状态递推全部展开成 <code>X = Φ x<sub>0</sub> + Γ U</code> 代入二次代价，直接消去全部中间状态，得到仅关于控制序列 <code>U = [u<sub>0</sub><sup>T</sup>, …, u<sub>N−1</sub><sup>T</sup>]<sup>T</sup></code> 的一道稠密无约束 QP：</p>
@@ -116,7 +116,7 @@
         </div>
         <p class="where-line"><strong>符号说明：</strong> <code>X ∈ ℝ<sup>N n<sub>x</sub></sup></code> 与 <code>U ∈ ℝ<sup>N n<sub>u</sub></sup></code> 分别为堆叠预测状态与控制序列，<code>Φ, Γ</code> 为自由响应与输入灵敏度分块矩阵，<code>Q̄ = diag(Q, …, Q<sub>f</sub>), R̄ = diag(R, …, R)</code>，<code>H<sub>dense</sub> ≻ 0</code> 为稠密海森矩阵，<code>U<sup>*</sup></code> 为无约束最优控制序列。</p>
 
-        <p>下面在本文贯穿的<strong>一维双积分质点</strong>（<code>Δt = 0.1 s</code>，<code>A = [[1, 0.1], [0, 1]]</code>，<code>B = [0.005, 0.1]<sup>T</sup></code>，<code>Q = diag(100, 0.2)</code>，<code>R = 0.5</code>，误差初态 <code>x<sub>0</sub> = [−0.82 m, +1.85 m/s]<sup>T</sup></code>）上做一次两步手算对照：</p>
+        <p>把采样周期 <code>Δt = 0.1 s</code> 代入滑块模型，得到 <code>A = [[1, 0.1], [0, 1]]</code> 与 <code>B = [0.005, 0.1]<sup>T</sup></code>；取状态与控制权重 <code>Q = diag(100, 0.2)</code>、<code>R = 0.5</code>，误差初态 <code>x<sub>0</sub> = [−0.82 m, +1.85 m/s]<sup>T</sup></code>。我们先做一次两步手算，亲眼核对这两种解法是否殊途同归：</p>
 
         <div class="trace-box">
           <div class="trace-title">两步 LQR 手算核验 · 逆向 Riccati 递推 vs 批处理状态凝聚完全等价</div>
@@ -132,17 +132,17 @@
       <section class="card" id="sec-braking">
         <h2>2. 为什么需要预见性：LQR 限幅撞墙与短视界无解</h2>
 
-        <p>现在给这台一维双积分滑块加上两道真实物理硬约束：执行器最大加减速 <strong><code>|u<sub>k</sub>| ≤ 2.2 m/s<sup>2</sup></code></strong>，前方在 <strong><code>p<sub>wall</sub> = 1.00 m</code></strong> 处有一堵不可逾越的机械硬限位墙。滑块从 <code>p<sub>0</sub> = 0.10 m</code> 以初速度 <code>v<sub>0</sub> = 1.85 m/s</code> 冲向靠近墙壁的目标设定点 <code>p<sub>ref</sub> = 0.92 m</code>。先算一笔物理底账：即便从 <code>t = 0</code> 立刻满额制动 <code>u = −2.2 m/s<sup>2</sup></code>，最短停机位置也要到 <strong><code>p<sub>stop</sub> = 0.10 + 1.85<sup>2</sup> / (2 × 2.2) = 0.8778 m</code></strong>——物理上完全刹得住，但余量只剩 <code>122 mm</code>。</p>
+        <p>现在给滑块套上两道真实物理枷锁：执行器最大加减速 <strong><code>|u<sub>k</sub>| ≤ 2.2 m/s<sup>2</sup></code></strong>，前方 <strong><code>p<sub>wall</sub> = 1.00 m</code></strong> 处立着一堵机械硬限位墙。滑块从 <code>p<sub>0</sub> = 0.10 m</code> 以 <code>1.85 m/s</code> 的初速度冲向靠近墙面的目标 <code>0.92 m</code>。先算一笔物理底账：就算从第 0 拍立刻踩死刹车 <code>−2.2 m/s<sup>2</sup></code>，最短停机位置也要到 <strong><code>0.10 + 1.85<sup>2</sup> / 4.4 = 0.878 m</code></strong>——物理上明明刹得住，但留给控制器的安全余量只剩 <code>122 mm</code>。</p>
 
-        <p>模型预测控制（MPC）在每次采样时先预测未来 N 拍，排除越界的输入序列，再从剩下的序列中选代价最小的一条。只执行第一拍，下次拿到新状态再算。这里把墙当作位置上限，仿真不含接触力，越界量表示指令会把理想质点带到多远。</p>
+        <p>面对这 <code>122 mm</code> 的窄窗口，<strong>模型预测控制（MPC）</strong>的做法很直白：每拍先向前推演未来 <code>N</code> 步，把会撞墙或超限的控制序列直接淘汰，再从剩下的可行序列里挑代价最小的一条；下发第一拍指令后，下一周期根据新状态滚动重算。把它和两种常见“偷懒”方案放到同一起跑线对比，高下立判：</p>
         <ul>
-          <li><strong>1. 无约束 <code>LQR + clip</code>（事后硬限幅）</strong>：在 <code>t = 0.0 s</code>，位置误差项拉动 <code>+10.828 × (0.92 − 0.10) = +8.88</code>，略大于速度阻尼项 <code>−4.679 × 1.85 = −8.66</code>，控制器在首拍下发了正向加速 <strong><code>u<sub>0</sub> = +0.223 m/s<sup>2</sup></code></strong>。第二拍已经制动（<code>−1.896 m/s²</code>），但反馈律没有考虑位置上限，第三拍才达到最大制动力。采样位置峰值 <strong>1.1060 m，越界 106.0 mm</strong>。</li>
-          <li><strong>2. 短视界 <code>MPC (N = 3, Q<sub>f</sub> = Q)</code></strong>：每拍在线求解一道 <code>N = 3</code> 步（仅前瞻 <code>0.3 s</code>）的约束凸 QP，但制动需要约 <code>0.84 s</code>。前两拍的指令分别为 <code>+2.200</code> 和 <code>+0.689 m/s²</code>。到 <code>k = 2</code>，位置已到 <code>0.50644 m</code>，速度升至 <code>2.13888 m/s</code>。接下来连续三拍全力制动，位置下界仍是 <code>0.50644 + 0.3 × 2.13888 − ½ × 2.2 × 0.3² ≈ 1.0491 m</code>。<strong>物理约束已经无解</strong>，更换求解器也无法消除这 49 毫米的缺口。</li>
-          <li><strong>3. 较长视界 + DARE 终端代价 <code>MPC (N = 15, Q<sub>f</sub> = P<sub>∞</sub>)</code></strong>：在 <code>t = 0.0 s</code> 就能看清未来 <code>1.5 s</code> 内的硬墙与限幅，首拍果断提前制动 <strong><code>u<sub>0</sub> = −0.981 m/s<sup>2</sup></code></strong>，采样位置峰值为 <strong><code>0.9827 m</code>（<code>0.0 mm</code> 越界）</strong>，随后回落至 <code>0.92 m</code>。</li>
+          <li><strong>1. 无约束 <code>LQR + clip</code>（事后硬限幅）</strong>：LQR 的增益矩阵眼里根本没有墙。在 <code>t = 0</code>，位置误差拉力 <code>+8.88</code> 略压过速度阻尼 <code>−8.66</code>，控制器首拍反而踩了一脚正向油门 <strong><code>+0.22 m/s<sup>2</sup></code></strong>；直到第 2 拍才开始减速、第 3 拍才踩满刹车，为时已晚，最终冲过限位墙 <strong><code>106 mm</code></strong>（峰值 <code>1.11 m</code>）。</li>
+          <li><strong>2. 短视界 <code>MPC (N = 3, Q<sub>f</sub> = Q)</code></strong>：每拍只往前看 <code>0.3 s</code>，远短于完全刹停所需的 <code>0.84 s</code>。前两拍在视野里完全看不到墙，于是大脚加速 <code>+2.20</code> 与 <code>+0.69 m/s<sup>2</sup></code>；等到第 3 拍（<code>t = 0.2 s</code>）终于看见前方的硬墙时，滑块已冲到 <code>0.51 m</code>、速度飙至 <code>2.14 m/s</code>，即便后续三拍全力急刹，位置下界仍高达 <code>1.05 m</code>——<strong>问题在物理上已经无解</strong>，换任何求解器都救不回来。</li>
+          <li><strong>3. 较长视界 + DARE 终端代价 <code>MPC (N = 15, Q<sub>f</sub> = P<sub>∞</sub>)</code></strong>：<code>1.5 s</code> 的前瞻窗口在第 0 拍就把硬墙和制动预算算得清清楚楚，首拍果断输出 <strong><code>−0.98 m/s<sup>2</sup></code></strong> 提前减速，最终稳稳停在 <strong><code>0.983 m</code></strong>（零越界），再平顺回落至目标点 <code>0.92 m</code>。</li>
         </ul>
         <details class="fold">
-          <summary>是看得更远，还是换了终端代价？分开改变两个条件</summary>
-          <p>固定 <code>Q<sub>f</sub> = Q</code>，仅把视界从 3 增至 15，35 拍内的采样峰值为 <code>0.9845 m</code>。反过来，保持 3 步视界，仅换成 <code>P∞</code>，首次无解从 <code>k = 2</code> 推迟到 <code>k = 4</code>。这个初态下，改善终端代价无法单独补足制动预见距离。这些数字只针对给定初态与采样周期。</p>
+          <summary>起决定作用的是“看得更远”，还是“换了终端代价 P<sub>∞</sub>”？</summary>
+          <p>做一次控制变量对照就能看清两者的分工：保持 <code>Q<sub>f</sub> = Q</code> 不变、仅把视界拉长到 <code>N = 15</code>，滑块同样零越界（峰值 <code>0.985 m</code>）；反过来保持短视界 <code>N = 3</code>、仅把终端权重换成 <code>P<sub>∞</sub></code>，首次无解只是从 <code>k = 2</code> 推迟到 <code>k = 4</code>。这说明终端代价能改善短视界下的保守性，却无法替控制器凭空补足物理制动所需的前瞻距离。</p>
         </details>
 
         <div class="plot-wrap">
@@ -191,7 +191,7 @@
   <text x="49" y="194.6" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">-2.2</text>
   <text x="240" y="242" text-anchor="middle" font-size="11.2" fill="var(--muted)">限幅 LQR 在 0.1 s 开始制动，0.2 s 达到减速度上限</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 1 · 一维硬墙前制动教学仿真对比（<code>Δt = 0.1 s</code>，<code>|u| ≤ 2.2 m/s<sup>2</sup></code>，<code>p<sub>wall</sub> = 1.00 m</code>）。</strong> (a) <code>LQR + clip</code>（橙）达到 <code>1.1060 m</code>；短视界 <code>N = 3</code>（紫）在 <code>t = 0.2 s</code> 失去可行解；<code>N = 15 + P<sub>∞</sub></code>（蓝）采样峰值为 <code>0.9827 m</code>。(b) <code>t = 0</code> 时刻的决策分叉：<code>LQR</code> 误加速 <code>+0.223 m/s<sup>2</sup></code>，而 <code>MPC</code> 预见到墙面立刻制动 <code>−0.981 m/s<sup>2</sup></code>。</div>
+          <div class="plot-caption"><strong>Fig. 1 · 一维硬墙前制动对比（<code>Δt = 0.1 s</code>，<code>|u| ≤ 2.2 m/s<sup>2</sup></code>，限位 <code>1.00 m</code>）。</strong> (a) <code>LQR + clip</code>（橙）越界至 <code>1.11 m</code>；短视界 <code>N = 3</code>（紫）在 <code>t = 0.2 s</code> 失去可行解；<code>N = 15 + P<sub>∞</sub></code>（蓝）以 <code>0.983 m</code> 峰值零越界停稳。(b) 首拍分叉：<code>LQR</code> 误加速 <code>+0.22 m/s<sup>2</sup></code>，而 <code>MPC</code> 预见墙面立刻制动 <code>−0.98 m/s<sup>2</sup></code>。</div>
         </div>
       </section>
 
@@ -199,7 +199,7 @@
       <section class="card" id="sec-stability">
         <h2>3. 递归可行性、闭环稳定充分条件与软约束松弛</h2>
 
-        <p>即使今天排出了 15 拍满足约束的动作，明天还得多排一拍。如何保证末尾总能接得上？预先划出一片区域，让局部反馈在里面既不违反约束，又能让下一步仍留在区域内。这就是终端不变集。下面用一个式子写出硬约束和可松弛的虚拟边界两种设计。</p>
+        <p>短视界 <code>N = 3</code> 的翻车暴露了一个深层隐患：哪怕今天排出了 <code>N</code> 拍完美满足约束的计划，滚到明天时视界向后多移了一拍，凭什么保证末尾一定接得上？控制论给出的答案非常优雅——在原点周围预先划出一片“安全港”（<strong>终端不变集 <code>𝒳<sub>f</sub></code></strong>），只要末端状态落进港里，简单的局部线性反馈 <code>u = −K<sub>∞</sub> x</code> 就能既不碰任何约束、又把下一步牢牢留在港内。把这片安全港和状态软松弛一并写进标准凸 QP，就得到了工业级线性 MPC 的完整形态：</p>
 
         <div class="math-box">
           <div class="eq-label"><span>带终端集与软约束松弛的线性 MPC 标准凸 QP 形式</span><span>Stabilized Soft-Constrained Linear MPC</span></div>
@@ -231,12 +231,11 @@
             </math>
           </div>
         </div>
-        <p class="where-line"><strong>符号与充分条件说明：</strong> <code>𝒰</code> 为不可放松的执行器硬约束集（如 <code>|u<sub>k</sub>| ≤ 2.2</code>），<code>G<sub>x</sub> x<sub>k+1</sub> ≤ h<sub>x</sub></code> 为下一拍的标称边界（本例误差坐标下 <code>Gₓ = [1, 0]</code>，<code>hₓ = 0.08 m</code>），<code>ε<sub>k</sub> ≥ 0</code> 为非负松弛变量（配 <code>L<sub>1</sub> + L<sub>2</sub></code> 罚权重 <code>ρ<sub>1</sub>, ρ<sub>2</sub> &gt; 0</code>），<code>P<sub>∞</sub></code> 为 DARE 解，<code>𝒳<sub>f</sub></code> 为关于局部律 <code>u = −K<sub>∞</sub> x</code> 的正不变终端集（即若 <code>x ∈ 𝒳<sub>f</sub></code>，则 <code>−K<sub>∞</sub> x ∈ 𝒰</code> 且 <code>(A − B K<sub>∞</sub>) x ∈ 𝒳<sub>f</sub></code>）。</p>
-        <p><strong>证明的前提</strong>是初态可行、模型准确、无外扰、每拍求得最优解，令所有松弛量为零，取正定的 Q 和 R。终端集包含原点的一个邻域，且完全位于允许的状态范围内。图 1 只用了终端代价，未强制终端集，因此只能报告这次仿真的结果。</p>
+        <p class="where-line"><strong>符号与充分条件说明：</strong> <code>𝒰</code> 为不可放松的执行器硬约束集，<code>G<sub>x</sub> x<sub>k+1</sub> ≤ h<sub>x</sub></code> 为状态边界（本例误差坐标下 <code>G<sub>x</sub> = [1, 0]</code>、<code>h<sub>x</sub> = 0.08 m</code>），<code>ε<sub>k</sub> ≥ 0</code> 为非负松弛变量（配 <code>L<sub>1</sub> + L<sub>2</sub></code> 罚权 <code>ρ<sub>1</sub>, ρ<sub>2</sub> &gt; 0</code>），<code>P<sub>∞</sub></code> 为 DARE 解，<code>𝒳<sub>f</sub></code> 为包含原点邻域的正不变终端集（若 <code>x ∈ 𝒳<sub>f</sub></code>，则 <code>−K<sub>∞</sub> x ∈ 𝒰</code> 且 <code>(A − B K<sub>∞</sub>) x ∈ 𝒳<sub>f</sub></code>）。</p>
 
         <ol>
-          <li><strong>递归可行性（Recursive Feasibility）的构造机制</strong>：在标称无扰动模型下，若 <code>t</code> 时刻找到可行控制序列 <code>{u<sub>0</sub><sup>*</sup>, u<sub>1</sub><sup>*</sup>, …, u<sub>N−1</sub><sup>*</sup>}</code> 且末端落入终端不变集 <code>x<sub>N</sub><sup>*</sup> ∈ 𝒳<sub>f</sub></code>，则在下一拍 <code>t + 1</code>，丢掉已执行的第一项，将余下指令依次前移并补上局部反馈 <code>ũ<sub>N−1</sub> = −K<sub>∞</sub> x<sub>N</sub><sup>*</sup></code>，构成候选序列 <code>{u<sub>1</sub><sup>*</sup>, …, u<sub>N−1</sub><sup>*</sup>, −K<sub>∞</sub> x<sub>N</sub><sup>*</sup>}</code>——由 <code>𝒳<sub>f</sub></code> 的正不变性，它<strong>必定是一组可行解</strong>，从而递归保证未来每一拍 QP 永不无解。</li>
-          <li><strong>闭环李雅普诺夫稳定（充分条件）</strong>：以最优价值函数 <code>V<sub>N</sub><sup>*</sup>(x<sub>t</sub>)</code> 作李雅普诺夫候选函数。记 <code>F = A − BK∞</code>。DARE 给出 <code>P∞ − FᵀP∞F = Q + K∞ᵀRK∞</code>，所以补上局部反馈的那一步恰好由终端代价的下降支付。与原计划相比，候选序列总成本少了刚执行的一步。下一拍的最优成本只会更低或相同，因而有</li>
+          <li><strong>递归可行性（永不无解的“接力棒”构造）</strong>：在标称无扰动且 <code>Q, R ≻ 0</code> 的硬约束问题下，只要第 <code>t</code> 拍找到可行序列 <code>{u<sub>0</sub><sup>*</sup>, u<sub>1</sub><sup>*</sup>, …, u<sub>N−1</sub><sup>*</sup>}</code> 且末端落入安全港 <code>x<sub>N</sub><sup>*</sup> ∈ 𝒳<sub>f</sub></code>，到了第 <code>t + 1</code> 拍，直接丢掉已执行的首步，把剩余序列前移一位并在末尾接上局部反馈 <code>−K<sub>∞</sub> x<sub>N</sub><sup>*</sup></code>，就立刻凑出一条合法候选序列 <code>{u<sub>1</sub><sup>*</sup>, …, u<sub>N−1</sub><sup>*</sup>, −K<sub>∞</sub> x<sub>N</sub><sup>*</sup>}</code>。正不变性保证了这根接力棒永远不会掉在地上，未来每一拍 QP 必然有解。</li>
+          <li><strong>闭环李雅普诺夫稳定（尾迹成本恰好抵消）</strong>：把最优价值函数 <code>V<sub>N</sub><sup>*</sup>(x<sub>t</sub>)</code> 当作系统能量。记闭环矩阵 <code>F = A − B K<sub>∞</sub></code>，由 DARE 恒等式 <code>P<sub>∞</sub> − F<sup>T</sup> P<sub>∞</sub> F = Q + K<sub>∞</sub><sup>T</sup> R K<sub>∞</sub></code> 可知，末尾新补上的那一步反馈成本恰好由终端代价的下降全额支付；因此整条候选序列的总代价正好比上一拍少了刚执行的第一步开销。既然下一拍的最优解只会比这条候选序列更省，系统能量必然严格递减：</li>
         </ol>
 
         <div class="math-box">
@@ -259,8 +258,8 @@
         <p class="where-line"><strong>符号说明：</strong> <code>V<sub>N</sub><sup>*</sup>(x<sub>t</sub>)</code> 为时刻 <code>t</code> 的有限视界最优代价，<code>x<sub>t</sub>, x<sub>t+1</sub></code> 为相邻两拍标称状态，<code>u<sub>0</sub><sup>*</sup></code> 为当拍实际下发的首步最优控制，<code>Q ≻ 0, R ≻ 0</code> 时当且仅当 <code>x<sub>t</sub> = 0</code> 取等号。</p>
 
         <ol start="3">
-          <li><strong>软约束能恢复求解，能恢复安全吗？</strong> 单独取一个已越过虚拟边界的状态 <code>[p, v] = [1.02 m, +0.25 m/s]</code>。即使立刻全力制动，下一拍仍会到 <code>1.034 m</code>。此时硬约束无解。只对预测位置引入松弛，取 <code>ρ₁ = 50</code>、<code>ρ₂ = 200</code>，脚本得到首拍 <code>−2.200 m/s²</code>，下一拍至少需放宽 34 毫米。这是一次求解，无法证明随后回到安全区。真实机械限位仍须由硬约束和独立保护措施保障。</li>
-          <li><strong>何时能收回松弛？</strong> 对满足强对偶且硬问题可行的凸 QP，若线性罚权 <code>ρ₁</code> 严格超过一组最优乘子中所有对应分量的最大值，则放宽边界所能节省的代价小于罚款，最优松弛为零。一次试算不能保证权重 50 对所有初态都够大。</li>
+          <li><strong>软约束松弛：救得了求解器，替不了机械限位</strong>。真实传感器只要抖动 <code>1 mm</code>，就可能让当前状态越过标称状态边界。例如滑块已被外扰推到 <code>[1.02 m, +0.25 m/s]</code>，就算立刻踩满刹车，下一拍仍会滑到 <code>1.034 m</code>，硬约束 QP 当场报错停机。对状态边界引入非负松弛 <code>ε<sub>k</sub></code> 后，求解器仍能照常输出满额制动 <code>−2.20 m/s<sup>2</sup></code>（顺带容忍 <code>34 mm</code> 最小违背量），防止控制环崩溃；但软约束只适用于虚拟安全裕度，物理硬限位仍须留足缓冲并配独立硬件保护。</li>
+          <li><strong>为何必须配 <code>L<sub>1</sub></code> 线性罚项（精确罚性质）</strong>？若只加二次罚 <code>½ ρ<sub>2</sub> ε<sup>2</sup></code>，当 <code>ε → 0</code> 时罚项导数也趋近于零，只要边界激活，优化器总会“偷偷蹭一点越界”来省跟踪代价。加上线性罚 <code>ρ<sub>1</sub> ε</code> 后，由上卷的影子价格定理可知：只要 <code>ρ<sub>1</sub></code> 严格大于硬约束问题的最大对偶乘子 <code>‖λ<sup>*</sup>‖<sub>∞</sub></code>，多蹭一毫米边界省下的代价就永远抵不过罚款，从而在可行工况下严格保证 <code>ε<sup>*</sup> ≡ 0</code>，行为与硬约束一模一样。</li>
         </ol>
       </section>
 
@@ -268,8 +267,7 @@
       <section class="card" id="sec-scaling">
         <h2>4. 长视界标度律、非线性 SQP-RTI 与工程选型</h2>
 
-        <p>当预测步长 <code>N</code> 从 5 增长到 80 时，第 1 章提到的两种 LQR/MPC 线性代数结构会出现巨大性能分叉：稠密状态凝聚将控制序列打包成 <code>N n<sub>u</sub> × N n<sub>u</sub></code> 稠密海森，分解复杂度按 <strong><code>O(N<sup>3</sup> n<sub>u</sub><sup>3</sup>)</code></strong> 立方膨胀；而保留分阶段稀疏结构执行逆向 Riccati 分解，复杂度仅随 <code>N</code> 线性增长 <strong><code>O(N (n<sub>x</sub> + n<sub>u</sub>)<sup>3</sup>)</code></strong>。在归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_mpc_guide.py" target="_blank" rel="noopener"><code>scripts/reproduce_mpc_guide.py</code></a> 的 21 批次均值（每批 10 次求解，非单次尾延迟）纯 Python/NumPy 微基准中（<code>Intel Core i7-13700KF</code>，<code>Python 3.10.13</code>，<code>NumPy 2.2.6</code>），<code>N = 80</code> 时逆向 Riccati（<code>0.610 ms</code>）比稠密凝聚（<code>17.589 ms</code>）快约 <strong><code>28.8</code> 倍</strong>：</p>
-        <p>这里计的是无约束 LQR 的两种完整实现。递推法计算增益并取首拍，凝聚法每次还重建矩阵、计算矩阵幂并解出整个序列。图中差距包括这些开销，不能直接推算约束 MPC 在线求解的加速比。</p>
+        <p>第 1 章里两种等价的 LQR 代数结构，在长视界下会走出截然不同的耗时曲线：稠密状态凝聚把控制序列打包成 <code>N n<sub>u</sub> × N n<sub>u</sub></code> 稠密海森，分解复杂度按 <strong><code>O(N<sup>3</sup> n<sub>u</sub><sup>3</sup>)</code></strong> 立方膨胀；而保留分阶段稀疏结构执行逆向 Riccati 递推，复杂度只随 <code>N</code> 线性增长 <strong><code>O(N (n<sub>x</sub> + n<sub>u</sub>)<sup>3</sup>)</code></strong>。在 <code>N</code> 从 5 拉长到 80 的 Python 实测中，逆向 Riccati 的耗时仅线性增长 <code>15.3×</code>（<code>0.61 ms</code>），而稠密凝聚暴增 <code>241×</code>（<code>17.6 ms</code>），两者在 <code>N = 80</code> 时拉开近 <strong><code>29</code> 倍</strong>差距：</p>
 
         <div class="plot-wrap">
           <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto;" viewBox="0 0 460 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="预测视界N从5增至80时逆向Riccati与稠密状态凝聚耗时标度对比">
@@ -303,10 +301,10 @@
   <text x="426" y="222" text-anchor="middle" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">N=80</text>
   <text x="240" y="242" text-anchor="middle" font-size="11.2" fill="var(--muted)">Python/NumPy 微基准 (ms) · N=80 时稀疏 Riccati 较稠密凝聚快约 28.8×</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 2 · 逆向 Riccati <code>O(N)</code> 与稠密凝聚 <code>O(N<sup>3</sup>)</code> 耗时标度实测（Python/NumPy，21 批次均值 p50）。</strong> 步长从 <code>N = 5</code> 增至 <code>80</code>（<code>16×</code>），Riccati 仅增 <code>15.3×</code>（<code>0.040 → 0.610 ms</code>），而稠密凝聚暴增 <code>241×</code>（<code>0.073 → 17.589 ms</code>）。工业级 C 库（如 <code>HPIPM</code> / <code>acados</code>）还会结合块消元做部分凝聚（Partial Condensing），在稀疏 <code>O(N)</code> 与密集矩阵向量化吞吐之间折中。</div>
+          <div class="plot-caption"><strong>Fig. 2 · 逆向 Riccati <code>O(N)</code> 与稠密凝聚 <code>O(N<sup>3</sup>)</code> 耗时标度实测（p50）。</strong> 步长放大 <code>16×</code>（<code>N = 5 → 80</code>），Riccati 仅增 <code>15.3×</code>（<code>0.04 → 0.61 ms</code>），稠密凝聚暴增 <code>241×</code>（<code>0.07 → 17.6 ms</code>）。工业级 C 库（如 <code>HPIPM / acados</code>）会进一步用部分凝聚在稀疏线性扩展与缓存向量化之间取最佳平衡。</div>
         </div>
 
-        <p>当动力学变为非线性 <code>x<sub>k+1</sub> = f(x<sub>k</sub>, u<sub>k</sub>)</code> 时，实时非线性 MPC（<code>NMPC</code>）广泛采用 <strong>多重打靶 + Gauss-Newton <code>SQP-RTI</code>（Real-Time Iteration）</strong>：借用<a href="../optimization/classical-optimization-qp-guide.html">数值最优化与 QP 卷</a>第 4 章的 SQP 思想，在上一拍轨迹附近把非线性动力学与约束做一次线性化，每拍仅解 <strong>1 道阶段稀疏凸 QP</strong>（由 <code>HPIPM</code> 等内点求解器用 <code>O(N)</code> Riccati 分解求解）便立刻下发 <code>u<sub>0</sub><sup>*</sup></code>，将剩余收敛迭代分摊到后续控制周期中。例如，上层 MPC 可以预判接触切换，底层全身控制 QP 再根据当下测量分配关节力矩。若接触突然改变，上轮轨迹可能已不适合作为线性化起点。单次迭代不保证收敛，发指令前还要检查约束残差、求解状态和计算时限。</p>
+        <p>当系统动力学变为非线性 <code>x<sub>k+1</sub> = f(x<sub>k</sub>, u<sub>k</sub>)</code> 时，实时非线性 MPC（<code>NMPC</code>）的主力范式是<strong>多重打靶 + Gauss-Newton <code>SQP-RTI</code></strong>：沿用<a href="../optimization/classical-optimization-qp-guide.html">数值最优化与 QP 卷</a>的 SQP 思路，在上一拍轨迹附近把动力学与约束做一次切线化，每拍只解 <strong>1 道阶段稀疏凸 QP</strong>（底层由 <code>HPIPM</code> 借 <code>O(N)</code> Riccati 内点法求解）便立刻下发 <code>u<sub>0</sub><sup>*</sup></code>，把剩余的收敛迭代摊销到后续控制周期中。落到足式或人形机器人上，这通常演化为双频分层架构——上层 NMPC 负责前瞻质心与接触切换，底层全身控制 QP 在 <code>1 kHz</code> 下分配关节力矩；工程上线时须同步盯紧两道防线：一旦足端发生意外触地导致上一拍轨迹失准，单次迭代未必收敛，下发前必须对约束残差、求解状态与超时预算做硬门控。</p>
 
         <div class="code-wrap">
           <div class="code-head">
@@ -324,11 +322,11 @@ u0 = -(Ks[-1] @ (x_cur - x_ref))</code></pre>
         </div>
 
         <details class="fold">
-          <summary>证据溯源与核验边界（教学仿真 / 微基准计时 / 理论推论区分）</summary>
+          <summary>复现脚本、仿真与计时口径及经典参考</summary>
           <ul>
-            <li><strong>本机教学仿真与可复现范围</strong>：归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_mpc_guide.py" target="_blank" rel="noopener"><code>scripts/reproduce_mpc_guide.py</code></a>（运行命令：<code>python3 scripts/reproduce_mpc_guide.py</code>）可一键复现第 1 章两步 Riccati vs 凝聚等价性（<code>max_diff = 6.66 × 10<sup>−16</sup></code>）与 DARE 解、第 2–3 章硬墙前制动全部数值（<code>LQR+clip 1.1060 m</code>、<code>N=3</code> 在 <code>k=2</code> 无解、<code>N=15 0.9827 m</code>、独立越界状态硬/软约束对照）。页面内联 SVG 基于脚本数组绘制，非脚本直接导出。</li>
-            <li><strong>本机微基准计时（Python / NumPy）</strong>：Fig. 2 标度曲线测于 <code>Intel Core i7-13700KF</code>、<code>Python 3.10.13</code>、<code>NumPy 2.2.6</code>，为 21 个批次均值（每批 10 次求解，3 次预热）的 p50 分位数，非单次调用尾延迟，仅用于展示这两份实现随视界增加的耗时变化，不等同于 C/C++ 编译求解器耗时。</li>
-            <li><strong>经典参考</strong>：J. B. Rawlings, D. Q. Mayne &amp; M. Diehl, <a href="https://sites.engineering.ucsb.edu/~jbraw/mpc/">Model Predictive Control: Theory, Computation, and Design</a> (2nd ed., 2017)；M. Diehl et al., <a href="https://doi.org/10.1137/S0363012902400713">A Real-Time Iteration Scheme for Nonlinear Optimization in Optimal Feedback Control</a> (SQP-RTI, 2005)；G. Frison &amp; M. Diehl, <em>HPIPM</em> (2020)。</li>
+            <li><strong>本机仿真与建模口径</strong>：归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_mpc_guide.py" target="_blank" rel="noopener"><code>scripts/reproduce_mpc_guide.py</code></a>（<code>python3 scripts/reproduce_mpc_guide.py</code>）可一键复现全文数值：第 1 章两步 Riccati vs 凝聚等价性（<code>max_diff = 6.66 × 10<sup>−16</sup></code>）与 DARE 解；第 2 章理想质点硬墙制动（无物理碰撞接触力，越界量表征理想质点位置；<code>LQR+clip</code> 峰值 <code>1.1060 m</code>，<code>N = 3</code> 在 <code>k = 2</code> 位置 <code>0.50644 m</code>、速度 <code>2.13888 m/s</code> 处无解，<code>N = 15 + P<sub>∞</sub></code> 峰值 <code>0.9827 m</code>，图 1 仅施加终端代价未强制终端不变集，结论针对该初态与采样周期）；第 3 章软约束单拍算例取 <code>ρ<sub>1</sub> = 50, ρ<sub>2</sub> = 200</code>，仅作单步可行性演示，权重阈值须按全工况最大乘子校核。页面内联 SVG 基于脚本输出绘制。</li>
+            <li><strong>本机微基准计时（Python / NumPy）</strong>：Fig. 2 标度曲线测于 <code>Intel Core i7-13700KF</code>、<code>Python 3.10.13</code>、<code>NumPy 2.2.6</code>，为 21 批次均值（每批 10 次求解，3 次预热）的 p50 分位数，非单次尾延迟；统计口径涵盖无约束 LQR 的完整实现（含凝聚法的矩阵幂组装开销），不等同于约束 MPC 或 C/C++ 编译求解器加速比。</li>
+            <li><strong>经典参考</strong>：J. B. Rawlings, D. Q. Mayne &amp; M. Diehl, <a href="https://sites.engineering.ucsb.edu/~jbraw/mpc/" target="_blank" rel="noopener">Model Predictive Control: Theory, Computation, and Design</a> (2nd ed., 2017)；M. Diehl et al., <a href="https://doi.org/10.1137/S0363012902400713" target="_blank" rel="noopener">A Real-Time Iteration Scheme for Nonlinear Optimization in Optimal Feedback Control</a> (SQP-RTI, 2005)；G. Frison &amp; M. Diehl, <em>HPIPM</em> (2020)。</li>
           </ul>
         </details>
       </section>

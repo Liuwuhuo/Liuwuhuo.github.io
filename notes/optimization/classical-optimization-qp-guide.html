@@ -52,14 +52,14 @@
       <header class="hero">
         <div class="doc-eyebrow">NUMERICAL OPTIMIZATION MONOGRAPH · QUADRATIC PROGRAMMING, KKT DUALITY &amp; SQP</div>
         <h1>数值最优化与二次规划（QP）：从条件数、KKT 力学直觉到三大求解器与 SQP</h1>
-        <p class="doc-abstract">两台电机共用一组电源。分别看，它们都还能增加力矩，合起来却会超出供电预算。该把力矩分给谁？如果再多一点预算，能换来多少收益？把跟踪误差近似成二次碗面，把预算写成几道直墙，就得到二次规划（QP）。先看没有墙时为什么下坡也会走弯路，再用一道两轴分配题手算最优解，比较三种求解器的路径，最后把直墙换成机械臂面前的圆形障碍。</p>
+        <p class="doc-abstract">两台电机共用一组电源：单看每一台都还有力矩余量，合起来却会击穿总供电预算。力矩该分给谁？如果多给 1% 预算，跟踪误差又能少多少？把二次能耗与跟踪误差画成一只碗，把电源和力矩上限立成几道直墙，就得到了<strong>二次规划（QP）</strong>。本文沿着这条主线层层推进：先看没有墙时为何沿着最陡方向下坡也会走弯路，再用一道两轴力矩分配题手算 KKT 平衡与影子价格、同题对比三大求解流派，最后把直墙换成机械臂面前的圆形障碍，自然跨入序列二次规划（SQP）。</p>
       </header>
 
       <!-- ==================== SECTION 1 ==================== -->
       <section class="card" id="sec-unconstrained">
         <h2>1. 二次型峡谷：条件数与共轭梯度</h2>
 
-        <p>做数值优化时，最先让人困惑的现象往往是：目标函数明明是一个最简单的光滑凸碗，每一步也严格沿着最陡的负梯度做精确线搜索，迭代轨迹却像困在狭长峡谷里一样左右锯齿横跳，跑了几十步依然离谷底很远。要看透这背后的几何原因，先看无约束二次型模型：</p>
+        <p>在立起电源预算那几道墙之前，先看一个更基础、却最容易让工程师困惑的现象：哪怕没有任何约束，目标函数就是一个光滑的凸二次碗，每一步也严格沿着最陡的负梯度做精确线搜索，迭代轨迹却像被困在狭长峡谷里一样左右锯齿横跳，跑了几十步依然离谷底很远。要看透背后的几何根源，先写下无约束二次型模型：</p>
 
         <div class="math-box">
           <div class="eq-label"><span>无约束二次型局部模型与一阶平稳条件</span><span>Unconstrained Quadratic Model</span></div>
@@ -80,13 +80,13 @@
         </div>
         <p class="where-line"><strong>符号说明：</strong> <code>f(x)</code> 为二次目标函数，<code>x ∈ ℝ<sup>n</sup></code> 为优化变量，<code>Q = Q<sup>T</sup> ∈ ℝ<sup>n×n</sup></code> 为对称海森矩阵，<code>c ∈ ℝ<sup>n</sup></code> 为线性偏置向量，<code>x<sup>*</sup></code> 为一阶驻点。当 <code>Q ≻ 0</code>（所有特征值 <code>λ<sub>1</sub> ≥ … ≥ λ<sub>n</sub> &gt; 0</code>）时，目标严格凸且存在唯一全局极小点 <code>x<sup>*</sup> = −Q<sup>−1</sup> c</code>；若 <code>Q</code> 半正定或不定，则可能无下界或退化为马鞍面。</p>
 
-        <p>当 <code>Q ≻ 0</code> 时，等高线是一族同心椭球，各主轴半轴长与 <code>1 / √λ<sub>i</sub></code> 成正比。谱条件数 <code>κ(Q) = λ<sub>max</sub> / λ<sub>min</sub></code> 正是椭球长短轴的平方比。以二维峡谷 <code>Q = diag(12, 1)</code>、<code>c = 0</code>、起点 <code>x<sub>0</sub> = [1.0, 4.0]<sup>T</sup></code> 为例：在 <code>x<sub>1</sub></code> 方向的曲率是 <code>x<sub>2</sub></code> 方向的 <code>12</code> 倍，负梯度几乎垂直于峡谷走向，精确线搜索令相邻两步梯度严格正交（<code>g<sub>k+1</sub><sup>T</sup> g<sub>k</sub> = 0</code>），因此需要 <strong><code>43</code> 步</strong> 才将梯度范数压到 <code>10<sup>−6</sup></code> 以下。</p>
+        <p>当 <code>Q ≻ 0</code> 时，等高线是一族同心椭球，各主轴半轴长与 <code>1 / √λ<sub>i</sub></code> 成正比，谱条件数 <code>κ(Q) = λ<sub>max</sub> / λ<sub>min</sub></code> 正是椭球长短轴的平方比。例如两轴权重相差 <code>12</code> 倍的二维峡谷 <code>Q = diag(12, 1)</code>、<code>c = 0</code>，从 <code>x<sub>0</sub> = [1.0, 4.0]<sup>T</sup></code> 出发：强曲率方向把负梯度几乎拽成了垂直于峡谷走向的横切线，而精确线搜索又迫使相邻两步梯度严格正交（<code>g<sub>k+1</sub><sup>T</sup> g<sub>k</sub> = 0</code>），结果最速下降在峡谷两壁间来回反弹了 <strong><code>43</code> 步</strong>，才把梯度压到 <code>10<sup>−6</sup></code> 以下。</p>
 
-        <p><strong>共轭梯度法（Conjugate Gradient, <code>CG</code>）</strong>用另一种方式选择方向。对这个中心在原点的例子，做一次坐标拉伸 <code>y = Q<sup>1/2</sup> x</code>，等高线变成同心圆，负梯度指向圆心；而在原坐标系里保持 <code>Q</code>-正交（<code>p<sub>i</sub><sup>T</sup> Q p<sub>j</sub> = 0, i ≠ j</code>），等价于在正圆坐标系里沿互相垂直的轴逐维消元，精确算术下在 <code>ℝ<sup>n</sup></code> 中至多 <code>n</code> 步即可精确命中谷底。在下方的 <code>κ = 12</code> 仿真中，<code>CG</code> 仅用 <strong><code>2</code> 步</strong> 就将梯度压至 <code>5.57 × 10<sup>−15</sup></code>：</p>
+        <p><strong>共轭梯度法（Conjugate Gradient, <code>CG</code>）</strong>用一次巧妙的几何换元彻底跳出了锯齿陷阱：做线性拉伸 <code>y = Q<sup>1/2</sup> x</code>，狭长椭圆立刻被压成标准同心圆，负梯度直指圆心；映射回原坐标系，等价于要求搜索方向关于曲率矩阵 <code>Q</code> 彼此共轭（<code>p<sub>i</sub><sup>T</sup> Q p<sub>j</sub> = 0, i ≠ j</code>）。这相当于在正圆坐标系里沿互相垂直的坐标轴逐维消元，精确算术下在 <code>ℝ<sup>n</sup></code> 中至多 <code>n</code> 步必达谷底——在下方 <code>κ = 12</code> 的二维峡谷里，<code>CG</code> 恰好 <strong><code>2</code> 步</strong> 就将梯度压至机器精度 <code>5.6 × 10<sup>−15</sup></code>：</p>
         <details class="fold">
-          <summary>从第一步的精确线搜索算出第二个共轭方向</summary>
-          <p>沿方向 <span class="m">p</span> 代入二次目标，关于步长的导数是 <span class="m">gᵀp + αpᵀQp</span>。起点梯度为 (12, 4)，取相反方向，最优步长是 160 / 1744 ≈ 0.09174，落点约为 (−0.1009, 3.6330)。新梯度与刚走过的方向正交，但顺着新负梯度前进仍会破坏上一次的最优性。</p>
-          <p>令 <span class="m">p₁ = −g₁ + βp₀</span>。希望沿新方向前进后，旧方向的导数仍为零，只需令交叉项 <span class="m">p₀ᵀQp₁ = 0</span>，解出 <span class="m">β = (p₀ᵀQg₁)/(p₀ᵀQp₀)</span>。再沿这个方向精确搜索，两条独立方向的导数就同时为零。</p>
+          <summary>第 2 步凭什么一步直中谷底？从精确线搜索推导共轭方向</summary>
+          <p>最速下降之所以在峡谷里左右横跳，是因为它犯了“拆东墙补西墙”的毛病：第 1 步沿负梯度 <code>p<sub>0</sub> = (−12, −4)</code> 走出精确最优步长 <code>α<sub>0</sub> = 160 / 1744 ≈ 0.0917</code>，落到 <code>(−0.10, 3.63)</code>，好不容易把沿 <code>p<sub>0</sub></code> 方向的斜率压到了零；可第 2 步若傻傻地顺着新负梯度 <code>−g<sub>1</sub></code> 往前冲，新方向在 <code>Q</code> 度量下与 <code>p<sub>0</sub></code> 存在曲率耦合，立刻又把刚归零的 <code>p<sub>0</sub></code> 方向扯偏了。</p>
+          <p>共轭梯度的聪明之处在于“不白干”：新方向不直接取 <code>−g<sub>1</sub></code>，而是混入一点旧方向 <code>p<sub>1</sub> = −g<sub>1</sub> + β p<sub>0</sub></code>，专门令交叉曲率项 <code>p<sub>0</sub><sup>T</sup> Q p<sub>1</sub> = 0</code>，由此唯一解出 <code>β = (p<sub>0</sub><sup>T</sup> Q g<sub>1</sub>) / (p<sub>0</sub><sup>T</sup> Q p<sub>0</sub>)</code>。如此一来，沿 <code>p<sub>1</sub></code> 走多远都不会破坏第 1 步赚到的最优性；在二维平面里把两个独立方向各走绝一次，第 2 步自然直中谷底。</p>
         </details>
 
         <div class="plot-wrap">
@@ -115,7 +115,7 @@
   <text x="48" y="74" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">4</text>
   <text x="240" y="337" text-anchor="middle" font-size="11.3" fill="var(--muted)">x₁ (强曲率方向 λ₁=12) · 纵轴 x₂ (弱曲率方向 λ₂=1)</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 1 · 二维二次型峡谷（<code>Q = diag(12, 1)</code>，<code>x<sub>0</sub> = (1, 4)</code>）教学仿真。</strong> 最速下降（橙）沿正交锯齿收敛需 <code>43</code> 步（<code>‖g‖<sub>2</sub> = 6.43 × 10<sup>−7</sup></code>）；共轭梯度（蓝）构造 <code>Q</code>-正交方向，恰好 <code>2</code> 步直达谷底（<code>‖g‖<sub>2</sub> = 5.57 × 10<sup>−15</sup></code>）。中小规模稠密问题通常直接用 Cholesky 分解 <code>Q = L L<sup>T</sup></code>（<code>O(n<sup>3</sup>/3)</code>）一步求解，大规模稀疏问题则采用预条件 <code>CG</code>。</div>
+          <div class="plot-caption"><strong>Fig. 1 · 二维二次型峡谷（<code>Q = diag(12, 1)</code>，<code>x<sub>0</sub> = (1, 4)</code>）收敛对比。</strong> 最速下降（橙）沿正交锯齿走了 <code>43</code> 步才压至 <code>10<sup>−6</sup></code>；共轭梯度（蓝）构造 <code>Q</code>-正交方向，恰好 <code>2</code> 步直达谷底。实际工程里，中小规模稠密系统首选 Cholesky 直接分解（<code>O(n<sup>3</sup>/3)</code>），大规模稀疏系统则用预条件 <code>CG</code>。</div>
         </div>
       </section>
 
@@ -129,7 +129,7 @@
         <p>把目标等高线想象成一只倾斜的碗，碗底在无约束极小点 <code>x<sub>unc</sub> = −Q<sup>−1</sup> c</code>，一颗弹珠在重力和碗面坡度拉力 <code>−∇f(x)</code> 作用下往碗底滚。若碗底就在可行域内部，弹珠直接停在 <code>x<sub>unc</sub></code>，所有墙壁都没起作用；若碗底落在可行域外面，弹珠滚到边界就被墙壁挡住。此时弹珠能静止平衡，当且仅当同时满足四条物理常识——这正是 <strong>KKT 最优性条件</strong>：</p>
         <ol>
           <li><strong>原始可行（不能穿墙）</strong>：<code>G x<sup>*</sup> ≤ h</code>。</li>
-          <li><strong>对偶非负（墙只能往里推）</strong>：第 i 面墙施加的反力为 <span class="m">−λᵢ Gᵢᵀ</span>，其中 <span class="m">λᵢ ≥ 0</span>。只有法向量已归一化时，乘子才直接等于反力大小。</li>
+          <li><strong>对偶非负（墙只能往里推）</strong>：第 <code>i</code> 面墙施加的法向推力为 <code>−λ<sub>i</sub> G<sub>i</sub><sup>T</sup></code>，非负要求 <code>λ<sub>i</sub> ≥ 0</code> 保证了墙面只能把弹珠顶回可行域，绝不能像吸盘一样反向拉拽。</li>
           <li><strong>互补松弛（离墙没挨着，推力必为零）</strong>：对每条约束都有 <code>λ<sub>i</sub><sup>*</sup> (G<sub>i</sub> x<sup>*</sup> − h<sub>i</sub>) = 0</code>。要么弹珠紧贴第 <code>i</code> 堵墙（<strong>激活约束</strong> <code>G<sub>i</sub> x<sup>*</sup> = h<sub>i</sub></code>，允许 <code>λ<sub>i</sub><sup>*</sup> ≥ 0</code>），要么离墙还有间隙（<strong>非激活约束</strong> <code>G<sub>i</sub> x<sup>*</sup> &lt; h<sub>i</sub></code>，推力必为 <code>λ<sub>i</sub><sup>*</sup> = 0</code>）。</li>
           <li><strong>力学静力平衡（梯度平衡）</strong>：碗面的下拉力 <code>−∇f(x<sup>*</sup>)</code> 恰好被所有激活墙面的法向推力合力抵消，即 <code>∇f(x<sup>*</sup>) + G<sup>T</sup> λ<sup>*</sup> = Q x<sup>*</sup> + c + G<sup>T</sup> λ<sup>*</sup> = 0</code>。</li>
         </ol>
@@ -167,20 +167,20 @@
         </div>
         <p class="where-line"><strong>充要性边界：</strong> 其中 <code>ℒ(x, λ)</code> 为拉格朗日函数，<code>G, h</code> 为不等式约束矩阵与右端向量，<code>λ ≥ 0</code> 为对偶乘子。对凸二次规划（<code>Q ⪰ 0</code>）且约束全为仿射线性不等式时，多面体的法锥由激活约束的外法向量非负组合生成。若最优解存在，KKT 条件对全局最优解<strong>既充分又必要</strong>；若 <code>Q ≻ 0</code>，且可行域非空，则原始最优解 <code>x<sup>*</sup></code> 唯一。</p>
         <details class="fold">
-          <summary>为什么满足四条 KKT 条件就够了？</summary>
-          <p>任选另一个可行点 y，记 <code>d = y − x*</code>。精确展开二次型，得 <code>f(y) − f(x*) = ∇f(x*)ᵀd + ½dᵀQd</code>。第二项非负。用力平衡式代换第一项，得到 <code>λ*ᵀ(Gx* − Gy)</code>。</p>
-          <p>互补松弛允许把这项写成 <code>λ*ᵀ(h − Gy)</code>。乘子和剩余预算逐项非负，所以换到任何可行点都无法降低代价。若 Q 正定，任意非零位移都会让第二项严格为正。</p>
+          <summary>为什么满足这四条 KKT 条件，就一定是全局最优？</summary>
+          <p>任取可行域里的另一个点 <code>y</code>，记位移 <code>d = y − x<sup>*</sup></code>。对二次型做精确泰勒展开，得 <code>f(y) − f(x<sup>*</sup>) = ∇f(x<sup>*</sup>)<sup>T</sup> d + ½ d<sup>T</sup> Q d</code>。因为 <code>Q ⪰ 0</code>，二次曲率项恒非负；再把一阶力平衡 <code>∇f(x<sup>*</sup>) = −G<sup>T</sup> λ<sup>*</sup></code> 与互补松弛 <code>λ<sup>*T</sup> G x<sup>*</sup> = λ<sup>*T</sup> h</code> 代入线性项，它立刻化简为 <code>λ<sup>*T</sup> (h − G y)</code>。</p>
+          <p>由于乘子 <code>λ<sup>*</sup> ≥ 0</code> 且任意可行点都满足余量 <code>h − G y ≥ 0</code>，这两项逐分量相乘必非负，因此 <code>f(y) ≥ f(x<sup>*</sup>)</code> 恒成立——离开 <code>x<sup>*</sup></code> 往可行域内任何方向挪动都不可能让代价更低；若 <code>Q ≻ 0</code>，任意非零位移还会令二次项严格为正，从而锁定唯一全局最优解。</p>
         </details>
 
-        <h3>2.2 可手算的二维四约束凸 QP：激活判定与影子价格核验</h3>
-        <p>下面用一个能直接心算验算的二维力矩分配问题（<code>x = [x<sub>1</sub>, x<sub>2</sub>]<sup>T</sup></code>，以每轴 10 N·m 为基准的无量纲力矩，两个约束分别模拟总力矩和加权供电预算）走通上述四条条件：取海森 <code>Q = [[2.0, 0.4], [0.4, 1.2]]</code>，线性项 <code>c = [−5.80, −3.14]<sup>T</sup></code>（对应碗底 <code>x<sub>unc</sub> = −Q<sup>−1</sup> c ≈ [2.5464, 1.7679]<sup>T</sup></code>），受四堵线性墙约束：墙 1 为 <code>x<sub>1</sub> + x<sub>2</sub> ≤ 2.6</code>、墙 2 为 <code>2 x<sub>1</sub> + 0.5 x<sub>2</sub> ≤ 3.7</code>、墙 3 与墙 4 为非负约束 <code>x<sub>1</sub> ≥ 0, x<sub>2</sub> ≥ 0</code>。</p>
+        <h3>2.2 两轴力矩分配手算：约束激活判定与影子价格</h3>
+        <p>回到开篇的<strong>双电机共用电源分配</strong>问题：以 <code>10 N·m</code> 为单位记两轴无量纲力矩为 <code>x = [x<sub>1</sub>, x<sub>2</sub>]<sup>T</sup></code>，跟踪与耦合能耗二次型为 <code>Q = [[2.0, 0.4], [0.4, 1.2]]</code>、线性项 <code>c = [−5.80, −3.14]<sup>T</sup></code>，对应无约束理想谷底 <code>x<sub>unc</sub> ≈ (2.55, 1.77)</code>（即 <code>25.5</code> 与 <code>17.7 N·m</code>）。系统同时受四堵墙约束：总力矩上限 <code>x<sub>1</sub> + x<sub>2</sub> ≤ 2.6</code>（墙 1）、加权供电预算 <code>2 x<sub>1</sub> + 0.5 x<sub>2</sub> ≤ 3.7</code>（墙 2），以及正向驱动要求 <code>x<sub>1</sub> ≥ 0, x<sub>2</sub> ≥ 0</code>（墙 3、4）。下面手算一次 KKT 平衡：</p>
 
         <div class="trace-box">
-          <div class="trace-title">二维手算验算 · 解出交点、反求法向推力并验证影子价格 ∂f* / ∂h₁ = −λ₁*</div>
+          <div class="trace-title">两轴分配手算 · 锁定交点、反求推力并核验影子价格 ∂f* / ∂h₁ = −λ₁*</div>
           <ol style="margin:0;padding-left:18px;">
-            <li><strong>判定越界与猜测激活集：</strong> 把碗底 <code>(2.546, 1.768)</code> 代入墙 1（<code>4.31 &gt; 2.6</code>）与墙 2（<code>5.98 &gt; 3.7</code>），均越界；猜测弹珠卡在墙 1 与墙 2 的交角处。联立 <code>x<sub>1</sub> + x<sub>2</sub> = 2.6</code> 与 <code>2 x<sub>1</sub> + 0.5 x<sub>2</sub> = 3.7</code>，消去 <code>x<sub>2</sub></code> 得 <code>1.5 x<sub>1</sub> = 2.4</code>，精确解出交点 <strong><code>x<sup>*</sup> = (1.6, 1.0)</code></strong>（满足 <code>x<sub>1</sub>, x<sub>2</sub> &gt; 0</code>，故墙 3、墙 4 非激活，<code>λ<sub>3</sub><sup>*</sup> = λ<sub>4</sub><sup>*</sup> = 0</code>）。</li>
-            <li><strong>由静力平衡反求乘子 <code>λ<sub>1</sub><sup>*</sup>, λ<sub>2</sub><sup>*</sup></code>：</strong> 在 <code>x<sup>*</sup></code> 处算梯度 <code>∇f(x<sup>*</sup>) = Q x<sup>*</sup> + c = [3.6, 1.84]<sup>T</sup> + [−5.80, −3.14]<sup>T</sup> = [−2.20, −1.30]<sup>T</sup></code>，即碗面下拉力为 <code>[2.20, 1.30]<sup>T</sup></code>。令激活墙法向推力平衡它：<code>λ<sub>1</sub> [1, 1]<sup>T</sup> + λ<sub>2</sub> [2, 0.5]<sup>T</sup> = [2.20, 1.30]<sup>T</sup></code>，两式相减得 <code>1.5 λ<sub>2</sub> = 0.90</code>，精确解得 <strong><code>λ<sub>1</sub><sup>*</sup> = 1.0</code>、<code>λ<sub>2</sub><sup>*</sup> = 0.6</code></strong>。换算到两轴就是 16 N·m 和 10 N·m。两个乘子均严格大于零，四条 KKT 条件全部严丝合缝，证明 <code>(1.6, 1.0)</code> 必是全局唯一最优解（<code>f<sup>*</sup> = −8.6200</code>）。</li>
-            <li><strong>影子价格（灵敏度）物理含义：</strong> 在本例最优值可微且激活集不变的邻域内，若把第 <code>i</code> 堵墙向外放松微小量 <code>Δh<sub>i</sub></code>，最优目标值的一阶下降量恰好是 <code>Δf<sup>*</sup> ≈ −λ<sub>i</sub><sup>*</sup> Δh<sub>i</sub></code>。在本例中令墙 1 右端从 <code>2.6</code> 放松 <code>+0.01</code> 至 <code>2.61</code>，实测差商 <code>Δf<sup>*</sup> / 0.01 = −0.9900</code>，与理论值 <code>−λ<sub>1</sub><sup>*</sup> = −1.0000</code> 吻合（<code>0.01</code> 偏差来自二阶曲率项）。非激活约束（<code>λ<sub>3</sub><sup>*</sup> = λ<sub>4</sub><sup>*</sup> = 0</code>）微调则对最优值毫无影响。</li>
+            <li><strong>判定越界与锁定交角：</strong> 把理想谷底 <code>(2.55, 1.77)</code> 代入墙 1（<code>4.31 &gt; 2.6</code>）与墙 2（<code>5.98 &gt; 3.7</code>），双双越界；猜测弹珠同时被这两堵预算墙卡住。联立 <code>x<sub>1</sub> + x<sub>2</sub> = 2.6</code> 与 <code>2 x<sub>1</sub> + 0.5 x<sub>2</sub> = 3.7</code>，消去 <code>x<sub>2</sub></code> 得 <code>1.5 x<sub>1</sub> = 2.4</code>，精确解出交点 <strong><code>x<sup>*</sup> = (1.6, 1.0)</code></strong>——即两轴分别输出 <strong><code>16 N·m</code> 与 <code>10 N·m</code></strong>。由于两分量均为正，墙 3、4 未接触，乘子直接归零（<code>λ<sub>3</sub><sup>*</sup> = λ<sub>4</sub><sup>*</sup> = 0</code>）。</li>
+            <li><strong>由静力平衡反求乘子：</strong> 在 <code>x<sup>*</sup></code> 处算碗面下拉力 <code>−∇f(x<sup>*</sup>) = −(Q x<sup>*</sup> + c) = [2.20, 1.30]<sup>T</sup></code>。令两堵激活墙的法向推力与之平衡：<code>λ<sub>1</sub> [1, 1]<sup>T</sup> + λ<sub>2</sub> [2, 0.5]<sup>T</sup> = [2.20, 1.30]<sup>T</sup></code>，两式相减得 <code>1.5 λ<sub>2</sub> = 0.90</code>，解出 <strong><code>λ<sub>1</sub><sup>*</sup> = 1.0</code>、<code>λ<sub>2</sub><sup>*</sup> = 0.6</code></strong>。两乘子均严格为正，四条 KKT 条件全部闭合，坐实 <code>(1.6, 1.0)</code> 为唯一全局最优解（<code>f<sup>*</sup> = −8.62</code>）。</li>
+            <li><strong>影子价格的工程直觉：</strong> 对偶乘子 <code>λ<sub>i</sub><sup>*</sup></code> 正是第 <code>i</code> 道预算墙的边际价值——在激活集不变的邻域内，把墙向外放宽 <code>Δh<sub>i</sub></code>，最优代价的一阶下降量恰好为 <code>Δf<sup>*</sup> ≈ −λ<sub>i</sub><sup>*</sup> Δh<sub>i</sub></code>。把总力矩上限从 <code>2.6</code> 放宽 <code>+0.01</code> 至 <code>2.61</code>，实测差商 <code>Δf<sup>*</sup> / 0.01 = −0.99</code>，与理论值 <code>−λ<sub>1</sub><sup>*</sup> = −1.00</code> 精准吻合；而松弛的墙 3、4 怎么微调都对最优值毫无波澜。</li>
           </ol>
         </div>
 
@@ -220,7 +220,7 @@
         <ul>
           <li><strong>1. 有效集法（Active-Set，代表 <code>qpOASES</code>）</strong>：维护当前工作集 <code>𝒲</code>，把工作集内的墙当成等式求解一道 EQP；沿步长撞到新墙就加入 <code>𝒲</code>，当工作集内的最优步长为零且某堵墙 <code>λ<sub>i</sub> &lt; 0</code>（在吸弹珠）就把它踢出 <code>𝒲</code>。低维或连续控制热启动时，上一拍的工作集可用来减少重新判定约束的次数。</li>
           <li><strong>2. 原对偶内点法（Mehrotra IPM，代表 <code>HPIPM</code> / <code>Clarabel</code>）</strong>：不猜组合开关，而是把硬互补 <code>s<sub>i</sub> λ<sub>i</sub> = 0</code> 软化为平滑的中心路径 <code>s<sub>i</sub> λ<sub>i</sub> = σ μ</code>（相当于给每堵墙加一道柔和排斥力场），每步用一次 Cholesky 分解做仿射预测 + 二阶校正，逐步减小可行性残差和互补间隙。</li>
-          <li><strong>3. 算子分裂 ADMM（代表 <code>OSQP</code>）</strong>：把“解固定海森线性方程”和“往不等式边界截断投影 <code>min(·, h)</code>”拆成两步交替做。本例固定罚参数，线性系统矩阵 <code>Q + σ I + ρ G<sup>T</sup> G</code> 在迭代中保持不变，只需离线做一次 Cholesky 分解，单步开销极低，适合对 <code>10<sup>−4</sup> ~ 10<sup>−5</sup></code> 中等精度满意的高频控制。</li>
+          <li><strong>3. 算子分裂 ADMM（代表 <code>OSQP</code>）</strong>：把“解固定海森线性方程”和“往不等式边界截断投影 <code>min(·, h)</code>”拆成两步交替执行。只要罚参数保持不变，左侧矩阵 <code>Q + σ<sub>0</sub> I + ρ G<sup>T</sup> G</code> 全程只需离线分解一次 Cholesky，后续每步只剩轻量的三角回代与裁剪，非常适合追求微秒级吞吐、满足 <code>10<sup>−4</sup> ~ 10<sup>−5</sup></code> 中等精度的高频控制。</li>
         </ul>
 
         <p>将三种算法同时运行在第 2.2 节的同一道二维四约束凸 QP（统一初值 <code>x<sub>0</sub> = (0.4, 0.4)</code>），三条路径的几何性格在 <strong>Fig. 2</strong> 中一目了然：</p>
@@ -252,7 +252,7 @@
   <text x="47" y="96" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">2</text>
   <text x="240" y="247" text-anchor="middle" font-size="11.2" fill="var(--muted)">蓝阴影为可行多面体 · 弹珠被墙1与墙2夹角卡住 (λ*=[1.0, 0.6, 0, 0])</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 2 · 二维四约束凸 QP 同题求解轨迹对比（教学仿真）。</strong> Active-Set（绿）先在 (1.4994, 1.1006) 碰到墙 1，再沿墙 1 滑至与墙 2 的交点 <code>(1.6, 1.0)</code>，仅 <code>2</code> 步达机器精度（KKT 残差 <code>0.00</code>）；Mehrotra IPM（蓝）在可行域内部沿中心路径平滑转弯，<code>6</code> 步达 <code>1.03 × 10<sup>−10</sup></code>；ADMM（橙虚线）的原始变量可暂时越界，投影约束施加在辅助变量上，<code>37</code> 步达 <code>5.15 × 10<sup>−7</sup></code>。按图示精度，三者都得到 <code>x<sup>*</sup> = (1.6, 1.0)</code> 与 <code>λ<sup>*</sup> = (1.0, 0.6, 0, 0)</code>。</div>
+          <div class="plot-caption"><strong>Fig. 2 · 两轴四约束凸 QP 同题求解轨迹对比。</strong> Active-Set（绿）先在 <code>(1.50, 1.10)</code> 撞上墙 1，再沿墙滑入交角 <code>(1.6, 1.0)</code>，仅 <code>2</code> 步达机器精度；Mehrotra IPM（蓝）沿可行域内部的中心路径平滑拐弯，<code>6</code> 步收敛至 <code>10<sup>−10</sup></code>；ADMM（橙虚线）允许原始变量短暂越界再由辅助变量拉回，<code>37</code> 步达 <code>5.2 × 10<sup>−7</sup></code>。三者最终锁定同一最优解。</div>
         </div>
 
         <details class="fold">
@@ -282,7 +282,7 @@
             </div>
           </div>
           <p class="where-line"><strong>符号说明：</strong> <code>S = diag(s), Λ = diag(λ)</code> 为松弛与乘子对角阵，<code>r<sub>d</sub>, r<sub>p</sub>, r<sub>c</sub></code> 为对偶、原始与中心化残差，<code>Δx</code> 为牛顿步增量；<code>σ<sub>0</sub>, ρ &gt; 0</code> 为 ADMM 近端与增广拉格朗日罚参数，<code>z<sup>k</sup>, y<sup>k</sup></code> 为辅助变量与未缩放的对偶变量。投影之后更新 <span class="m">yᵏ⁺¹ = yᵏ + ρ(Gxᵏ⁺¹ − zᵏ⁺¹)</span>。</p>
-          <p>对照代码可从 <code>s = h − Gx</code> 的可行关系出发，令 <code>r_d = Qx + c + Gᵀλ</code>，<code>r_p = Gx + s − h</code>。预测步取 <code>r_c = s ⊙ λ</code>，校正步加上预测增量的逐元素乘积，再减去中心化目标 <code>σμ</code>。其中 μ 是各项松弛量与乘子乘积的均值，σ 调整回到中心路径的程度。两次右端不同，左侧分解可以复用。</p>
+          <p>对照文末代码看，Mehrotra 算法的精妙之处在于“一次分解、两次回代”：从 <code>r<sub>d</sub> = Qx + c + G<sup>T</sup>λ</code> 与 <code>r<sub>p</sub> = Gx + s − h</code> 出发，先令 <code>r<sub>c</sub> = s ⊙ λ</code> 试探一次纯仿射预测步，借此估出中心化系数 <code>σ</code> 与二阶交叉误差 <code>Δs<sub>aff</sub> ⊙ Δλ<sub>aff</sub></code>；接着把这两项补进校正步右端 <code>r<sub>c</sub></code>，直接复用同一份 Cholesky 因子做第二次回代，几乎零额外分解代价就换来了超线性收敛。</p>
         </details>
       </section>
 
@@ -311,7 +311,8 @@
         </div>
         <p class="where-line"><strong>为什么 <code>B<sub>k</sub></code> 需要考虑拉格朗日海森而非仅用 <code>∇<sup>2</sup> f</code>？</strong> <code>d ∈ ℝ<sup>n</sup></code> 为单步增量，<code>J<sub>g</sub>(q<sub>k</sub>)</code> 为非线性不等式约束雅可比，<code>B<sub>k</sub> ≻ 0</code> 为拉格朗日海森 <code>∇<sub>qq</sub><sup>2</sup> ℒ = ∇<sup>2</sup> f + ∑ λ<sub>j</sub> ∇<sup>2</sup> g<sub>j</sub></code> 的正定近似。物理上，当弹珠沿一条弯曲轨道切向滑动时，约束墙的弯曲本身会产生向心二阶项 <code>λ<sub>j</sub> ∇<sup>2</sup> g<sub>j</sub></code>；若活跃曲面有非零乘子，忽略该项可能降低局部收敛速度。工程中常用 <strong>Powell 阻尼 BFGS</strong> 保证 <code>B<sub>k</sub> ≻ 0</code>，或对最小二乘目标采用 Gauss-Newton 近似。</p>
 
-        <p><strong>教学仿真案例（3-DoF 平面冗余机械臂避障 IK）</strong>：三连杆长度 <code>L = [1.0, 0.8, 0.6] m</code>，末端目标 <code>p<sub>des</sub> = (1.45, 0.90) m</code>，障碍圆心 <code>(0.85, 0.55) m</code>、半径 <code>r<sub>safe</sub> = 0.36 m</code>，对<strong>肘点与第二杆中点两个采样点</strong>施加避障不等式。目标为 <span class="m">50‖p(q) − p_des‖² + 0.05‖q − q_nom‖²</span>，偏好姿态为 (0.55, 0.15, −0.10) rad，第二项解释了末端为何仍有小幅偏差。从穿障初态 <code>q<sub>0</sub> = [0.52, 0.15, −0.10] rad</code> 出发，Powell 阻尼 BFGS-SQP（配合 <code>L<sub>1</sub></code> 精确罚线搜索与第 3 节内点法子求解器）经 <strong><code>28</code> 步收敛</strong>（满足 <code>KKT &lt; 10<sup>−8</sup></code> 阈值，末态重算 KKT 残差 <code>2.84 × 10<sup>−9</sup></code>），末端位置误差 <code>2.04 mm</code>；求得的末态位于障碍下方，末态两采样点最小净距 <code>300.64 mm</code>（<code>λ<sup>*</sup> = [0, 0]</code>；注：本教学案例仅约束两个离散采样点，不代表整条连杆连续几何无碰撞）：</p>
+        <p>我们把这套机制落到一台 <strong>3-DoF 平面冗余机械臂避障逆运动学</strong>案例上：三连杆长度 <code>[1.0, 0.8, 0.6] m</code>，末端需要逼近目标 <code>(1.45, 0.90) m</code>，同时肘点与第二杆中点必须避开圆心 <code>(0.85, 0.55) m</code>、半径 <code>0.36 m</code> 的障碍圆。目标函数设为 <code>50 ‖p(q) − p<sub>des</sub>‖<sup>2</sup> + 0.05 ‖q − q<sub>nom</sub>‖<sup>2</sup></code>——极小的舒适姿态正则项让冗余构型唯一，也带来约 <code>2 mm</code> 的合理末端权衡偏差。</p>
+        <p>从直接穿透障碍圆的初态 <code>q<sub>0</sub> = [0.52, 0.15, −0.10] rad</code> 出发，Powell 阻尼 BFGS-SQP 在早期迭代中靠切线化避障约束把肘部果断推出禁区，仅 <strong><code>28</code> 步</strong>便将 KKT 残差压至 <code>2.8 × 10<sup>−9</sup></code>：末态从障碍下方绕行并以 <code>2.0 mm</code> 精度锁住目标，两采样点最小净距达 <code>301 mm</code>（此时障碍已不再贴紧，终态 <code>λ<sup>*</sup> = 0</code>）：</p>
 
         <div class="plot-wrap">
           <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto;" viewBox="0 0 460 374" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="三自由度平面冗余机械臂避障逆运动学SQP初态与收敛末态构型">
@@ -336,7 +337,7 @@
   <text x="48" y="114.5" text-anchor="end" font-size="11.5" fill="var(--muted)">1 m</text>
   <text x="240" y="366" text-anchor="middle" font-size="11.2" fill="var(--muted)">教学仿真 · 肘点与第二杆中点两采样点末态最小净距 300.64 mm</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 3 · 3-DoF 平面冗余机械臂避障逆运动学 SQP 收敛构型（教学仿真）。</strong> 初态（灰虚线）穿过障碍圆，经阻尼 BFGS-SQP 迭代 <code>28</code> 步达阈值收敛（<code>final KKT = 2.84 × 10<sup>−9</sup></code>），末态（蓝实线）以 <code>2.04 mm</code> 末端误差命中绿点目标，肘点与第二杆中点两采样点末态最小净距 <code>300.64 mm</code>。</div>
+          <div class="plot-caption"><strong>Fig. 3 · 3-DoF 冗余机械臂避障 IK 的阻尼 BFGS-SQP 收敛构型。</strong> 初态（灰虚线）穿过障碍圆，经 <code>28</code> 步迭代后（末态 KKT <code>2.8 × 10<sup>−9</sup></code>），蓝实线从障碍下方平滑绕出并以 <code>2.0 mm</code> 误差命中绿点目标，两采样点最小净距 <code>301 mm</code>。</div>
         </div>
       </section>
 
@@ -344,7 +345,7 @@
       <section class="card" id="sec-bench">
         <h2>5. 可复现基准、参考实现与排障要点</h2>
 
-        <p>在 <code>n = 24, m = 48</code> 的盒约束严格凸 QP（<code>seed = 2026</code>）上，我们在纯 Python <code>NumPy / SciPy</code> 中对三种参考实现做了 <strong>21 个批次均值（每批 10 次求解，5 次预热，非单次调用尾延迟）</strong> 计时对比（CPU：<code>Intel Core i7-13700KF</code>，<code>Python 3.10.13</code>，<code>NumPy 2.2.6</code>）。全部数据与求解器代码均可通过归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_qp_guide.py" target="_blank" rel="noopener"><code>scripts/reproduce_qp_guide.py</code></a> 复现（命令：<code>python3 scripts/reproduce_qp_guide.py</code>）：</p>
+        <p>最后把三套求解器放到更接近真实控制规模的 <code>n = 24, m = 48</code> 盒约束凸 QP 上做一次同台对照，直观感受三者在迭代步数、求解精度与单次耗时上的工程取舍（完整复现脚本与硬件计时口径见文末）：</p>
 
         <div class="table-wrap">
           <table>
@@ -386,7 +387,7 @@
             </tbody>
           </table>
         </div>
-          <p class="where-line"><strong>如何读表：</strong>有效集法以工作集最优性判停，内点法检查原始、对偶残差与平均互补间隙，ADMM 的残差容差为 10⁻⁵。三种方法停止精度不同，计时只描述这些 Python 实现与本例参数，不能据此为工业求解器排序。</p>
+          <p class="where-line"><strong>选型提示：</strong>三者判停精度并不相同（Active-Set 达工作集机器精度，IPM 控在 <code>10<sup>−8</sup></code>，ADMM 设为 <code>10<sup>−5</sup></code>），上表反映各自在纯 Python 原型下的收敛特征与适用边界，而非 C/C++ 工业库排名。</p>
 
         <div class="code-wrap">
           <div class="code-head">
@@ -415,11 +416,11 @@ dlam = -(r_cent + lam * ds) / s</code></pre>
         </div>
 
         <details class="fold">
-          <summary>证据溯源与核验边界（教学仿真 / 微基准计时 / 理论推论区分）</summary>
+          <summary>复现脚本、仿真与计时口径及经典参考</summary>
           <ul>
-            <li><strong>本机教学仿真与可复现范围</strong>：归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_qp_guide.py" target="_blank" rel="noopener"><code>scripts/reproduce_qp_guide.py</code></a> 可一键复现第 1 章 <code>κ = 12</code> 峡谷步数、第 2–3 章二维四约束凸 QP 精确解 <code>(1.6, 1.0)</code>、影子价格差商 <code>−0.9900</code> 及三大求解器迭代数/KKT 残差、第 4 章 3-DoF 机械臂 28 步阻尼 BFGS-SQP 结果（含末态重算 KKT 残差与两采样点最小净距）。页面内联 SVG 基于上述脚本输出的数组绘制，并非由脚本直接导出文件。</li>
-            <li><strong>本机微基准计时（NumPy / SciPy）</strong>：第 5 章 <code>n = 24, m = 48</code> 耗时测于 <code>Intel Core i7-13700KF</code>、<code>Python 3.10.13</code>、<code>NumPy 2.2.6</code>，采用 5 次预热 + 21 个批次均值（每批 10 次求解）的分位数统计，非单次调用尾延迟，也不等同于 C/C++ 编译库性能。</li>
-            <li><strong>经典参考</strong>：J. Nocedal &amp; S. J. Wright, <em>Numerical Optimization</em> (2nd ed., 2006)；S. Boyd &amp; L. Vandenberghe, <a href="https://web.stanford.edu/~boyd/cvxbook/">Convex Optimization</a> (2004)；S. Mehrotra (1992)；B. Stellato et al., <em>OSQP</em> (2020)。</li>
+            <li><strong>本机仿真与建模口径</strong>：归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_qp_guide.py" target="_blank" rel="noopener"><code>scripts/reproduce_qp_guide.py</code></a>（<code>python3 scripts/reproduce_qp_guide.py</code>）可一键复现全文数值：第 1 章 <code>κ = 12</code> 峡谷步数（最速下降 <code>43</code> 步 <code>6.43 × 10<sup>−7</sup></code>，CG <code>2</code> 步 <code>5.57 × 10<sup>−15</sup></code>）；第 2–3 章两轴四约束凸 QP 精确解 <code>(1.6, 1.0)</code>、影子价格差商 <code>−0.9900</code>（注：仅当约束法向量归一化时乘子直接等于反力大小）及三求解器残差；第 4 章 3-DoF 机械臂 <code>28</code> 步阻尼 BFGS-SQP（偏好姿态 <code>[0.55, 0.15, −0.10] rad</code>，末态 KKT <code>2.84 × 10<sup>−9</sup></code>，末端误差 <code>2.04 mm</code>，仅约束肘点与第二杆中点两采样点，最小净距 <code>300.64 mm</code>，不代表整条连杆连续几何无碰撞）。页面内联 SVG 基于脚本输出绘制。</li>
+            <li><strong>本机微基准计时（NumPy / SciPy）</strong>：第 5 章 <code>n = 24, m = 48</code>（<code>seed = 2026</code>）耗时测于 <code>Intel Core i7-13700KF</code>、<code>Python 3.10.13</code>、<code>NumPy 2.2.6</code>，采用 5 次预热 + 21 个批次均值（每批 10 次求解）的分位数统计，非单次尾延迟，也不等同于 C/C++ 编译库性能。</li>
+            <li><strong>经典参考</strong>：J. Nocedal &amp; S. J. Wright, <em>Numerical Optimization</em> (2nd ed., 2006)；S. Boyd &amp; L. Vandenberghe, <a href="https://web.stanford.edu/~boyd/cvxbook/" target="_blank" rel="noopener">Convex Optimization</a> (2004)；S. Mehrotra (1992)；B. Stellato et al., <em>OSQP</em> (2020)。</li>
           </ul>
         </details>
       </section>

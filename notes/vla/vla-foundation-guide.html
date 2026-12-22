@@ -53,18 +53,18 @@
       <header class="hero">
         <div class="doc-eyebrow">EMBODIED VLA MONOGRAPH · MULTIMODAL CONDITIONING, FLOW MATCHING &amp; REAL-TIME CHUNKING</div>
         <h1>视觉语言动作模型（VLA）：从多模态条件流匹配到实时动作块衔接</h1>
-        <p class="doc-abstract">“绕开桌上的杯子，去拿后面的物体。”示范者一半从左绕，一半从右绕。机械臂把两组动作都学得很准，取平均却会径直撞上杯子。视觉语言动作模型（VLA）要解决三个相连的问题。它如何从图像和指令里找出障碍？怎样在两条路中选出一条连贯的轨迹？如果下一段动作要等 180 毫秒才算好，机械臂在这段时间里又该怎么动？</p>
+        <p class="doc-abstract">“绕开桌上的杯子，去拿后面的物体。”面对同一句指令，人类示范里一半从左绕、一半从右绕。如果机械臂老老实实对所有示范求平均，算出来的“最优”轨迹反而会一头撞碎杯子。视觉语言动作模型（VLA）要打通的正是这条环环相扣的链路：如何从图像与指令里锁定障碍，如何在多条可行路径中生成一条连贯轨迹，以及当下一段动作需要 180 ms 才能算完时，机械臂在这段空窗期里该怎么平稳衔接。</p>
       </header>
 
       <!-- ==================== SECTION 1 ==================== -->
       <section class="card" id="sec-conditioning">
         <h2>1. 视觉语言条件化：多模态 Token 与 Prefix KV-Cache</h2>
 
-        <p>先把桌面俯视图转到目标位于右侧，左右绕行就对应画面里的上下两条路。记当前相机图像为 <code>Iₜ</code>，指令为 <code>ℓ</code>，关节状态为 <code>qₜ</code>，合起来是条件 <code>c</code>。我们希望一次生成未来 H 拍的动作，每拍有 <code>dₐ</code> 个分量，整块动作 A 就是一张 H 行、<code>dₐ</code> 列的表。先看其中一行如何读取画面。</p>
+        <p>先把桌面俯视图旋正，使目标位于右侧，于是左右绕行对应画面里的上下两条通道。记当前相机图像为 <code>I<sub>t</sub></code>、语言指令为 <code>ℓ</code>、本体关节状态为 <code>q<sub>t</sub></code>，三者合称当前条件 <code>c</code>。我们的目标是一次生成未来 <code>H</code> 拍的动作块 <code>A ∈ ℝ<sup>H×d<sub>a</sub></sup></code>，其中每拍含 <code>d<sub>a</sub></code> 个关节或末端自由度。在真正去噪生成动作之前，网络先要完成三件事：</p>
         <ol>
-          <li><strong>让不同输入能互相查询。</strong> 把图像切成小块，指令切成词元，再对关节状态编码。它们各自投影成注意力层能比较的向量。为看清计算，下面把可复用的条件记成含 <code>Nₚ</code> 个位置的前缀。</li>
-          <li><strong>按相关性分配权重。</strong> 假设某个动作查询对“杯沿”和“桌面”的缩放后分数为 2 和 0，softmax 给出的权重约为 0.881 与 0.119。于是读出的特征更受杯沿影响。这里的数字只用于手算，注意力权重也不能单独证明模型理解了避障。</li>
-          <li><strong>复用不变的计算。</strong> 在 <a href="https://arxiv.org/html/2410.24164v1">π₀</a> 中，图文和机器人状态、动作使用不同的权重。若注意力掩码保证前缀不读取正在更新的动作，同一观测下可以逐层缓存前缀的键与值。每次积分仍要更新动作之间的注意力。新图像到来时，受影响的缓存必须重算。下式只展示单头读取前缀的部分。</li>
+          <li><strong>统一多模态表示。</strong> 视觉编码器把图像切成 patch 序列，分词器把指令编成词元，状态投影层把当前关节角映入同一隐空间。这些在一次推理周期内保持不变的条件拼成长度为 <code>N<sub>p</sub></code> 的前缀序列，供后续动作查询读取。</li>
+          <li><strong>用交叉注意力按需检索场景。</strong> 动作块里的每一拍都会发出查询向量，与前缀里每个图像块和词元的键向量做点积打分，再经 softmax 聚合成加权特征。这样一来，靠近水杯的动作步可以自然聚焦到杯沿区域，靠近目标的动作步则转向抓取点。</li>
+          <li><strong>冻结 Prefix KV-Cache，把昂贵的 VLM 算力只花一次。</strong> 连续流匹配在推理时需要迭代积分 <code>K</code> 步；如果每步都重跑一遍数十亿参数的视觉语言主干，控制频率会被直接拖垮。在 <a href="https://arxiv.org/html/2410.24164v1" target="_blank" rel="noopener">π₀</a> 这类双专家架构中，注意力掩码禁止前缀回看正在去噪的动作草稿，因此每个观测周期只需做一次主干前向，把各层前缀的键与值缓存为 <code>(K<sub>p</sub>, V<sub>p</sub>)</code>；轻量级动作专家在随后的 <code>K</code> 次积分里只更新动作查询与缓存之间的交叉注意力，直到新一帧图像到达才刷新缓存。</li>
         </ol>
 
         <div class="math-box">
@@ -127,14 +127,13 @@
 
         <p>拿到条件特征 <code>c = (I<sub>t</sub>, ℓ, q<sub>t</sub>)</code> 后，为什么不能直接接一个 MLP 用均方误差（<code>MSE</code>）回归未来 <code>H</code> 步动作块 <code>A ∈ ℝ<sup>H×d<sub>a</sub></sup></code>？考虑一个最朴素的<strong>双峰绕障</strong>场景：机械臂末端要从 <code>(0.0, 0.0) m</code> 伸向 <code>(0.40, 0.0) m</code>，正中间 <code>(0.20, 0.0) m</code> 放着一个半径 <code>r<sub>obs</sub> = 70 mm</code> 的水杯。人类遥操作示范里，一半轨迹从上方绕行（<code>+115 mm</code>），一半从下方绕行（<code>−115 mm</code>）。</p>
 
-        <p><strong>为什么预测均值会撞杯子？</strong> 固定观测和指令，记条件均值为 <code>μ = 𝔼[A | c]</code>。把预测误差拆成示范相对均值的偏差和均值相对预测的偏差。前一项条件均值为零，交叉项消失，剩下 <code>𝔼[‖A − μ‖² | c] + ‖μ − ŷ‖²</code>。所以直接最小化单一确定性输出的均方误差，最优预测是 μ。对称绕行的横向分量刚好抵消。</p>
-        <p>直线经过杯心，连续路径的最小净距是 <code>−70 mm</code>。脚本只检测均匀分布的 20 个路点，最近的两个点距杯心仍有 <code>0.20 / 19 ≈ 0.01053 m</code>，因此记录为 <code>−59.47 mm</code>。若指令已指定“从上方绕”，同一条件下的双峰假设就可能不成立。</p>
+        <p><strong>MSE 回归撞杯子并不是模型“没学会”，恰恰相反，这是它把损失函数优化到极致后的必然宿命。</strong> 固定观测与指令，记示范动作的条件均值为 <code>μ = 𝔼[A | c]</code>。对任意单一确定性预测 <code>ŷ</code>，把误差按 <code>A − ŷ = (A − μ) + (μ − ŷ)</code> 展开：由于第一项的条件均值为零，交叉项严格消去，总均方误差立刻拆成 <code>𝔼[‖A − μ‖<sup>2</sup> | c] + ‖μ − ŷ‖<sup>2</sup></code>。第一项是数据本身的多峰方差，模型动不了；要让损失最小，网络唯一能做的就是把 <code>ŷ</code> 死死压在条件均值 <code>μ</code> 上。当上下两条对称绕行轨迹的横向分量相互抵消，均值就落成了穿过杯心的直线——一个数学上全局最优、物理上却必然撞碎水杯的幽灵解。</p>
 
-        <p>为保留多峰分布并兼顾 <code>50 Hz</code> 高频平滑性，主流 VLA 的动作表示分化出三条路线：</p>
+        <p>为了在 <code>50 Hz</code> 高频控制下既保留多峰分布又维持轨迹平滑，主流 VLA 的动作表示分化出三条路线：</p>
         <ul>
-          <li><strong>1. 逐维 256-bin 均匀离散化（如早期 RT-2 / OpenVLA）</strong>：用交叉熵分类建模多峰，但 <code>50 Hz</code> 连续轨迹相邻帧高度冗余，自回归逐维解码吞吐慢且存在量化台阶抖动。</li>
-          <li><strong>2. 频域压缩词元化（<code>FAST</code>，<a href="https://arxiv.org/abs/2501.09747" target="_blank" rel="noopener">arXiv:2501.09747</a>）</strong>：平滑动作块的能量高度集中在低频。用正交离散余弦变换（<code>DCT-II</code>）将动作变换到频域，缩放、取整后再做字节对编码（BPE）。为单独观察能量分布，脚本只做截断和重建。50 个关节角样本只留 6 个系数，保留了 99.38% 的能量，但最大角误差仍有 0.0821 rad，约 4.7°。留 12 个才降至 0.0255 rad。系数数量比不能当作 FAST 实际的词元压缩率。</li>
-          <li><strong>3. 连续扩散 / 条件流匹配（<code>Diffusion Policy</code> <a href="https://arxiv.org/abs/2303.04137" target="_blank" rel="noopener">arXiv:2303.04137</a>，<code>π<sub>0</sub></code> <a href="https://arxiv.org/abs/2410.24164" target="_blank" rel="noopener">arXiv:2410.24164</a>）</strong>：前者迭代去噪，后者在这里学习一个把随机初值送往示范分布的速度场。它们都可以生成不同的连续动作，是否满足约束还需另行检查。</li>
+          <li><strong>1. 逐维 256-bin 均匀离散化（早期 RT-2 / OpenVLA）</strong>：把连续动作量化到离散桶里，借交叉熵分类表达多峰分布。但 <code>50 Hz</code> 轨迹相邻帧高度冗余，自回归逐维吐词元不仅吞吐偏慢，还容易引入量化台阶抖动。</li>
+          <li><strong>2. 频域压缩词元化（<code>FAST</code>，<a href="https://arxiv.org/abs/2501.09747" target="_blank" rel="noopener">arXiv:2501.09747</a>）</strong>：平滑动作的能量高度集中在低频，因此先对动作块做正交离散余弦变换（<code>DCT-II</code>），再经缩放、取整与 BPE 合并成紧凑词元。不过高能量占比并不自动等于逐拍高精度：对一段 <code>50</code> 步平滑关节轨迹，仅保留前 <code>6</code> 个系数就已锁住 <code>99.4%</code> 的总能量，但最大角误差仍有 <code>4.7°</code>（<code>0.082 rad</code>）；保留到 <code>12</code> 个系数后，峰值误差才压低至 <code>1.5°</code>（<code>0.026 rad</code>）。</li>
+          <li><strong>3. 连续扩散与条件流匹配（<code>Diffusion Policy</code> <a href="https://arxiv.org/abs/2303.04137" target="_blank" rel="noopener">arXiv:2303.04137</a>，<code>π<sub>0</sub></code> <a href="https://arxiv.org/abs/2410.24164" target="_blank" rel="noopener">arXiv:2410.24164</a>）</strong>：彻底跳出离散量化，前者迭代去噪，后者直接学习把随机噪声搬运到示范分布的速度场，从而在高维连续空间里生成平滑且互不平均的多峰动作块。</li>
         </ul>
 
         <div class="math-box">
@@ -154,8 +153,8 @@
         </div>
         <p class="where-line"><strong>符号说明：</strong> <code>q ∈ ℝ<sup>H</sup></code> 为单关节动作块轨迹，<code>D ∈ ℝ<sup>H×H</sup></code> 为正交 DCT-II 变换矩阵（<code>D<sup>T</sup> D = I</code>），<code>C</code> 为频域系数向量，<code>q̂<sub>k</sub></code> 为仅保留前 <code>k</code> 个低频系数重构的轨迹，截断平方误差精确等于被丢弃高频系数的平方和。</p>
         <details class="fold">
-          <summary>保留频域能量为何仍会丢掉动作细节？</summary>
-          <p>把系数向量从第 k 项起置零，记为 <code>C′</code>。由于正交变换保持长度，<code>‖Dᵀ(C − C′)‖² = ‖C − C′‖²</code>。右边把所有时刻的误差汇总了，不能说明夹爪闭合那一拍的误差有多小。脚本以 50 Hz 采样 <code>q(t) = 0.35 sin(2π × 0.8t) + 0.08 sin(2π × 2.1t)</code>，单位为弧度。替换成带突变的序列时需要重新检查峰值误差。</p>
+          <summary>保留 99.4% 的频域能量，为何峰值误差仍有 4.7°？</summary>
+          <p>把系数向量从第 <code>k</code> 项起置零记为 <code>C′</code>。正交变换保持欧氏范数不变，因此时域平方误差 <code>‖D<sup>T</sup>(C − C′)‖<sup>2</sup></code> 精确等于被丢弃高频系数的平方和 <code>‖C − C′‖<sup>2</sup></code>。这个总和衡量的是整段轨迹的均方能量，却无法约束单一时刻的峰值偏差——一旦轨迹在夹爪闭合或触碰瞬间出现高频转折，被截断的少量高频分量就会直接表现为局部过冲。</p>
         </details>
       </section>
 
@@ -163,7 +162,7 @@
       <section class="card" id="sec-cfm">
         <h2>3. 条件流匹配（CFM）：速度场手算与等价证明</h2>
 
-        <p>同样用平方误差训练，为什么<a href="https://arxiv.org/abs/2210.02747">条件流匹配</a>能给出不同路线？关键在于网络每次还看到了一个随机的动作草稿和当前进度。把整条轨迹看成高维空间里的一个点。不同初始点沿同一速度场移动，可以抵达不同的终点。这里的“时间” <code>τ</code> 表示生成进度，和机械臂运动的秒数分开计量。</p>
+        <p>同样是用平方误差训练，<a href="https://arxiv.org/abs/2210.02747" target="_blank" rel="noopener">条件流匹配（CFM）</a>凭什么就能躲开“求平均撞杯子”的陷阱？奥秘在于输入多了一张随机的动作草稿 <code>A<sub>τ</sub></code> 和当前生成进度 <code>τ ∈ [0, 1]</code>（无量纲，与物理秒数无关）。把整条轨迹看作高维空间里的一颗粒子：只要初始噪声落在不同位置，粒子就会沿着同一个速度场流向不同的吸引盆，各自滑入“上绕”或“下绕”两条互不干扰的通道。</p>
 
         <p>给定一条真实示范动作块 <code>A<sub>1</sub></code> 与随机噪声 <code>A<sub>0</sub></code>，最简直线输运路径定义为 <code>A<sub>τ</sub> = (1 − τ) A<sub>0</sub> + τ A<sub>1</sub></code>，其瞬时目标速度恒为 <code>A<sub>1</sub> − A<sub>0</sub></code>。训练时直接回归这条条件速度，构成<strong>CFM 损失</strong>；而它之所以在理论上严格等价于拟合真实的边际多峰速度场 <code>u<sub>τ</sub>(A<sub>τ</sub>) = 𝔼[A<sub>1</sub> − A<sub>0</sub> | A<sub>τ</sub>, τ, c]</code>，是因为两者关于参数 <code>θ</code> 的梯度完全相等：</p>
 
@@ -198,17 +197,16 @@
         <p class="where-line"><strong>符号与直觉：</strong> <code>τ ∼ 𝒰[0, 1]</code>，<code>A<sub>τ</sub> = (1 − τ) A<sub>0</sub> + τ A<sub>1</sub></code>，<code>v<sub>θ</sub></code> 为动作专家网络，<code>u<sub>τ</sub>(A<sub>τ</sub>) := 𝔼[A<sub>1</sub> − A<sub>0</sub> | A<sub>τ</sub>, τ, c]</code> 为通常未知的理想边际速度场，<code>ℒ<sub>FM</sub>(θ) := 𝔼[‖v<sub>θ</sub> − u<sub>τ</sub>‖<sup>2</sup>]</code>。在 <code>‖v<sub>θ</sub> − (A<sub>1</sub> − A<sub>0</sub>)‖<sup>2</sup></code> 中插入 <code>± u<sub>τ</sub></code> 展开，交叉项因全期望定律 <code>𝔼[(v<sub>θ</sub> − u<sub>τ</sub>)<sup>T</sup> (u<sub>τ</sub> − (A<sub>1</sub> − A<sub>0</sub>)) | A<sub>τ</sub>, τ, c] = 0</code> 恒为零，余项与参数 <code>θ</code> 无关，故两目标梯度严格一致。</p>
 
         <div class="trace-box">
-          <div class="trace-title">一维单点示例手算 · 无量纲流时间 τ = 0.5 时速度场如何将偏上水滴推向上绕障通道</div>
-          <p style="margin:0;">先用<strong>一维单点示例</strong>直观感受速度场方向（注意流时间 <code>τ ∈ [0, 1]</code> 无量纲，速度量纲为 <code>m / 单位 τ</code>）：考察上下对称双峰 <code>μ<sub>±</sub> = ±115 mm</code>（标准差 <code>σ = 12 mm</code>，按 <code>0.10 m</code> 归一化为 <code>±1.15, σ̃ = 0.12</code>）。在 <code>τ = 0.5</code> 时，每个分量的条件方差 <code>σ<sub>τ</sub><sup>2</sup> = (1 − 0.5)<sup>2</sup> + (0.5 × 0.12)<sup>2</sup> = 0.2536</code>。若此时水滴略微偏上位于 <code>y<sub>0.5</sub> = +20.0 mm</code>（归一化 <code>+0.20</code>），它距上模态中心 <code>+0.575</code> 更近，贝叶斯后验权重立刻向高处倾斜至 <strong><code>w<sub>+</sub> = 0.7124</code></strong>（下模态 <code>0.2876</code>），条件期望落点拉升至 <strong><code>𝔼[y<sub>1</sub> | y<sub>0.5</sub>] = +48.7 mm</code></strong>，由此给出向上的瞬时速度 <strong><code>u<sub>0.5</sub> = (48.7 − 20.0) / (1 − 0.5) = +57.4 mm / 单位 τ (+0.057 m / 单位 τ)</code></strong>。此时仍有两种可能，下一次积分还会重新计算权重。</p>
+          <div class="trace-title">一维中点手算 · 流时间 τ = 0.5 时，速度场如何把偏上粒子推向上绕通道</div>
+          <p style="margin:0;">把绕障轨迹压到中点纵坐标这一维，对称双峰分别位于 <code>±115 mm</code>、标准差 <code>12 mm</code>。以 <code>0.10 m</code> 为单位无量纲化后，两模态中心为 <code>±1.15</code>、标准差 <code>0.12</code>。行至半程 <code>τ = 0.5</code> 时，每个模态的条件方差为 <code>σ<sub>τ</sub><sup>2</sup> = 0.5<sup>2</sup> + (0.5 × 0.12)<sup>2</sup> = 0.2536</code>。若此刻粒子略微偏上处于 <code>y<sub>0.5</sub> = +20 mm</code>（归一化 <code>+0.20</code>），它离上模态中心 <code>+0.575</code> 更近，贝叶斯后验权重立刻向高处倾斜至 <strong><code>w<sub>+</sub> = 0.71</code></strong>，条件期望落点被拉升到 <strong><code>+48.7 mm</code></strong>。由此算出的瞬时流速为 <strong><code>u<sub>0.5</sub> = (48.7 − 20.0) / 0.5 = +57.4 mm / 单位 τ</code></strong>——只要最初随机落点偏离中轴一丝，速度场就会在后续积分里不断放大这份偏向，把粒子果断送入上绕通道。</p>
         </div>
         <details class="fold">
-          <summary>从 0.7124 的后验权重算到 20 个路点的联合速度</summary>
-          <p>上、下两类先验各占一半。在归一化坐标中，给定某一类，其终点均值为 m，标准差为 0.12。对独立初始噪声作直线插值后，类内方差 <code>D = (1 − τ)² + (0.12τ)²</code>。在手算点，两类的对数似然差是 <code>[(0.20 + 0.575)² − (0.20 − 0.575)²] / (2 × 0.2536) ≈ 0.907</code>。上方权重为 <code>1 / (1 + exp(−0.907)) ≈ 0.7124</code>。</p>
-          <p>同一类内部，终点与当前点的协方差为 <code>τ × 0.12²</code>。按高斯条件均值公式，终点估计为 <code>m + (τ × 0.12² / D)(y − τm)</code>。将两类估计按后验权重相加，再减去 y、除以 <code>1 − τ</code>，得到当前流速。欧拉积分每步只在 <code>τ &lt; 1</code> 时查询它。</p>
-          <p>在整条轨迹上，纵坐标均值改为 <code>mᵢ = ±1.15 sin(πi/19)</code>，横坐标固定为 <code>0.40i/19</code> 米，i 从 0 到 19。把上式中的距离平方换成 20 维平方和，每条轨迹共享一个上绕概率。这样所有路点共同选择绕行方向。这里直接使用已知分布的解析速度场，没有训练视觉模型。</p>
+          <summary>从后验权重 0.71 算到 20 个路点的联合速度场</summary>
+          <p>上下两类先验各占一半。在归一化坐标下，给定某一类终点均值 <code>m</code> 与标准差 <code>0.12</code>，对独立初始噪声做直线插值后，类内方差为 <code>D = (1 − τ)<sup>2</sup> + (0.12 τ)<sup>2</sup></code>。在手算点 <code>y = +0.20</code> 处，两类的对数似然差为 <code>[(0.20 + 0.575)<sup>2</sup> − (0.20 − 0.575)<sup>2</sup>] / (2 × 0.2536) ≈ 0.907</code>，经 sigmoid 即得上方权重 <code>1 / (1 + e<sup>−0.907</sup>) ≈ 0.7124</code>。</p>
+          <p>同一类内部，终点与当前点的协方差为 <code>0.12<sup>2</sup> τ</code>，由高斯条件均值可得类内终点估计 <code>m + (0.12<sup>2</sup> τ / D)(y − τ m)</code>。将两类估计按后验权重加权后减去 <code>y</code>、再除以 <code>1 − τ</code>，便得到解析边际流速；推广到整条 20 路点轨迹时，只需把标量距离平方替换为 20 维平方和，让所有路点共享同一个绕行后验概率，从而协同转向同一侧。</p>
         </details>
 
-        <p>用同一批 400 个随机初值（种子 42）分别积分。若只走一步，独立噪声下 <code>A₀ + u₀(A₀) = 𝔼[A₁ | c]</code>，又回到了直线，400 条都与杯子相交。两步时有 73 条碰撞（18.25%）。四步和十步各有 0 条碰撞，按每条轨迹最近路点计算的平均净距分别为 39.14 与 35.10 毫米，最小值分别为 13.64 与 16.05 毫米。增加步数没有单调增加平均净距，有限样本也无法保证新轨迹安全。</p>
+        <p>把同一批 <code>400</code> 个随机初值送入解析速度场做欧拉积分，步数 <code>K</code> 的分流效果立竿见影：若只走 <code>K = 1</code> 步，独立噪声下 <code>A<sub>0</sub> + u<sub>0</sub>(A<sub>0</sub>) = 𝔼[A<sub>1</sub> | c]</code> 会原封不动退回 MSE 直线，<code>400</code> 条轨迹全部穿杯；走到 <code>K = 2</code> 步时，碰撞率骤降至 <code>18.3%</code>（73 条）；而 <code>K = 4</code> 与 <code>K = 10</code> 步均实现 <strong><code>0%</code> 碰撞</strong>，平均最近净距分别保持在 <code>39.1 mm</code> 与 <code>35.1 mm</code>（最小净距均超过 <code>13 mm</code>）。</p>
 
         <div class="plot-wrap">
           <svg class="plot-svg" style="min-width:435px;max-width:560px;margin:0 auto;" viewBox="0 0 460 352" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="双峰绕障教学仿真：K=1退化为MSE穿障与K=4条件流匹配上下分流">
@@ -255,7 +253,7 @@
   <text x="49" y="92" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">+0.1</text>
   <text x="240" y="344" text-anchor="middle" font-size="11.2" fill="var(--muted)">400 次独立采样 · 20 个离散路点判碰 · 解析 CFM 速度场 (K=4 示前 24 条)</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 1 · 2D 双峰绕障解析 CFM 教学仿真（<code>M = 400</code> 次独立采样，仅在 <code>20</code> 个离散路点判碰，障碍半径 <code>70 mm</code>）。</strong> <code>K = 1</code>（红）退化为条件期望正面穿障；<code>K = 4</code>（蓝，展示前 24 条）沿解析边际速度场向上下两侧分流（20 路点 <code>0.0%</code> 碰撞）。</div>
+          <div class="plot-caption"><strong>Fig. 1 · 2D 双峰绕障解析 CFM 仿真（<code>M = 400</code> 次采样，障碍半径 <code>70 mm</code>）。</strong> <code>K = 1</code>（红）退化为条件期望正面穿障；<code>K = 4</code>（蓝，示前 24 条）沿边际速度场向上下两侧分流，碰撞率归零。</div>
         </div>
       </section>
 
@@ -263,9 +261,9 @@
       <section class="card" id="sec-rtc">
         <h2>4. 延迟下的在线执行：实时动作块衔接（RTC）</h2>
 
-        <p>假设控制器每 20 毫秒读取一条指令，生成新的一块要 180 毫秒。若计划在第 16 拍切换，就要在第 7 拍发起推理。等到结果返回，观测已经过去 9 拍。即便两条轨迹各自很平滑，接缝处仍可能出现跳变。</p>
+        <p>模型终于能生成多峰连续轨迹了，但搬上真机还会撞上一道躲不开的时间墙：底层控制器每 <code>20 ms</code>（50 Hz）要吃一条指令，而云端或机载 GPU 跑完一次大模型推理往往需要 <code>180 ms</code>，整整占掉 <code>d = 9</code> 个控制拍。若计划在第 16 拍切换新动作块，推理就必须在第 7 拍提前触发；等新块算完返回时，它所依赖的画面已经是 <code>180 ms</code> 前的旧观测，新旧两块在接缝处天然存在位置漂移。</p>
 
-        <p>如果直接<strong>同步阻塞</strong>（算完再动），假设每个周期都重复“执行 <code>s = 16</code> 拍 + 等待推理 <code>d = 9</code> 拍”，机械臂周期有效运动占空比将跌至 <code>16 / (16 + 9) = 64.0%</code>；如果<strong>异步硬切</strong>（新块一到立刻切过去），<code>+28 mm</code> 的轨迹偏移会转化为 <strong><code>7009 m/s<sup>3</sup></code> 的剧烈加加速度（Jerk）冲击</strong>，这个量来自位置指令的三阶差分，无法从中直接推断电机电流。<strong>Real-Time Chunking（RTC，<a href="https://arxiv.org/abs/2506.07339" target="_blank" rel="noopener">arXiv:2506.07339</a>）</strong>在原论文中是通过流匹配去噪采样内部的 <code>ΠGDM</code> 伪逆引导，在<strong>生成过程中</strong>将新块前缀软对齐至旧块已承诺轨迹；为在无需训练神经网络的前提下直观演示“软掩码平滑过渡 vs 同步阻塞/硬切”的动力学差异，下方采用<strong>输出轨迹显式软掩码加权作为教学类比</strong>（非原论文生成期引导实现，非真机实测）：</p>
+        <p>面对这段延迟，两种朴素做法都会立刻翻车：选择<strong>同步阻塞</strong>（停下来等算完再动），机械臂每执行 <code>16</code> 拍就要原地发呆 <code>9</code> 拍，有效占空比跌至 <code>64%</code>，动作一顿一顿；改用<strong>异步硬切</strong>（新块一到立刻切过去），<code>28 mm</code> 的轨迹漂移会在单拍内引爆高达 <strong><code>7009 m/s<sup>3</sup></code></strong> 的离散加加速度（Jerk）冲击。<strong>Real-Time Chunking（RTC，<a href="https://arxiv.org/abs/2506.07339" target="_blank" rel="noopener">arXiv:2506.07339</a>）</strong>的破局思路，是在流匹配去噪采样内部引入 <code>ΠGDM</code> 伪逆引导，把旧块已经承诺执行的前缀当作修复条件，让新块在生成阶段就顺着旧轨迹自然生长出来。为了直观对比“前缀软衰减权重”对跨块冲击的抑制效果，下方先在输出轨迹空间用同一套指数衰减软掩码 <code>W<sub>j</sub></code> 演示平滑过渡；也正因为纯输出混合无法化解“一块左绕、一块右绕”的拓扑冲突，真正的 RTC 才必须把前缀引导前移到去噪分布内部：</p>
 
         <div class="math-box">
           <div class="eq-label"><span>RTC 重叠窗口指数衰减前缀软掩码权重与平滑衔接</span><span>RTC Soft-Mask Prefix Blending</span></div>
@@ -284,9 +282,8 @@
         </div>
         <p class="where-line"><strong>符号说明：</strong> <code>H</code> 为动作块长度（本例 <code>25</code> 拍），<code>s</code> 为执行步长（<code>16</code> 拍），<code>j ∈ {0, …, H − s − 1}</code> 为重叠过渡索引，<code>W<sub>j</sub> ∈ (0, 1]</code> 从 1 单调衰减，窗口结束后置零，<code>p<sup>(old)</sup>, p<sup>(new)</sup>, p<sub>exec</sub></code> 分别为旧块、新块与实际下发指令。</p>
         <details class="fold">
-          <summary>把 28 毫米偏移换算成离散冲击，如何复算？</summary>
-          <p>旧轨迹取 <code>p(t) = 0.25[1 − cos(2π × 0.55t)]</code> 米，新轨迹整体抬高 0.028 米。自然运动从 0.30 到 0.32 秒已走了 15.16 毫米，硬切又叠加了 28 毫米。同步方案在第 16 至 24 拍保持旧位置，之后从新块第 16 拍继续。软过渡则在第 16 至 24 拍按同一时刻对齐两条轨迹。</p>
-          <p>取连续四拍位置，按 <code>(p₃ − 3p₂ + 3p₁ − p₀) / 0.02³</code> 计算离散加加速度，再取整段绝对值的最大值。平滑只减小了本例的跳变。若两块分别从杯子两侧绕行，逐点混合可能再次穿杯，执行前仍需检查整条路径和关节限制。</p>
+          <summary>28 mm 接缝漂移如何换算出 7009 m/s³ 离散 Jerk？</summary>
+          <p>旧轨迹取 <code>p(t) = 0.25[1 − cos(2π × 0.55t)]</code> m，新轨迹整体抬高 <code>28 mm</code>。从 <code>0.30 s</code> 到 <code>0.32 s</code> 的自然位移为 <code>15.2 mm</code>，异步硬切再叠加 <code>28 mm</code> 偏移，单拍跳变高达 <code>43.2 mm</code>；按四点三阶差分 <code>(p<sub>3</sub> − 3p<sub>2</sub> + 3p<sub>1</sub> − p<sub>0</sub>) / 0.02<sup>3</sup></code> 计算整段最大离散加加速度，硬切峰值达 <code>7009 m/s<sup>3</sup></code>，而同步阻塞因原地停顿再突然起跳甚至冲到 <code>8829 m/s<sup>3</sup></code>。施加 9 拍指数软掩码过渡后，单拍最大位移压至 <code>23.0 mm</code>，峰值 Jerk 降幅达 <code>6.4×</code>。</p>
         </details>
 
         <div class="plot-wrap">
@@ -311,7 +308,7 @@
   <text x="49" y="69" text-anchor="end" font-family="var(--font-mono)" font-size="11.4" fill="var(--muted)">0.50</text>
   <text x="240" y="244" text-anchor="middle" font-size="11.2" fill="var(--muted)">输出轨迹软加权教学类比 (+28mm 偏移) · 峰值 Jerk 较硬切降低 6.4×</text>
 </svg>
-          <div class="plot-caption"><strong>Fig. 2 · <code>50 Hz</code> 动作块在 <code>d = 9</code>（<code>180 ms</code>）延迟下的输出轨迹软加权教学类比仿真（非真机实验）。</strong> 同步阻塞（灰虚线）原地停顿 <code>180 ms</code>（假设周期重复时占空比 <code>16 / 25 = 64.0%</code>，峰值 Jerk <code>8828.7 m/s<sup>3</sup></code>）；异步硬切（红）在 <code>t = 0.32 s</code> 产生 <code>43.16 mm</code> 单步跳变（峰值 Jerk <code>7009.1 m/s<sup>3</sup></code>）；输出轨迹软掩码过渡（蓝）将单步最大位移降至 <code>22.95 mm</code>、峰值 Jerk 降低 <code>6.4×</code> 至 <code>1092.8 m/s<sup>3</sup></code>。</div>
+          <div class="plot-caption"><strong>Fig. 2 · <code>50 Hz</code> 动作块在 <code>180 ms</code> 延迟下的三种衔接对比。</strong> 同步阻塞（灰虚线）原地停顿 <code>180 ms</code>，占空比跌至 <code>64%</code>；异步硬切（红）在切换拍产生 <code>43.2 mm</code> 单步跳变（峰值 Jerk <code>7009 m/s<sup>3</sup></code>）；指数软掩码过渡（蓝）将单步最大位移压至 <code>23.0 mm</code>，峰值 Jerk 降低 <code>6.4×</code> 至 <code>1093 m/s<sup>3</sup></code>。</div>
         </div>
 
         <div class="code-wrap">
@@ -333,10 +330,10 @@ for j in range(H - s_exec):
         </div>
 
         <details class="fold">
-          <summary>证据溯源、一手文献与核验边界（教学仿真 vs 论文原述严格区分）</summary>
+          <summary>复现脚本、仿真口径与一手文献</summary>
           <ul>
-            <li><strong>本机合成教学仿真（非真机实验）</strong>：归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_vla_guide.py" target="_blank" rel="noopener"><code>scripts/reproduce_vla_guide.py</code></a>（运行命令：<code>python3 scripts/reproduce_vla_guide.py</code>）可一键复现第 2–4 章全部教学仿真数值（<code>M = 400</code> 双峰绕障 <code>K = 1/2/4/10</code> 碰撞率与净距、<code>τ = 0.5</code> 中点手算、<code>H = 50</code> DCT-II 能量占比、<code>d = 9</code> 延迟下三种块衔接单步跳变与峰值 Jerk）。页面内联 SVG 基于脚本输出数组绘制，非脚本直接导出；所有仿真数据仅用于隔离并验证数学机制，<strong>绝不等同于真机机械臂实测指标</strong>。</li>
-            <li><strong>一手核心文献指针</strong>：
+            <li><strong>本机合成仿真与离散化口径（非真机实测）</strong>：归档脚本 <a href="https://github.com/Liuwuhuo/Liuwuhuo.github.io/blob/main/scripts/reproduce_vla_guide.py" target="_blank" rel="noopener"><code>scripts/reproduce_vla_guide.py</code></a>（<code>python3 scripts/reproduce_vla_guide.py</code>）可一键复现全文数值：第 2 章 DCT-II 截断测试取 <code>50 Hz</code> 采样信号 <code>q(t) = 0.35 sin(2π×0.8t) + 0.08 sin(2π×2.1t)</code>，仅作频域能量截断对照，不等同于 FAST 的 BPE 实际词元压缩率；第 3 章双峰绕障直接使用解析边际速度场（无视觉网络训练，随机种子 <code>42</code>，<code>M = 400</code> 次采样），在 <code>20</code> 个均匀离散路点判碰（连续直线穿杯最小净距 <code>−70 mm</code>，离散路点记录为 <code>−59.47 mm</code>；<code>K = 4/10</code> 平均净距 <code>39.14 / 35.10 mm</code>，最小净距 <code>13.64 / 16.05 mm</code>），有限样本零碰撞不代表新轨迹绝对安全；第 4 章 Jerk 为位置指令三阶差分，仅刻画指令平滑度而非电机电流。页面内联 SVG 基于脚本输出绘制。</li>
+            <li><strong>一手核心文献</strong>：
               <a href="https://arxiv.org/abs/2210.02747" target="_blank" rel="noopener">Flow Matching (Lipman et al., 2022)</a>；
               <a href="https://arxiv.org/abs/2303.04137" target="_blank" rel="noopener">Diffusion Policy (Chi et al., 2023)</a>；
               <a href="https://arxiv.org/abs/2410.24164" target="_blank" rel="noopener">π₀ (Black et al., 2024)</a>；
@@ -345,7 +342,7 @@ for j in range(H - s_exec):
               <a href="https://arxiv.org/abs/2506.07339" target="_blank" rel="noopener">Real-Time Chunking / RTC (Black et al., 2025)</a>；
               <a href="https://arxiv.org/abs/2511.14759" target="_blank" rel="noopener">π*₀.₆ / RECAP (Physical Intelligence, 2025)</a>。
             </li>
-            <li><strong>边界说明</strong>：第 4 章教学仿真采用显式软掩码混合演示过渡效果，原论文 RTC（<code>arXiv:2506.07339</code>）在去噪采样内部结合 <code>ΠGDM</code> 伪逆引导与向量–雅可比积实现推理时前缀修复（Inpainting），不需重新训练模型但引入单步反向传播开销。</li>
+            <li><strong>RTC 算法边界</strong>：第 4 章曲线采用输出空间显式软掩码混合演示过渡机制，原论文 RTC（<code>arXiv:2506.07339</code>）在流匹配去噪内部结合 <code>ΠGDM</code> 伪逆引导与向量-雅可比积实现前缀修复（Inpainting），无需重训模型但引入单步反向传播开销；若两块落入不同绕行模态，纯输出混合仍可能穿障，真机部署须配合底层关节限位与碰撞检查。</li>
           </ul>
         </details>
       </section>
