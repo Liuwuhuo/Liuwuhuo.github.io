@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SADL 深度解读：从 JEPA 表征塌缩直觉、PyTorch 数值验算到 zju3dv/SADL 源码审计</title>
+  <meta name="note-title" content="SADL 深度解读：从 JEPA 表征塌缩直觉、PyTorch 数值验算到 zju3dv/SADL 源码审计" />
+  <meta name="description" content="面向跨方向工程师的 SADL (arXiv:2611.21596) 深度技术精讲：补齐 JEPA / LeJEPA / BatchNorm 零空间直觉，完整呈现 N=64, d=4 PyTorch 数值验算、Eq.1–11 与 Prop.1 逐步推导、近塌缩续训非单调性分析，以及 zju3dv/SADL @45dc31a 源码逐行审计与 Paper-vs-Code 差异表。" />
+  <meta name="category" content="world-model" />
+  <meta name="archetype" content="paper" />
+  <meta name="tags" content="Tutorial, SADL, JEPA, LeJEPA, World Model, CCA, Representation Collapse, PyTorch" />
+  <meta name="date" content="2026-12-14" />
+  <meta name="arxiv" content="2611.21596" />
+  <meta name="venue" content="深度解读 · 配套源码走读 @ 45dc31a" />
+  <meta name="edition" content="deep" />
+  <meta name="parent-note" content="notes/world-model/sadl.html" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="sadl.html">← 切换至精华提炼</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2611.21596" target="_blank" rel="noopener">arXiv:2611.21596</a>
+        <a class="chip-btn" href="https://github.com/zju3dv/SADL" target="_blank" rel="noopener">GitHub</a>
+        <a class="chip-btn" href="https://zju3dv.github.io/SADL/" target="_blank" rel="noopener">Project Page</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">精讲目录</div>
+      <ul>
+        <li><a href="#sec-prereq">0. 前置背景与路线定位</a></li>
+        <li><a href="#sec-worked">1. BN 零空间与 PyTorch 手算</a></li>
+        <li><a href="#sec-bottleneck">2. 双供给缺陷与瓶颈切换</a></li>
+        <li><a href="#sec-math">3. 张量契约与逐步数学推导</a></li>
+        <li><a href="#sec-exp">4. 全景实验、近塌缩补救与开销</a></li>
+        <li><a href="#sec-code">5. 官方源码走读与 Paper-vs-Code</a></li>
+        <li><a href="#sec-redteam">6. 红队边界与 JEPA 谱系定位</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">深度解读</span>
+          <span class="badge badge-green">arXiv:2611.21596 · ZJU CAD&amp;CG / RoboParty / AIR</span>
+          <span class="badge badge-muted">PyTorch 实跑数值验算</span>
+          <span class="badge badge-muted">源码审计 @ 45dc31a</span>
+        </div>
+        <h1>SADL 深度解读：为什么 BatchNorm 投影头会让 JEPA 编码器失血，以及需求-供给几何如何修复它</h1>
+        <p class="subtitle">本文面向此前未深度接触过 JEPA 与自监督表征几何的工程读者：先用 5 分钟补齐 JEPA、表征塌缩、SIGReg 与 BatchNorm 零空间直觉；再用一个可直接复现的 <code>N = 64, d = 4</code> PyTorch 算例手算全部关键现象；最后逐式推导 <code>Eq. (1)–(11)</code> 与 <code>Prop. 1</code>，并对官方仓库 <code>zju3dv/SADL @ 45dc31a</code> 完成逐文件源码审计。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">5.55 × 10⁻²⁹</div>
+            <div class="kpi-lbl">BN 投影头下 D(Z) 在共享均值方向的梯度占比（机器零）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">κ: 256 → 2.14</div>
+            <div class="kpi-lbl">Prop.1 连续流 400 步条件数压缩（能量 e_H 误差 &lt; 0.13%）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">5 项 Diff</div>
+            <div class="kpi-lbl">论文 Eq./Alg. 与 zju3dv/SADL 源码核验差异清单</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">25,396 条记录</div>
+            <div class="kpi-lbl">默认 λ_S=0.01 下 k_exc 100% 为活跃最小割瓶颈</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 0 -->
+      <section class="card" id="sec-prereq">
+        <div class="sec-head">
+          <h2>0. 前置背景与跨方向机制映射</h2>
+          <span class="badge badge-muted">JEPA · 表征塌缩 · 投影头解耦</span>
+        </div>
+
+        <h3>0.1 什么是 JEPA？为什么“在潜空间预测未来”天生会塌缩？</h3>
+        <p>做视频预测或机器人世界模型时，传统生成式路线（如像素级扩散/自回归）试图预测下一帧每一个像素的颜色，算力大量浪费在背景纹理、光照噪点等与控制无关的细节上。Yann LeCun 在 2022 年立场论文提出的 <strong>JEPA（Joint Embedding Predictive Architecture，联合嵌入预测架构）</strong> 换了一条路：先用编码器 <code>E_θ</code> 把图像压成紧凑的特征向量，只在这个<strong>抽象潜空间</strong>里根据当前状态和动作去预测下一时刻的特征向量，彻底抛弃像素解码器。</p>
+        <p>但抛弃像素重建代价极大——<strong>表征塌缩（Representation Collapse）</strong>。如果预测损失只要求 <code>‖Ẑ_(t+1) − Z_(t+1)‖²</code> 尽量小，编码器立刻就能找到一个“零误差捷径”：<strong>无论输入什么画面，全部输出同一个常数向量 <code>c</code></strong>。此时预测损失瞬间归零，表征却丢掉了全部世界信息，下游控制与分类直接失效。</p>
+
+        <h3>0.2 四代防塌缩思路演进：从工程启发式到 SADL 的上下游供需解耦</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>代表路线</th>
+                <th>核心防塌缩手段</th>
+                <th>作用位置</th>
+                <th>残余痛点</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>I-JEPA / V-JEPA 2（Meta, 2023–2025）</td>
+                <td>非对称双分支 + 动量教师 EMA + Stop-Gradient（不对称梯度）</td>
+                <td>编码器权重更新动力学</td>
+                <td>依赖精调 EMA 动量衰减、学习率热身与掩码比例，缺乏显式分布目标</td>
+              </tr>
+              <tr>
+                <td>VICReg / MCR²（2020–2022）</td>
+                <td>方差下界 + 协方差去相关 / 编码速率扩展项</td>
+                <td>通常加在投影头 <code>Z</code> 或直接常驻加在 <code>H</code></td>
+                <td>常驻加在 <code>H</code> 上对权重极度敏感（原文 Table 2：MCR² 最差种子跌至 13.3%）</td>
+              </tr>
+              <tr>
+                <td>LeJEPA / SIGReg（Balestriero &amp; LeCun, 2025）</td>
+                <td>用随机 1D 切片特征函数检验（Epps-Pulley）把端点 <code>Z</code> 推向各向同性高斯</td>
+                <td>投影头输出端点 <code>Z</code></td>
+                <td>当投影头含 BatchNorm 时，<code>Z</code> 变健康了但 <code>H</code> 仍困在共享均值低秩陷阱</td>
+              </tr>
+              <tr>
+                <td><strong>SADL（本文, 2026）</strong></td>
+                <td>保留端点正则 <code>D(Z)</code> 定需求 <code>q</code>，在 <code>H</code> 与 <code>H → sg(Z)</code> 上施加单侧最小割供给下界 <code>S</code></td>
+                <td><code>H</code> 源激发 + <code>H → sg(Z)</code> 通道</td>
+                <td>仅当 <code>k &lt; q</code> 介入、满足后自动归零；但精确零空间证明绑定 BN 投影头</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="intuition-box">
+          <div class="intuition-title">物理与工程类比：为什么只检查水龙头出口（Z），查不出上游主管道（H）已堵死？</div>
+          <p style="margin:0;">把编码器 <code>E_θ</code> 看作上游水泵（输出 <code>H</code>），含 BatchNorm 的投影头 <code>P_φ</code> 看作带自动增压减偏置的二次调压阀（输出 <code>Z</code>），端点正则 <code>D(Z)</code> 是装在水龙头出口的压力表。上游水泵 99.99% 的输出都是同一股死水（共享均值 <code>μ_H</code>），只有 0.01% 的微弱脉动（样本差异）。调压阀（BatchNorm）把死水整体扣除、再把那 0.01% 的脉动放大 100 倍，出口压力表（<code>D(Z)</code>）读起来“勉强达标”。更致命的是，因为调压阀会吃掉任何整体偏移，出口传回来的调节命令在“清除死水”这个方向上被完全归零。<strong>SADL 做的事情就是在水泵出口 <code>H</code> 和调压阀通道上各装一块流量计（<code>k_exc</code> 与 <code>k_tr</code>），只要上游供水量低于出口需求 <code>q</code>，就直接给水泵下旁路指令，一旦达标立即松手。</strong></p>
+        </div>
+      </section>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-worked">
+        <div class="sec-head">
+          <h2>1. 核心矛盾解剖与 PyTorch 数值手算验算</h2>
+          <span class="badge badge-muted">N = 64, d = 4 独立复现验证</span>
+        </div>
+
+        <p>为了让抽象的“BN 零空间”“谱均衡动态”“相对岭尺度不可 detach”全部变成可触摸的数字，我们直接在本地用 PyTorch 构造了一个与论文结构同构的微型实验：样本数 <code>N = 64</code>，维度 <code>d_H = d_Z = 4</code>，编码器输出 <code>H = 1 μᵀ + Ū</code> 带有巨大共享均值 <code>μ = [10, 0, 0, 0]</code> 和高度各向异性的微弱中心变化（四个特征值跨度 <code>κ = 256</code>），投影头采用与 LeWM/INTACT 相同的 <code>Linear → BatchNorm1d → Linear</code> 结构。</p>
+
+        <div class="worked-box">
+          <div class="worked-title">PYTORCH 数值算例 1 · BatchNorm 零空间截断与伪健康假象（实跑数据）</div>
+          <p style="margin:0 0 8px;">初始化令编码器变化能量占比 <code>f_H = 0.0001</code>（0.01%，精确复刻论文 Table 1 的 ViT-Tiny 初始状态）：</p>
+          <ul style="margin:0;">
+            <li><strong>前向伪装</strong>：输入 <code>H</code> 几乎所有样本重合（<code>f_H = 0.01%</code>、源激发 <code>k_exc = 0.00039</code>）；但经过 <code>BatchNorm1d</code> 减均值除标准差后，投影头输出 <code>Z</code> 的变化能量占比直接暴涨至 <code>f_Z = 100.0%</code>，通道传输 <code>k_tr = 0.7507</code>。仅观察端点 <code>Z</code> 根本看不出 <code>H</code> 已濒临塌缩。</li>
+            <li><strong>反向梯度归零</strong>：对任意共享均值扰动 <code>ΔH = 1 cᵀ</code>，实测投影头雅可比作用 <code>‖J_P(H)[ΔH]‖_F = 1.35 × 10⁻⁹</code>（受 FP32 舍入限制）；端点正则 <code>D(Z)</code> 回传到 <code>H</code> 的总梯度在共享均值方向上的能量占比为 <code>5.55 × 10⁻²⁹</code>——严格等于机器零。这直接印证论文实测：端点正则与任务损失在共享方向上梯度占比仅 <code>10⁻¹⁰ ~ 10⁻⁹</code>，而 SADL 为 <code>42% ~ 65%</code>。</li>
+          </ul>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">PYTORCH 数值算例 2 · Prop. 1 连续梯度流 400 步演化（能量守恒 + 120× 谱均衡 + 自动关门）</div>
+          <p style="margin:0 0 8px;">从 <code>f_H = 4.00%</code>、共享均值 <code>‖μ_H‖ = 9.798</code>、各向异性条件数 <code>κ = 256.00</code>（相对特征值横跨 256 倍）出发，设端点需求 <code>q = 0.75</code>，仅沿 SADL 梯度 <code>−∇_H S</code> 做 400 步小步长归一化梯度流（模拟连续时间 <code>Ḣ = a ∇_H k_exc</code>）：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>演化阶段</th>
+                  <th>f_H ↑</th>
+                  <th>‖μ_H‖ ↓</th>
+                  <th>e_H（守恒）</th>
+                  <th>条件数 κ ↓</th>
+                  <th>k_exc ↑</th>
+                  <th>惩罚 S</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Step 0（起始退化态）</td>
+                  <td class="num">4.00%</td>
+                  <td class="num">9.798</td>
+                  <td class="num">25.000</td>
+                  <td class="num">256.00</td>
+                  <td class="num">0.1128</td>
+                  <td class="num">3.5879</td>
+                </tr>
+                <tr>
+                  <td>Step 400（收敛终点）</td>
+                  <td class="num best">53.16%</td>
+                  <td class="num best">6.849</td>
+                  <td class="num best">25.032 (+0.1%)</td>
+                  <td class="num best">2.14 (120×↓)</td>
+                  <td class="num best">0.7510</td>
+                  <td class="num best">0.0000 (关门)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p style="margin:6px 0 0;"><strong>关键观察</strong>：整个过程中没有施加任何显式 L2 范数约束，总能量 <code>e_H</code> 自然守恒在 <code>25.0</code>（仅因离散欧拉步长产生 <code>0.13%</code> 数值漂移）；条件数被压低 120 倍；一旦 <code>k_exc = 0.7510 ≥ q = 0.75</code>，单侧门控使 <code>S</code> 与 <code>∇_H S</code> 精确归零。</p>
+        </div>
+
+        <div class="worked-box">
+          <div class="worked-title">PYTORCH 数值算例 3 · 两个隐蔽陷阱的实跑证伪（τ_H 径向作弊 &amp; 常表征误报）</div>
+          <ul style="margin:0;">
+            <li><strong>陷阱 A：CCA 相对岭尺度 <code>τ_H = tr(Σ_H)/d_H</code> 能否 <code>.detach()</code>？</strong> 绝对不能。若保持 <code>τ_H</code> 可微，实测径向内积 <code>⟨H, ∇_H k_tr⟩ = −6.986 × 10⁻¹⁷</code>（满足严格全局缩放不变，不鼓励拉大范数）；一旦对 <code>τ_H</code> 误加 <code>.detach()</code>，前向数值不变，但反向径向内积立即变成 <code>+9.588 × 10⁻³</code>——优化器只要把 <code>H</code> 整体乘大就能凭空抬高 <code>k_tr</code>，诱发特征范数爆炸作弊。</li>
+            <li><strong>陷阱 B：当全部样本完全塌缩为同一非零向量 <code>H = 1 h₀ᵀ</code> 时会发生什么？</strong> 实测 <code>F_exc(H) = 0.000000</code>（精准报警零激发），而若按常规做法对每行做 L2 归一化再算非中心化 MCR² 编码速率，得分高达 <code>2.9970</code>（严重假阳性）。同时注意：在精确常量点 <code>H = 1 h₀ᵀ</code> 处，<code>∇_H k_exc = 0</code>，说明 SADL 是<strong>防止跌入塌缩与早期拉回</strong>的几何屏障，而非起死回生术。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-bottleneck">
+        <div class="sec-head">
+          <h2>2. 两类供给缺陷与最小割瓶颈切换机制</h2>
+          <span class="badge badge-muted">为何需要 min(k_exc, k_tr)？</span>
+        </div>
+
+        <p>读者自然会问：既然编码器的问题主要是共享均值主导和低秩，为什么不直接只用 <code>k_exc = F_exc(H)</code>，还要多引入一个正则化 CCA 通道项 <code>k_tr = F_tr(H, sg(Z))</code>？论文在 §3.3 与 Figure 2 拆解了编码器→投影头链路上的<strong>两类正交供给缺陷</strong>：</p>
+
+        <div class="svg-wrap">
+          <div class="diag-head">
+            <strong style="font-size:13.5px;">图 2.1 · 两类独立供给缺陷与最小割 k = min(k_exc, k_tr) 自动切换逻辑</strong>
+          </div>
+          <svg class="diag-svg" viewBox="0 0 740 218" xmlns="http://www.w3.org/2000/svg">
+            <!-- Left Panel: Source Excitation Deficit -->
+            <rect x="12" y="14" width="224" height="190" class="box-mpc"/>
+            <text x="24" y="34" class="t-k">缺陷 1 · 源激发不足</text>
+            <text x="24" y="52" class="t-h">k_exc ≪ k_tr（常见初始态）</text>
+            <text x="24" y="74" class="t-s">• H 被共享均值 μ_H 主导</text>
+            <text x="24" y="92" class="t-s">• 变化占比 f_H 仅 0.01%–4%</text>
+            <text x="24" y="110" class="t-s">• BN 把残余变化放大，k_tr 偏高</text>
+            <rect x="24" y="128" width="200" height="62" class="box"/>
+            <text x="34" y="148" class="t-h">最小割选中 k_exc</text>
+            <text x="34" y="166" class="t-s">梯度直接按 Prop.1 压缩均值并</text>
+            <text x="34" y="182" class="t-s">均衡特征谱（f_H 升至 &gt; 0.98）</text>
+
+            <!-- Middle Panel: Channel Transmission Deficit -->
+            <rect x="258" y="14" width="224" height="190" class="box-rl"/>
+            <text x="270" y="34" class="t-k" style="fill:var(--green);">缺陷 2 · 通道传输失配</text>
+            <text x="270" y="52" class="t-h">k_tr &lt; k_exc（高权重/视图漂移）</text>
+            <text x="270" y="74" class="t-s">• H 自身方差饱满（k_exc 很高）</text>
+            <text x="270" y="92" class="t-s">• 但与 Z 所用子空间发生错位</text>
+            <text x="270" y="110" class="t-s">• 或投影头丢失关键线性方向</text>
+            <rect x="270" y="128" width="200" height="62" class="box"/>
+            <text x="280" y="148" class="t-h">最小割自动切至 k_tr</text>
+            <text x="280" y="166" class="t-s">正则化 CCA 梯度把 H 的主变化</text>
+            <text x="280" y="182" class="t-s">对齐回 sg(Z) 的有效读出子空间</text>
+
+            <!-- Right Panel: Gate Shutoff -->
+            <rect x="504" y="14" width="224" height="190" class="box-blend"/>
+            <text x="516" y="34" class="t-k" style="fill:var(--amber);">稳态 · 供需平衡退场</text>
+            <text x="516" y="52" class="t-h">min(k_exc, k_tr) ≥ q</text>
+            <text x="516" y="74" class="t-s">• 编码器与通道均满足端点需求</text>
+            <text x="516" y="92" class="t-s">• [log((q+ε)/(k+ε))]₊ ≡ 0</text>
+            <text x="516" y="110" class="t-s">• 不再干涉 L_task 与 D(Z) 优化</text>
+            <rect x="516" y="128" width="200" height="62" class="box"/>
+            <text x="526" y="148" class="t-h">避免常驻过正则</text>
+            <text x="526" y="166" class="t-s">即便 λ_S 放大 100×（至 1.0），</text>
+            <text x="526" y="182" class="t-s">最差单种子 SR 仍稳守 91.17%</text>
+          </svg>
+        </div>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/sadl/fig2_capacity_evidence.webp" alt="SADL 原论文 Figure 2：两类供给缺陷、高权重下最小割从 k_exc 切换至 k_tr 的实证曲线与惩罚留存对比" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 2</strong>：左图展示默认低权重下源激发 <code>k_exc</code> 主导瓶颈；中图展示当 <code>λ_S = 0.3</code> 时（TwoRoom 任务高达 63% 的训练步），<code>k_exc</code> 迅速抬高后最小割自动切换至通道传输 <code>k_tr</code>，防止编码器把变化能量塞进投影头忽略的无效子空间；右图验证单侧门控在满足需求后留存惩罚迅速衰减至近零。</figcaption>
+        </figure>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-math">
+        <h2>3. 张量契约与逐步数学推导（Eq. 1–11 &amp; Prop. 1）</h2>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>数学推导前置契约（对齐原文 §3 &amp; Appendix A）</span>
+            <span class="badge badge-muted">严格满足缩放不变性 &amp; 正交旋转不变性</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item"><strong>批矩阵与样本中心化</strong>：给定 <code>N</code> 个对齐样本组成矩阵 <code>U ∈ ℝ^(N×d_U)</code>，列均值 <code>μ_U = (1/N) Uᵀ 1</code>，中心化矩阵 <code>Ū = U − 1 μ_Uᵀ</code>，总体协方差 <code>Σ_U = (1/N) Ūᵀ Ū</code>。</div>
+            <div class="contract-item"><strong>能量分解恒等式</strong>：非中心均方能量满足 <code>e_U = ‖U‖_F² / (N d_U) = (tr(Σ_U) + ‖μ_U‖₂²) / d_U</code>，因此 <code>f_U = tr(Σ_U) / (d_U e_U) ∈ [0, 1]</code> 精确度量“样本差异占总能量的比例”。</div>
+            <div class="contract-item"><strong>上界紧致性</strong>：由 Jensen 不等式，对任意秩为 <code>r = rank(Σ_U) ≤ m_U</code> 的矩阵，<code>F_exc(U)</code> 严格落在 <code>[0, 1]</code> 且仅当 <code>μ_U = 0</code> 且 <code>m_U</code> 个非零特征值全部相等时取到 1。</div>
+            <div class="contract-item"><strong>Cholesky 白化等价性</strong>：代码中不显式做矩阵开方求逆，而是先对 <code>A_H = L_H L_Hᵀ</code>、<code>A_Z = L_Z L_Zᵀ</code> 做下三角 Cholesky 分解，令 <code>K = L_H⁻¹ Σ_HZ L_Z⁻ᵀ</code>，其奇异值与对称白化 <code>A_H^(−1/2) Σ_HZ A_Z^(−1/2)</code> 严格一致。</div>
+          </div>
+        </div>
+
+        <p class="eq-bridge"><strong>推导 1 · Eq. (1) 为什么训练态 BatchNorm 会把共享均值塞进零空间？</strong> 训练态 BN 先计算 <code>H̄ = H − (1/N) 1 1ᵀ H</code> 再逐维除以标准差 <code>σ_c</code>。若给每个样本加上同一常向量 <code>ΔH = 1 cᵀ</code>，则 <code>(H + ΔH) − (1/N) 1 1ᵀ (H + ΔH) ≡ H̄</code>，一阶方向导数恒为零。</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Eq. (1) · 雅可比上界与共享位移零空间</span><span>§3.1 · Exact BN Kernel</span></div>
+          <div class="eq-row">
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mi>J</mi><mi>P</mi></msub><mo>(</mo><mi>H</mi><mo>)</mo><mo>[</mo><mi>ΔH</mi><mo>]</mo><mo>=</mo><mn>0</mn>
+                <mspace width="0.7em"/><mo>⇒</mo><mspace width="0.7em"/>
+                <mo>|</mo><mo>⟨</mo><msub><mo>∇</mo><mi>H</mi></msub><mi>D</mi><mo>(</mo><mi>Z</mi><mo>)</mo><mo>,</mo><mi>ΔH</mi><msub><mo>⟩</mo><mtext>F</mtext></msub><mo>|</mo>
+                <mo>≤</mo>
+                <mo>‖</mo><msub><mo>∇</mo><mi>Z</mi></msub><mi>D</mi><mo>(</mo><mi>Z</mi><mo>)</mo><msub><mo>‖</mo><mtext>F</mtext></msub>
+                <mo>·</mo>
+                <mo>‖</mo><msub><mi>J</mi><mi>P</mi></msub><mo>(</mo><mi>H</mi><mo>)</mo><mo>[</mo><mi>ΔH</mi><mo>]</mo><msub><mo>‖</mo><mtext>F</mtext></msub>
+                <mo>=</mo><mn>0</mn>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-note">实际深层投影头中，即使第一层是带偏置的 <code>Linear(192→2048)</code>，把共享位移 <code>1 cᵀ</code> 右乘权重矩阵后仍是所有样本相同的常偏移 <code>1 (cᵀ W)</code>，紧接着的 <code>BatchNorm1d</code> 会把它完整消去。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>符号</th><th>物理与数学含义</th><th>维度 / 取值</th></tr></thead>
+            <tbody>
+              <tr><td><code>H, Z</code></td><td>编码器特征与投影头输出端点表征</td><td class="num">ℝ^(N×d_H), ℝ^(N×d_Z)</td></tr>
+              <tr><td><code>D</code></td><td>任意端点分布正则器（Demand Regularizer）</td><td class="num">标量 ≥ 0</td></tr>
+              <tr><td><code>ΔH</code></td><td>样本共享位移扰动 <code>1 cᵀ</code>（所有样本加同一向量 <code>c</code>）</td><td class="num">ℝ^(N×d_H)</td></tr>
+              <tr><td><code>J_P</code></td><td>投影头 <code>P_φ</code> 在 <code>H</code> 处的雅可比算子</td><td class="num">线性算子</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="eq-bridge"><strong>推导 2 · Eq. (2)–(3) 激发函数 F_exc 为何能用一个标量同时检出“均值塌缩”与“低秩塌缩”？</strong> 设 <code>ν_i = λ_i(Σ_U) / e_U</code> 为非中心能量归一化的特征值，则 <code>∑ ν_i = tr(Σ_U) / e_U = d_U f_U</code>。对凹函数 <code>log(1 + γ ν)</code> 应用 Jensen 不等式立得双约束上界：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Eq. (2)–(3) · 激发容量定义与秩-变化占比紧上界</span><span>§3.2 &amp; App. A.2</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">激发定义</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mi>F</mi><mtext>exc</mtext></msub><mo>(</mo><mi>U</mi><mo>)</mo>
+                <mo>=</mo>
+                <mfrac>
+                  <mrow><mo>log</mo><mo>det</mo><mo>(</mo><mi>I</mi><mo>+</mo><mi>γ</mi><msub><mi>Σ</mi><mi>U</mi></msub><mo>/</mo><msub><mi>e</mi><mi>U</mi></msub><mo>)</mo></mrow>
+                  <mrow><msub><mi>m</mi><mi>U</mi></msub><mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>γ</mi><msub><mi>d</mi><mi>U</mi></msub><mo>/</mo><msub><mi>m</mi><mi>U</mi></msub><mo>)</mo></mrow>
+                </mfrac>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">Jensen 上界</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mi>F</mi><mtext>exc</mtext></msub><mo>(</mo><mi>U</mi><mo>)</mo>
+                <mo>≤</mo>
+                <mfrac><mi>r</mi><msub><mi>m</mi><mi>U</mi></msub></mfrac>
+                <mo>·</mo>
+                <mfrac>
+                  <mrow><mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>γ</mi><msub><mi>d</mi><mi>U</mi></msub><msub><mi>f</mi><mi>U</mi></msub><mo>/</mo><mi>r</mi><mo>)</mo></mrow>
+                  <mrow><mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>γ</mi><msub><mi>d</mi><mi>U</mi></msub><mo>/</mo><msub><mi>m</mi><mi>U</mi></msub><mo>)</mo></mrow>
+                </mfrac>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-note">只要共享均值占比过高（<code>f_U → 0</code>）<strong>或</strong>有效秩太窄（<code>r ≪ m_U</code>），右侧上界都会立刻把 <code>F_exc(U)</code> 压低；且给 <code>U</code> 乘以任意非零常数 <code>c</code>，<code>Σ_U</code> 与 <code>e_U</code> 同乘 <code>c²</code> 严格消去，杜绝放大范数刷分。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>符号</th><th>物理与数学含义</th><th>维度 / 取值</th></tr></thead>
+            <tbody>
+              <tr><td><code>U</code></td><td>任意表征矩阵（<code>H</code> 或 <code>Z</code>），特征维数 <code>d_U</code></td><td class="num">ℝ^(N×d_U)</td></tr>
+              <tr><td><code>F_exc</code></td><td>归一化相对激发容量得分</td><td class="num">标量 ∈ [0, 1]</td></tr>
+              <tr><td><code>Σ_U</code></td><td>中心化总体协方差 <code>(1/N) Ūᵀ Ū</code></td><td class="num">ℝ^(d_U×d_U)</td></tr>
+              <tr><td><code>e_U</code></td><td>非中心每维均方能量 <code>max(‖U‖_F²/(N d_U), ε)</code></td><td class="num">标量 ≥ ε</td></tr>
+              <tr><td><code>f_U</code></td><td>样本变化能量占比 <code>tr(Σ_U) / (d_U e_U)</code></td><td class="num">标量 ∈ [0, 1]</td></tr>
+              <tr><td><code>d_U, m_U, r</code></td><td>特征维数、最大有效秩 <code>min(d_U, N−1)</code> 与当前矩阵秩 <code>rank(Σ_U)</code></td><td class="num">非负整数</td></tr>
+              <tr><td><code>γ</code></td><td>有限信噪比系数</td><td class="num">默认 9.0</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="eq-bridge"><strong>推导 3 · Eq. (4)–(6) 相对岭正则 CCA 传输容量与零参照端点读数</strong>：为保证 <code>H → Z</code> 通道传输不依赖全局尺度与坐标旋转，引入与协方差迹成比例的相对岭项 <code>ρ τ_U I</code>；端点正则读数则以形状匹配的全零张量 <code>D(0)</code> 做标定，消除不同正则器 <code>D</code> 量纲差异。</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Eq. (4)–(6) · 正则化 CCA 通道传输 F_tr 与端点读数 F_reg</span><span>§3.2 · Ridge-Regularized CCA</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">相对岭白化</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mi>τ</mi><mi>U</mi></msub><mo>=</mo><mo>max</mo><mo>(</mo><mfrac><mrow><mo>tr</mo><mo>(</mo><msub><mi>Σ</mi><mi>U</mi></msub><mo>)</mo></mrow><msub><mi>d</mi><mi>U</mi></msub></mfrac><mo>,</mo><mi>ε</mi><mo>)</mo>
+                <mo>,</mo><mspace width="0.7em"/>
+                <msub><mi>A</mi><mi>U</mi></msub><mo>=</mo><msub><mi>Σ</mi><mi>U</mi></msub><mo>+</mo><mi>ρ</mi><msub><mi>τ</mi><mi>U</mi></msub><mi>I</mi>
+                <mo>,</mo><mspace width="0.7em"/>
+                <mi>K</mi><mo>=</mo><msubsup><mi>A</mi><mi>H</mi><mrow><mo>−</mo><mn>1</mn><mo>/</mo><mn>2</mn></mrow></msubsup><msub><mi>Σ</mi><mrow><mi>H</mi><mi>Z</mi></mrow></msub><msubsup><mi>A</mi><mi>Z</mi><mrow><mo>−</mo><mn>1</mn><mo>/</mo><mn>2</mn></mrow></msubsup>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">传输与读数</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mi>F</mi><mtext>tr</mtext></msub><mo>(</mo><mi>H</mi><mo>,</mo><mi>Z</mi><mo>)</mo>
+                <mo>=</mo>
+                <mfrac><mrow><mo>log</mo><mo>det</mo><mo>(</mo><mi>I</mi><mo>+</mo><mi>γ</mi><msup><mi>K</mi><mo>⊤</mo></msup><mi>K</mi><mo>)</mo></mrow><mrow><mi>m</mi><mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>γ</mi><mo>)</mo></mrow></mfrac>
+                <mo>,</mo><mspace width="0.9em"/>
+                <msub><mi>F</mi><mtext>reg</mtext></msub><mo>(</mo><mi>Z</mi><mo>)</mo>
+                <mo>=</mo>
+                <mo>clip</mo><mo>(</mo><mn>1</mn><mo>−</mo><mfrac><mrow><mi>D</mi><mo>(</mo><mi>Z</mi><mo>)</mo></mrow><mrow><mi>D</mi><mo>(</mo><mn>0</mn><mo>)</mo></mrow></mfrac><mo>,</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>)</mo>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-note">注意尺度不变性的微分含义：<code>K(c H, Z) = K(H, Z)</code> 对所有 <code>c &gt; 0</code> 恒成立，由欧拉齐次函数定理知 <code>⟨H, ∇_H F_tr⟩ ≡ 0</code>——但这必须以 <code>τ_H</code> 保留在计算图中为前提（见算例 3）。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>符号</th><th>物理与数学含义</th><th>维度 / 取值</th></tr></thead>
+            <tbody>
+              <tr><td><code>τ_U, τ_H</code></td><td>相对岭尺度 <code>max(tr(Σ_U)/d_U, ε)</code>，确保 <code>A_U</code> 齐次性</td><td class="num">标量 ≥ ε</td></tr>
+              <tr><td><code>ρ</code></td><td>相对岭正则比例系数（在 <code>[10⁻⁴, 10⁻²]</code> 内均稳定）</td><td class="num">默认 10⁻³</td></tr>
+              <tr><td><code>ε</code></td><td>数值安全下界</td><td class="num">默认 10⁻⁶</td></tr>
+              <tr><td><code>A_U, A_H, A_Z</code></td><td>岭正则化对称正定协方差矩阵</td><td class="num">ℝ^(d×d) SPD</td></tr>
+              <tr><td><code>Σ_HZ, K</code></td><td>中心化跨层互协方差与白化典则相关矩阵</td><td class="num">ℝ^(d_H×d_Z)</td></tr>
+              <tr><td><code>F_tr, F_reg</code></td><td>有限 SNR 通道传输容量与零参照端点正则健康度</td><td class="num">标量 ∈ [0, 1]</td></tr>
+              <tr><td><code>m</code></td><td>通道满秩归一化维度 <code>min(d_H, d_Z, N−1)</code></td><td class="num">正整数（默认 192）</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="eq-bridge"><strong>推导 4 · Eq. (7)–(10) 与 Prop. 1 为什么单侧门控与激发流天然满足能量守恒与谱均衡？</strong> 设门控开启后反向梯度对 <code>H</code> 产生有效系数 <code>a = 2 λ_S [log((q+ε)/(k+ε))]₊ / (k+ε) &gt; 0</code>，对 <code>k_exc</code> 求矩阵微分即可得到闭式流方程：</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Eq. (7)–(11) &amp; Prop. 1 · SADL 门控与连续激发梯度流闭式推导</span><span>§3.3–3.4 &amp; App. A.6</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">供需门控</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <mi>q</mi><mo>=</mo><msqrt><msub><mi>q</mi><mtext>reg</mtext></msub><msub><mi>q</mi><mtext>exc</mtext></msub></msqrt>
+                <mo>,</mo><mspace width="0.6em"/>
+                <mi>k</mi><mo>=</mo><mo>min</mo><mo>{</mo><msub><mi>k</mi><mtext>exc</mtext></msub><mo>,</mo><msub><mi>k</mi><mtext>tr</mtext></msub><mo>}</mo>
+                <mo>,</mo><mspace width="0.6em"/>
+                <mi>S</mi><mo>=</mo><msubsup><mrow><mo>[</mo><mo>log</mo><mfrac><mrow><mi>q</mi><mo>+</mo><mi>ε</mi></mrow><mrow><mi>k</mi><mo>+</mo><mi>ε</mi></mrow></mfrac><mo>]</mo></mrow><mo>+</mo><mn>2</mn></msubsup>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">梯度分解</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mo>∇</mo><mi>H</mi></msub><msub><mi>k</mi><mtext>exc</mtext></msub>
+                <mo>=</mo>
+                <mfrac><mrow><mn>2</mn><mi>γ</mi></mrow><mrow><mi>N</mi><msub><mi>e</mi><mi>H</mi></msub><msub><mi>m</mi><mi>H</mi></msub><mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>γ</mi><msub><mi>d</mi><mi>H</mi></msub><mo>/</mo><msub><mi>m</mi><mi>H</mi></msub><mo>)</mo></mrow></mfrac>
+                <mo>(</mo>
+                <mover><mi>H</mi><mo>¯</mo></mover>
+                <msup><mrow><mo>(</mo><mi>I</mi><mo>+</mo><mi>γ</mi><msub><mi>Σ</mi><mi>H</mi></msub><mo>/</mo><msub><mi>e</mi><mi>H</mi></msub><mo>)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup>
+                <mo>−</mo>
+                <mfrac><mi>η</mi><msub><mi>d</mi><mi>H</mi></msub></mfrac><mi>H</mi>
+                <mo>)</mo>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">谱比值收缩</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <mfrac><mi>d</mi><mrow><mi>d</mi><mi>t</mi></mrow></mfrac>
+                <mo>log</mo><mfrac><msub><mi>ν</mi><mi>i</mi></msub><msub><mi>ν</mi><mi>j</mi></msub></mfrac>
+                <mo>=</mo>
+                <mfrac><mrow><mn>4</mn><mi>a</mi><mi>γ</mi></mrow><mrow><mi>N</mi><msub><mi>e</mi><mi>H</mi></msub><msub><mi>m</mi><mi>H</mi></msub><mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>γ</mi><msub><mi>d</mi><mi>H</mi></msub><mo>/</mo><msub><mi>m</mi><mi>H</mi></msub><mo>)</mo></mrow></mfrac>
+                <mo>(</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mi>γ</mi><msub><mi>ν</mi><mi>i</mi></msub></mrow></mfrac><mo>−</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mi>γ</mi><msub><mi>ν</mi><mi>j</mi></msub></mrow></mfrac><mo>)</mo>
+                <mo>≤</mo><mn>0</mn>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-note">关键一步：式中的标量收缩因子 <code>η = tr((Σ_H/e_H)(I + γ Σ_H/e_H)⁻¹) ≥ 0</code>。将 <code>∇_H k_exc</code> 与 <code>H</code> 做 Frobenius 内积，第一项与第二项恰好抵消得 <code>0</code>（能量 <code>e_H</code> 守恒）；与共享均值项 <code>1 μ_Hᵀ</code> 做内积只剩下负项 <code>−(η/d_H) ‖μ_H‖² ≤ 0</code>，因而共享均值单调衰减、被腾出的能量自动流向最弱的正特征方向 <code>ν_j</code>。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>符号</th><th>物理与数学含义</th><th>维度 / 取值</th></tr></thead>
+            <tbody>
+              <tr><td><code>q, q_reg, q_exc</code></td><td>总需求容量及其端点正则读数 / 端点激发两因子（均经 <code>sg(Z)</code>）</td><td class="num">标量 ∈ [0, 1]</td></tr>
+              <tr><td><code>k, k_exc, k_tr</code></td><td>最小割供给容量、编码器源激发、正则化 CCA 通道传输</td><td class="num">标量 ∈ [0, 1]</td></tr>
+              <tr><td><code>S</code></td><td>单侧对数平方供给惩罚</td><td class="num">标量 ≥ 0</td></tr>
+              <tr><td><code>H̄</code></td><td>中心化编码器特征 <code>H − 1 μ_Hᵀ</code></td><td class="num">ℝ^(N×d_H)</td></tr>
+              <tr><td><code>η</code></td><td>有效自由度标量 <code>tr((Σ_H/e_H)(I + γ Σ_H/e_H)⁻¹)</code></td><td class="num">标量 ∈ [0, d_H/γ)</td></tr>
+              <tr><td><code>ν_i, ν_j</code></td><td>相对特征值 <code>λ_i(Σ_H)/e_H</code>，设 <code>ν_i ≥ ν_j &gt; 0</code></td><td class="num">标量 &gt; 0</td></tr>
+              <tr><td><code>a, N, d_H, m_H, e_H</code></td><td>有效步长系数、样本数、编码器维数、有效秩 <code>min(d_H, N−1)</code> 与非中心能量</td><td class="num">标量 / 正整数</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-exp">
+        <div class="sec-head">
+          <h2>4. 全景实验精析：图像收敛、近塌缩续训反例与耗时显存</h2>
+          <span class="badge badge-muted">既看亮点，也看反例</span>
+        </div>
+
+        <h3>4.1 视觉分类收敛动力学：早期大幅提速，终期渐近收窄</h3>
+        <p>除世界模型控制外，论文还在 4 个视觉分类数据集（ImageNet-LT、Galaxy10、CIFAR-10、Imagenette）上用完全相同的 <code>λ_S = 0.01</code> 检验了 SADL 与 SIGReg / VISReg 的兼容性（见原论文 Fig. 4）：</p>
+        <figure class="paper-fig">
+          <img src="../../assets/figs/sadl/fig4_image_convergence.webp" alt="SADL 原论文 Figure 4：ImageNet-LT、Galaxy10、CIFAR-10、Imagenette 四个图像基准的训练收敛与配对增益曲线" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 4</strong>：四个视觉基准的配对训练曲线与逐种子增益。在训练前中期，SADL 显著打开编码器有效秩并加速收敛（Imagenette Ep.20 达 <code>+8.91 pp</code> 且 7/7 种子全胜，CIFAR-10 Ep.1 <code>+1.83 pp</code> 且 10/10 全胜）；但训练到充分收敛后，CIFAR-10（Ep.100）差距收窄至 <code>+0.026 pp</code>（4/10，噪声内），ImageNet-LT（+0.79 pp）与 Imagenette（+0.44 pp）仍保留小幅正增益。</figcaption>
+        </figure>
+
+        <h3>4.2 近塌缩检查点续训：为什么“预防”远胜于“事后急救”？（App. Table 10）</h3>
+        <p>一个非常值得称道的学术诚信细节是：作者在附录 Table 10（<code>tab:app_rescue</code>）完整报告了<strong>从已经严重退化/近塌缩的 <code>D</code>-only 检查点中途接入 SADL</strong> 的续训实验——结果并非百试百灵，而是呈现出明显的种子依赖与剂量非单调性：</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>续训起点（原文 App. Table 10）</th>
+                <th>续训权重 λ_S</th>
+                <th>对照 SR (%)</th>
+                <th>+SADL SR (%)</th>
+                <th>差值 Δ (pp)</th>
+                <th>审计结论</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>LeWM seed 21（Ep.2 → Ep.4）</td><td class="num">0.01</td><td class="num">25.25</td><td class="num best">46.92</td><td class="num best">+21.67</td><td>显著拉回</td></tr>
+              <tr><td>LeWM seed 7（Ep.2 → Ep.4）</td><td class="num">0.01</td><td class="num">61.00</td><td class="num best">72.17</td><td class="num best">+11.17</td><td>显著拉回</td></tr>
+              <tr><td>LeWM seed 42（Ep.2 → Ep.4）</td><td class="num">0.01</td><td class="num">24.17</td><td class="num">22.50</td><td class="num">−1.67</td><td><strong>原生未救回</strong></td></tr>
+              <tr><td>LeWM seed 42 · 剂量扫描（0.03 / 0.05 / 0.10 / 0.15 / 1.0）</td><td class="num">0.03–1.0</td><td class="num">24.17</td><td class="num">28.3 / 23.2 / 29.1 / 21.9 / 20.3</td><td class="num">+4.2 至 −3.9</td><td><strong>强烈非单调</strong></td></tr>
+              <tr><td>INTACT seed 0（Ep.1 → Ep.2）</td><td class="num">0.01</td><td class="num">28.92</td><td class="num">26.50</td><td class="num">−2.42</td><td><strong>原生未救回</strong></td></tr>
+              <tr><td>INTACT seed 42（Pro6000D · Ep.1 → Ep.2）</td><td class="num">0.01</td><td class="num">18.92</td><td class="num best">68.33</td><td class="num best">+49.42</td><td>显著拉回（加大 λ_S 反降）</td></tr>
+              <tr><td>INTACT seed 42（H200 · λ_S = 0.01 / 0.10 / 0.15 / 0.20）</td><td class="num">0.01–0.20</td><td class="num">23.08</td><td class="num">69.1 / 28.9 / 74.6 / 27.6</td><td class="num">+46.0 / +5.8 / +51.5 / +4.5</td><td><strong>硬件/剂量双非单调</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="where-line"><strong>机理归因</strong>：正如算例 3 与 Prop. 1 所示，<code>F_exc</code> 只能把<strong>尚存非零特征值</strong>的模态拉平，无法从精确零特征值凭空生出新方向。一旦检查点已经深陷局部低秩谷底且大部分通道死亡，事后补救高度依赖残余数值秩的几何朝向；因此工程落地必须从 Step 0 全程开启 SADL，而非等监测塌缩后再急救。</p>
+
+        <h3>4.3 自适应需求 q 对比固定常量阈值 q（原文 Table `tab:reb_constq`）</h3>
+        <p>为什么不省去 <code>F_reg</code> 和 <code>F_exc(sg(Z))</code>，直接设一个常数目标比如 <code>q = 0.7</code>？作者的对照实验说明了微妙之处：在特定任务里挑对常数（如 <code>q = 0.7</code> 对控制、<code>q = 0.5</code> 对 CIFAR-10、<code>q = 0.68</code> 对 ImageNet-LT）确实能打平甚至略超自适应 <code>q</code>，但<strong>不同任务和不同端点分布的最优常数不同</strong>；自适应 <code>q = √(q_reg · q_exc)</code> 的真正价值是<strong>零任务调参</strong>——既在控制与图像任务上全线落入最优区间，又能随球壳、重尾 <code>Student-t₅</code> 等不同几何自动缩放需求上限。</p>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-code">
+        <div class="sec-head">
+          <h2>5. 官方源码逐文件走读与 Paper-vs-Code 审计</h2>
+          <span class="badge badge-muted">github.com/zju3dv/SADL @ 45dc31a</span>
+        </div>
+
+        <p>我们克隆并通读了官方开源仓 <code>zju3dv/SADL</code>（commit <code>45dc31a</code>）的核心训练与正则模块。仓库核心实现非常克制，全部 SADL 数学逻辑集中在单个文件 <code>src/model/collapse_study/regularizers.py</code>（905 行）中。</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>源码文件路径（@ 45dc31a）</th>
+                <th>核心职责</th>
+                <th>关键符号与审计定位</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>src/model/collapse_study/regularizers.py</code></td>
+                <td>SADL 核心实现（激发、CCA 传输、<code>D(0)</code> 缓存与 7 种门控模式）</td>
+                <td><code>CanonicalCapacityMatching</code> (L436)、<code>_canonical_capacity_fraction</code> (L185)、<code>_relative_excitation_capacity_fraction</code> (L375)、<code>_collapse_reference</code> (L561)、门控分支 (L767–788)</td>
+              </tr>
+              <tr>
+                <td><code>src/engine.py</code></td>
+                <td>混合训练循环、DDP 同步与 <code>D(0)</code> 形状失配失效保护</td>
+                <td>L187–199：检测全局批形状变更时将 <code>_output_collapse_reference</code> 置 <code>NaN</code> 强制重算，避免 SIGReg 批大小线性尺度错位</td>
+              </tr>
+              <tr>
+                <td><code>src/model/jepa.py</code> / <code>shared_model.py</code></td>
+                <td>ViT-Tiny 编码器、BN MLP 投影头与跨任务共享预测器封装</td>
+                <td>从 <code>E_θ</code> 引出 <code>h_cls</code> 与投影后 <code>z</code> 传入 SADL；<code>shared_model.py</code> 实现四任务共享单预测器与全局 SyncBN</td>
+              </tr>
+              <tr>
+                <td><code>src/matrix.json</code></td>
+                <td>开源默认实验矩阵（共享主干 + SIGReg + SADL）</td>
+                <td><code>global_batch = 256</code>、<code>sigreg_weight = 0.015</code>、<code>sadl_weight = 0.01</code>、<code>mode = "reference_excitation_free_energy"</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>5.1 核心实现代码切片（verbatim 摘自 regularizers.py）</h3>
+        <div class="code-wrap">
+          <div class="code-head">
+            <span>src/model/collapse_study/regularizers.py · L208–243 &amp; L766–788</span>
+            <span class="code-head-right">
+              <span>PyTorch · FP32</span>
+              <button class="copy-btn" type="button">复制</button>
+            </span>
+          </div>
+          <pre class="code-block"><code># 1) 正则化 CCA 传输容量：τ_H (scale_h) 必须保留可微，严禁 .detach()
+h = h - h.mean(dim=0, keepdim=True)
+z = z - z.mean(dim=0, keepdim=True)
+denominator = float(h.size(0))
+covariance_h = h.T @ h / denominator
+covariance_z = z.T @ z / denominator
+covariance_hz = h.T @ z / denominator
+scale_h = covariance_h.diagonal().mean().clamp_min(eps)
+scale_z = covariance_z.diagonal().mean().clamp_min(eps)
+chol_h = _capacity_cholesky(covariance_h + ridge * scale_h * eye_h)
+chol_z = _capacity_cholesky(covariance_z + ridge * scale_z * eye_z)
+left_whitened = torch.linalg.solve_triangular(chol_h, covariance_hz, upper=False)
+canonical = torch.linalg.solve_triangular(chol_z, left_whitened.T, upper=False).T
+gram = canonical @ canonical.T if canonical.size(0) &lt;= canonical.size(1) else canonical.T @ canonical
+sign, logdet = torch.linalg.slogdet(identity + snr * gram)
+fraction = (logdet / (gram.size(0) * math.log1p(snr))).clamp(0.0, 1.0)
+
+# 2) 单侧需求-供给门控（mode == "reference_excitation_free_energy"）
+external_demand = (1.0 - output_free_energy).clamp(0.0, 1.0)   # q_reg = clip(1 - D(Z)/D(0), 0, 1)
+attainable_demand = output_excitation_capacity                 # q_exc = F_exc(sg(Z))
+target_health = (
+    external_demand.pow(1.0 - self.demand_alpha)
+    * attainable_demand.pow(self.demand_alpha)
+)
+path_demand_free_energy = -torch.log(target_health + self.eps)
+bridge_supply = mincut_capacity                                # k = min(k_exc, k_tr)
+capacity_gap = F.relu(-torch.log(bridge_supply + self.eps) - path_demand_free_energy)
+# 最终 S = capacity_gap.square()</code></pre>
+        </div>
+
+        <details class="fold">
+          <summary>展开：RNG 隔离的 D(0) 缓存实现（regularizers.py L561–594）</summary>
+          <div class="code-wrap">
+            <div class="code-head">
+              <span>src/model/collapse_study/regularizers.py · L561–594</span>
+              <span class="code-head-right">
+                <span>fork_rng 隔离</span>
+                <button class="copy-btn" type="button">复制</button>
+              </span>
+            </div>
+            <pre class="code-block"><code>def _collapse_reference(self, values: torch.Tensor) -> torch.Tensor:
+    """Return D(0) without perturbing the training RNG stream."""
+    cached = self._output_collapse_reference
+    if _capacity_fast_linalg_enabled() and self._collapse_reference_valid:
+        return cached
+    if bool(torch.isfinite(cached).detach()) and bool((cached > self.eps).detach()):
+        self._collapse_reference_valid = True
+        return cached
+    devices = [values.device.index] if values.device.type == "cuda" and values.device.index is not None else []
+    with torch.no_grad(), torch.random.fork_rng(devices=devices, enabled=True):
+        collapsed = torch.zeros(values.shape, device=values.device, dtype=torch.float32)
+        reference = self.output_regularizer(collapsed)
+        if isinstance(reference, dict):
+            reference = reference["loss"]
+        reference = reference.float().reshape(())
+    self._output_collapse_reference.copy_(reference.detach())
+    self._collapse_reference_valid = True
+    return self._output_collapse_reference</code></pre>
+          </div>
+        </details>
+
+        <h3>5.2 Paper-vs-Code 差异审计表（5 项逐条核实）</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>审计维度</th>
+                <th>论文叙述（main.tex）</th>
+                <th>官方源码（@ 45dc31a）</th>
+                <th>工程迁移影响评级</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. F_exc 分母秩上界</strong></td>
+                <td>Eq. (3) 写 <code>m_U · log(1 + γ d_U / m_U)</code>，其中 <code>m_U = min(d_U, N−1)</code></td>
+                <td><code>regularizers.py:402</code> 写 <code>d_U * math.log1p(snr)</code>，未截断 <code>N−1</code></td>
+                <td>控制任务 <code>N=2048 ≫ 192</code> 时等价；<strong>小批高维任务（N &lt; d_H）移植必须按论文改写</strong></td>
+              </tr>
+              <tr>
+                <td><strong>2. 需求 q 的 ε 平滑位置</strong></td>
+                <td>Alg. 1 把 <code>ε</code> 分别放入 <code>log(q_reg+ε)</code> 与 <code>log(q_exc+ε)</code> 后加权平均</td>
+                <td><code>regularizers.py:776–780</code> 先算几何均值再统一加 <code>ε</code>：<code>−log(q + ε)</code></td>
+                <td>源码更优：当 <code>q_reg = 0</code> 或 <code>q_exc = 0</code> 时可保证门控严格归零关闭</td>
+              </tr>
+              <tr>
+                <td><strong>3. τ_H 可微性</strong></td>
+                <td>App. L1528 强调梯度语义审计确认相对岭须可微</td>
+                <td><code>regularizers.py:218</code> 显式注释禁止 <code>.detach()</code> 并保留完整 autograd</td>
+                <td>一致；自行重实现时是最容易踩中的静默作弊 Bug</td>
+              </tr>
+              <tr>
+                <td><strong>4. D(0) 缓存与批形状失效</strong></td>
+                <td>正文仅描述对形状匹配全零张量评估 <code>D(0)</code></td>
+                <td>用 <code>fork_rng()</code> 避免污染随机种子，并在 <code>engine.py:187</code> 检测形状变化时重置为 <code>NaN</code></td>
+                <td>关键工程细节：对 SIGReg 这类与批大小线性相关的正则器不可或缺</td>
+              </tr>
+              <tr>
+                <td><strong>5. 四任务配置</strong></td>
+                <td>Table 5 使用 4 个分任务预测器、<code>global_batch = 1024</code>、<code>λ_D = 0.03</code></td>
+                <td><code>matrix.json</code> 使用单共享预测器 + 全局 SyncBN、<code>global_batch = 256</code>、<code>λ_D = 0.015</code></td>
+                <td>开源配置更轻量，1 epoch 达 94.78% Direct / 95.14% Guarded A，但对比论文数字须注明配置差异</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="sec-redteam">
+        <div class="sec-head">
+          <h2>6. 红队审视与 JEPA 谱系定位：究竟离“完全解决 JEPA”有多远？</h2>
+          <span class="badge badge-muted">冷静划定能力边界</span>
+        </div>
+
+        <p>在社交媒体讨论中，SADL 常被解读为“完全解决了 JEPA”。把这篇工作放回 2025–2026 年的 JEPA 与世界模型工程全景里看，它的真实贡献与未解难题都十分清晰：</p>
+
+        <div class="callout callout-amber">
+          <div class="callout-title">对“是否完全解决 JEPA”的工程级拆解</div>
+          <ul>
+            <li><strong>真正解决的问题（极具实用价值）</strong>：在 LeJEPA / LeWM / INTACT 这类采用“ViT 编码器 + BatchNorm 投影头 + 端点分布正则”的新一代无 EMA JEPA 范式中，SADL 用仅 1 个超参、零额外网络参数和 <code>+0.3%</code> 计算开销，从根源上清除了最顽固的<strong>共享均值主导与 BF16 FlashAttention 随机种子塌缩</strong>，并证明了非高斯分布（如球壳 Sphere）在解除编码器瓶颈后同样能达到甚至超越各向同性高斯的效果。</li>
+            <li><strong>尚未解决的 JEPA 核心难题（论文自己并未宣称解决）</strong>：
+              <ol style="margin:6px 0 0;padding-left:20px;">
+                <li><strong>非 BN 投影头与超大模型尺度</strong>：当前零空间理论针对 BatchNorm；对于 LayerNorm / RMSNorm 投影头以及 ViT-L/G、十亿级参数视频编码器（如 V-JEPA 2 在百万小时视频上的训练），是否存在同类塌缩以及协方差 <code>O(d³)</code> Cholesky 在高维（如 <code>d = 4096</code>）上的开销边界尚未实测。</li>
+                <li><strong>长时序世界模型的物理动力学与多模态未来不确定性</strong>：不塌缩只保证编码器保留了当前帧的判别信息，并不自动解决长时滚动预测的误差发散（compounding error）或随机多分支未来（例如行人向左还是向右走）的潜变量建模问题。</li>
+                <li><strong>真实 3D 物理机器人泛化</strong>：论文控制基准仍停留在 PushT、Cube、Reacher、TwoRoom 四个低自由度 2D/桌面仿真环境（且附录明确注明 CLEAR-LeWM Moderate/Strict 并非留出轨迹测试），离真实世界复杂接触、遮挡与具身控制尚有距离。</li>
+              </ol>
+            </li>
+          </ul>
+        </div>
+
+        <div class="callout callout-green">
+          <div class="callout-title">工程迁移核对清单（若你准备在自己的 JEPA / SSL 代码中接入 SADL）</div>
+          <ul>
+            <li><strong>先确认投影头是否含 BatchNorm 且编码器从零训练</strong>：这是 SADL 收益最大的场景；若编码器已冻结预训练权重（如 DINOv2），则不存在早期均值主导塌缩。</li>
+            <li><strong>确保协方差与 Cholesky 全程 FP32</strong>：严禁在 BF16 autocast 内计算 <code>slogdet</code> 或 <code>cholesky</code>；同时确保 <code>τ_H</code> 留在 autograd 图内、<code>Z</code> 在需求与通道侧均 <code>.detach()</code>。</li>
+            <li><strong>按批大小修正分母</strong>：若微批次展平后样本数 <code>N &lt; d_H</code>，务必将 <code>regularizers.py:402</code> 的分母改为论文 Eq. (3) 的 <code>m_U · log(1 + γ d_U / m_U)</code>（<code>m_U = min(d_U, N−1)</code>），并开启多卡 <code>all_gather</code> 保证统计样本充足。</li>
+            <li><strong>从 Step 0 开启而非事后补救</strong>：使用全局默认 <code>λ_S = 0.01</code> 即可在 <code>0.01–1.0</code> 两个数量级内保持稳定，无需为每个任务单独精调权重。</li>
+          </ul>
+        </div>
+
+        <nav class="chapter-nav" aria-label="延伸阅读导航">
+          <a class="chapter-link" href="sadl.html">
+            <span class="chapter-dir">← 精简速览</span>
+            <span class="chapter-name">SADL 精华提炼：一页掌握核心方程与主基准表</span>
+          </a>
+          <a class="chapter-link next" href="../vla/vla-foundation-guide.html">
+            <span class="chapter-dir">关联专题 →</span>
+            <span class="chapter-name">VLA 基础技术专题：从 VLM 到具身动作策略与世界模型</span>
+          </a>
+        </nav>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js"></script>
+</body>
+</html>

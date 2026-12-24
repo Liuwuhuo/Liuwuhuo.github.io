@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SADL：从需求-供给几何机制拆解 JEPA 与自监督表征塌缩</title>
+  <meta name="note-title" content="SADL：从需求-供给几何机制拆解 JEPA 与自监督表征塌缩" />
+  <meta name="description" content="arXiv:2611.21596（ZJU CAD&amp;CG / RoboParty Lab / Tsinghua AIR）。定位 BatchNorm 投影头在共享均值方向造出零空间、使 SIGReg/VISReg 端点正则梯度无法回传编码器的结构性塌缩，提出单侧需求-供给损失 SADL：零新增参数、仅 1 个超参 λ_S=0.01，单轮训练将四任务 LeWM / INTACT 成功率分别由 31.9%→65.0%、45.8%→95.4% 并实现 10/10 零塌缩。" />
+  <meta name="category" content="world-model" />
+  <meta name="archetype" content="paper" />
+  <meta name="tags" content="SADL, JEPA, World Model, Representation Collapse, SIGReg, LeWM, INTACT, CCA, SSL" />
+  <meta name="date" content="2026-12-14" />
+  <meta name="arxiv" content="2611.21596" />
+  <meta name="venue" content="arXiv 2026 · ZJU CAD&amp;CG / RoboParty Lab / Tsinghua AIR" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn chip-btn-primary" href="sadl-deep.html">深度解读 →</a>
+        <a class="chip-btn" href="https://arxiv.org/abs/2611.21596" target="_blank" rel="noopener">arXiv:2611.21596</a>
+        <a class="chip-btn" href="https://github.com/zju3dv/SADL" target="_blank" rel="noopener">GitHub</a>
+        <a class="chip-btn" href="https://zju3dv.github.io/SADL/" target="_blank" rel="noopener">Project Page</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">目录导航</div>
+      <ul>
+        <li><a href="#sec-overview">1. 核心矛盾与几何破局</a></li>
+        <li><a href="#sec-arch">2. 架构与梯度路由闭环</a></li>
+        <li><a href="#sec-math">3. 张量契约与核心方程</a></li>
+        <li><a href="#sec-bench">4. 同基准定量评测</a></li>
+        <li><a href="#sec-ablation">5. 消融、开销与源码核验</a></li>
+        <li><a href="#sec-redteam">6. 红队边界与证据溯源</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">世界模型与 JEPA 表征</span>
+          <span class="badge badge-green">arXiv:2611.21596 · 2026</span>
+          <span class="badge badge-muted">ZJU CAD&amp;CG · RoboParty Lab · Tsinghua AIR</span>
+          <span class="badge badge-muted">zju3dv/SADL @ 45dc31a</span>
+        </div>
+        <h1>SADL: On the Demand-Supply Geometry of Representation Collapse</h1>
+        <p class="subtitle">在 LeJEPA / LeWM / INTACT 等联合嵌入世界模型中，即便在投影头端点 <code>Z</code> 上施加 SIGReg、VISReg 等分布正则项，编码器表征 <code>H</code> 仍会在训练初期发生退化或彻底塌缩（BF16 FlashAttention 下 5/10 随机种子完全塌缩）。SADL 证明症结并非端点正则“不够强”，而是 BatchNorm 投影头把样本共享均值方向映射进了雅可比零空间，截断了回传至 <code>H</code> 的反塌缩梯度。为此，论文提出单侧需求-供给损失 <strong>SADL</strong>：零改动主干架构、零新增参数、仅 1 个超参 <code>λ_S = 0.01</code>，在编码器出口与通道上建立供给下界，1 个 epoch 即把四任务 INTACT / LeWM 成功率拉升至 95.4% / 65.0% 且零种子塌缩。</p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-val">10 / 10 正常</div>
+            <div class="kpi-lbl">LeWM Flash SIGReg（原版 5/10 塌缩、5/10 退化）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">95.4% vs 45.8%</div>
+            <div class="kpi-lbl">四任务 INTACT 单轮成功率（+49.6 pp，std 0.2%）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">0.033 → 0.986</div>
+            <div class="kpi-lbl">编码器变化能量占比 f_H（均值余弦 0.967 → 0.012）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-val">+0.3% 耗时</div>
+            <div class="kpi-lbl">H200 Native 单步时间增量（+0.16 GiB 显存）</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-overview">
+        <h2>1. 核心矛盾、诊断解剖与需求-供给破局</h2>
+        <p><strong>第一性原理诊断（§1 &amp; §3.1）</strong>：在无解码器的联合嵌入预测架构（JEPA / LeWM / INTACT）中，视觉编码器 <code>E_θ</code> 输出特征 <code>H ∈ ℝ^(N×d_H)</code>（如 ViT-Tiny 从零初始化，<code>d_H = 192</code>），经含 BatchNorm 的 MLP 投影头 <code>P_φ</code> 映射为端点表征 <code>Z ∈ ℝ^(N×d_Z)</code>，端点正则项 <code>D(Z)</code>（如 SIGReg、VISReg、VICReg）负责防止塌缩。然而论文的定点探针揭示了一个反直觉的断层：</p>
+        <ul>
+          <li><strong>初始化即处于共享均值主导态</strong>：随机初始化的 ViT-Tiny 输出几乎所有样本挤在同一个非零方向上——样本间变化能量占比 <code>f_H = tr(Σ_H) / (d_H e_H) ≈ 0.0001</code>（仅 0.01%），样本对平均余弦相似度高达 <code>0.999</code>。</li>
+          <li><strong>BatchNorm 投影头“掩盖病灶并截断梯度”</strong>：训练态 BatchNorm 会减去批均值并除以批标准差，这带来双重后果：前向时把 <code>H</code> 里仅剩的 3%–5% 微弱变化重新放大，让端点 <code>Z</code> 看起来“相对健康”（<code>f_Z ≈ 34%–42%</code>）；反向时，任何样本共享位移 <code>ΔH = 1 cᵀ</code> 都精确落入投影头雅可比零空间 <code>ker(J_P)</code>（实测 JVP 约 <code>10⁻¹³</code>），导致 <code>D(Z)</code> 回传给 <code>H</code> 的梯度在共享均值方向能量占比仅 <code>10⁻¹⁰</code>，根本推不动编码器脱离共享均值陷阱。</li>
+          <li><strong>BF16 数值扰动放大为批量塌缩</strong>：由于编码器 <code>H</code> 长期停留在 <code>f_H ≈ 3%–4%</code> 的边缘态，当反向使用 BF16 融合 FlashAttention 核（首步在第 10–12 层引入约 <code>1.49 × 10⁻⁸</code> 的数值差异）时，5/10 的 LeWM 种子与 1/3 的 INTACT 种子直接跌入 <code>f_H &lt; 0.05</code> 的完全塌缩态。</li>
+        </ul>
+
+        <div class="intuition-box">
+          <div class="intuition-title">SADL 的核心设计思想：让端点正则定“需求”，让编码器与通道补足“供给”</div>
+          <p style="margin:0;">SADL 不替换原有端点正则 <code>D(Z)</code>（论文称其为 <strong>Demand Regularizer</strong>），而是读取 <code>sg(Z)</code> 侧已经建立的标量容量需求 <code>q ∈ [0, 1]</code>，再在编码器出口 <code>H</code> 与通道 <code>H → sg(Z)</code> 上取瓶颈供给 <code>k = min(k_exc, k_tr) ∈ [0, 1]</code>。当且仅当供给不足（<code>k &lt; q</code>）时，单侧二次门控惩罚 <code>S = [log((q + ε)/(k + ε))]₊²</code> 开启，把梯度直接绕过投影头注入编码器 <code>H</code>；一旦供给追平需求（<code>k ≥ q</code>），门控精确归零、彻底退场，避免常驻编码器正则引发的过度平滑与欠拟合。</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>模型与配置（四任务 SIGReg · Ep.1 · 原文 Table 1）</th>
+                <th>官方 SR (%)</th>
+                <th>N/O/D/C</th>
+                <th>f_H ↑</th>
+                <th>f_Z ↑</th>
+                <th>erank(H) ↑</th>
+                <th>cos_H ↓</th>
+                <th>L_pred ↓</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>LeWM · 随机初始化（10 seeds）</td>
+                <td class="num">21.5 ± 0.0</td>
+                <td class="num">—</td>
+                <td class="num">0.0001</td>
+                <td class="num">0.0001</td>
+                <td class="num">33.2</td>
+                <td class="num">0.999</td>
+                <td class="num">0.078</td>
+              </tr>
+              <tr>
+                <td>LeWM · MATH + D-only（显式注意力）</td>
+                <td class="num">32.0 ± 1.6</td>
+                <td class="num">0/0/10/0</td>
+                <td class="num">0.039</td>
+                <td class="num">0.343</td>
+                <td class="num">17.3</td>
+                <td class="num">0.961</td>
+                <td class="num">0.744</td>
+              </tr>
+              <tr>
+                <td>LeWM · Flash + 无 D（无正则）</td>
+                <td class="num">24.1 ± 1.2</td>
+                <td class="num">0/0/0/10</td>
+                <td class="num">0.0000</td>
+                <td class="num">0.0000</td>
+                <td class="num">69.4‡</td>
+                <td class="num">1.000</td>
+                <td class="num">6.377</td>
+              </tr>
+              <tr>
+                <td>LeWM · Flash + D-only（基线）</td>
+                <td class="num">31.9 ± 5.7</td>
+                <td class="num">0/0/5/5</td>
+                <td class="num">0.033</td>
+                <td class="num">0.355</td>
+                <td class="num">14.5</td>
+                <td class="num">0.967</td>
+                <td class="num">0.995</td>
+              </tr>
+              <tr>
+                <td><strong>LeWM · Flash + SADL（λ_S = 0.01）</strong></td>
+                <td class="num best">65.0 ± 3.5</td>
+                <td class="num best">10/0/0/0</td>
+                <td class="num best">0.986</td>
+                <td class="num best">0.990</td>
+                <td class="num best">52.7</td>
+                <td class="num best">0.012</td>
+                <td class="num best">0.017</td>
+              </tr>
+              <tr>
+                <td>INTACT · MATH + D-only（3 seeds）</td>
+                <td class="num">40.5 ± 8.5</td>
+                <td class="num">0/0/3/0</td>
+                <td class="num">0.033</td>
+                <td class="num">0.304</td>
+                <td class="num">17.0</td>
+                <td class="num">0.967</td>
+                <td class="num">1.172</td>
+              </tr>
+              <tr>
+                <td>INTACT · Flash + D-only</td>
+                <td class="num">45.8 ± 2.6</td>
+                <td class="num">0/0/2/1</td>
+                <td class="num">0.046</td>
+                <td class="num">0.415</td>
+                <td class="num">14.8</td>
+                <td class="num">0.954</td>
+                <td class="num">1.007</td>
+              </tr>
+              <tr>
+                <td>INTACT · MATH + SADL（仅 Ep.0.25）</td>
+                <td class="num">82.6 ± 2.1</td>
+                <td class="num">—</td>
+                <td class="num">0.956</td>
+                <td class="num">0.982</td>
+                <td class="num">28.7</td>
+                <td class="num">0.043</td>
+                <td class="num">0.043</td>
+              </tr>
+              <tr>
+                <td><strong>INTACT · Flash + SADL（λ_S = 0.01）</strong></td>
+                <td class="num best">95.4 ± 0.2</td>
+                <td class="num best">3/0/0/0</td>
+                <td class="num best">0.983</td>
+                <td class="num best">0.990</td>
+                <td class="num best">52.5</td>
+                <td class="num best">0.016</td>
+                <td class="num best">0.017</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="where-line"><strong>表注</strong>：N/O/D/C 分别统计训练结束（Ep.2）时正常（Normal）、过正则（Over-regularized）、退化（Degraded，<code>0.05 ≤ f_H &lt; 0.5</code>）与塌缩（Collapsed，<code>f_H &lt; 0.05</code>）的种子数。<code>‡</code> 标记处因 <code>f_H &lt; 10⁻⁶</code>，中心化协方差已跌至数值底噪，虚高有效秩仅反映浮点噪声而非样本多样性。</p>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-arch">
+        <h2>2. 需求-供给闭环架构与梯度路由图</h2>
+        <p>理解 SADL 的关键在于看清<strong>前向信号</strong>与<strong>反向梯度</strong>的分工：端点正则 <code>D(Z)</code> 与任务损失 <code>L_task</code> 照常优化整个网络并由 <code>Z</code> 决定表征几何形态；SADL 对端点侧强制施加 <code>sg(Z)</code> 截断梯度，只把标量需求 <code>q</code> 与供给瓶颈 <code>k = min(k_exc, k_tr)</code> 的对数缺口作为旁路梯度直接送回编码器 <code>H</code>。</p>
+
+        <div class="svg-wrap">
+          <div class="diag-head">
+            <strong style="font-size:13.5px;">图 2.1 · SADL 前向测量与单侧旁路梯度路由（严格对应 §3.2–3.4 与 regularizers.py）</strong>
+            <div class="diag-legend">
+              <span class="leg-item"><span class="leg-dot" style="background:var(--accent)"></span>编码器与主干前向</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--green)"></span>供给侧 k（带梯度回传 H）</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--amber)"></span>需求侧 q（sg(Z) 截断梯度）</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--purple)"></span>单侧门控旁路梯度</span>
+            </div>
+          </div>
+          <svg class="diag-svg" viewBox="0 0 760 374" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+              <marker id="arr-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+              <marker id="arr-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/>
+              </marker>
+            </defs>
+
+            <!-- Bypass Gradient Return Arrow (routed cleanly outside left & above top row) -->
+            <path d="M 206 332 L 10 332 L 10 14 L 208 14 L 208 36" class="arr-dash" marker-end="url(#arr-p)"/>
+            <text x="20" y="324" class="t-lbl" style="fill:var(--purple);">绕过 P_φ 的旁路梯度 −a ∇_H k</text>
+
+            <!-- Top Row: Main Forward Spine -->
+            <rect x="24" y="38" width="92" height="62" class="box"/>
+            <text x="70" y="62" text-anchor="middle" class="t-h">输入批次 X</text>
+            <text x="70" y="80" text-anchor="middle" class="t-s">N 对齐样本</text>
+
+            <rect x="140" y="38" width="136" height="62" class="box-mpc"/>
+            <text x="208" y="59" text-anchor="middle" class="t-k">ENCODER E_θ</text>
+            <text x="208" y="76" text-anchor="middle" class="t-h">输出 H ∈ ℝ^(N×d_H)</text>
+            <text x="208" y="91" text-anchor="middle" class="t-s">ViT-Tiny (d_H=192)</text>
+
+            <rect x="310" y="38" width="160" height="62" class="box"/>
+            <text x="390" y="59" text-anchor="middle" class="t-k" style="fill:var(--muted);">PROJECTOR P_φ (BN)</text>
+            <text x="390" y="76" text-anchor="middle" class="t-h">输出 Z ∈ ℝ^(N×d_Z)</text>
+            <text x="390" y="91" text-anchor="middle" class="t-s">1 cᵀ ∈ ker(J_P) 截断均值</text>
+
+            <rect x="506" y="38" width="240" height="62" class="box-blend"/>
+            <text x="626" y="59" text-anchor="middle" class="t-k" style="fill:var(--amber);">TASK + DEMAND LOSS</text>
+            <text x="626" y="76" text-anchor="middle" class="t-h">L_task(Z, Ẑ) + λ_D D(Z)</text>
+            <text x="626" y="91" text-anchor="middle" class="t-s">SIGReg / VISReg / Sphere 保持原样</text>
+
+            <line x1="116" y1="69" x2="138" y2="69" class="arr-mpc" marker-end="url(#arr-b)"/>
+            <line x1="276" y1="69" x2="308" y2="69" class="arr-mpc" marker-end="url(#arr-b)"/>
+            <line x1="470" y1="69" x2="504" y2="69" class="arr-mpc" marker-end="url(#arr-b)"/>
+
+            <!-- Middle Left: Supply Zone (arrows drop in center gap x=208 and right x=376; zero crossing of left-aligned title) -->
+            <rect x="24" y="136" width="388" height="124" class="zone"/>
+            <text x="36" y="155" class="t-k" style="fill:var(--green);">SUPPLY 供给侧（FP32）</text>
+
+            <rect x="36" y="168" width="160" height="80" class="box-rl"/>
+            <text x="116" y="188" text-anchor="middle" class="t-h">源激发 k_exc = F_exc(H)</text>
+            <text x="116" y="206" text-anchor="middle" class="t-s">非中心能量 e_H 归一化 Σ_H</text>
+            <text x="116" y="222" text-anchor="middle" class="t-s">检出均值主导与谱秩塌缩</text>
+            <text x="116" y="238" text-anchor="middle" class="t-lbl">Prop.1 谱均衡动态</text>
+
+            <rect x="220" y="168" width="180" height="80" class="box-rl"/>
+            <text x="310" y="188" text-anchor="middle" class="t-h">通道传输 k_tr = F_tr(H, sg(Z))</text>
+            <text x="310" y="206" text-anchor="middle" class="t-s">相对岭正则 CCA (ρ = 10⁻³)</text>
+            <text x="310" y="222" text-anchor="middle" class="t-s">防 P_φ 丢弃 H 或解耦噪声</text>
+            <text x="310" y="238" text-anchor="middle" class="t-lbl">τ_H 须保持可微（防径向作弊）</text>
+
+            <!-- Middle Right: Demand Zone (arrows drop in center gap x=590 and right x=676; zero crossing of left-aligned title) -->
+            <rect x="428" y="136" width="318" height="124" class="zone"/>
+            <text x="440" y="155" class="t-k" style="fill:var(--amber);">DEMAND 需求侧（sg(Z)）</text>
+
+            <rect x="440" y="168" width="140" height="80" class="box-blend"/>
+            <text x="510" y="188" text-anchor="middle" class="t-h">q_reg = F_reg(sg(Z))</text>
+            <text x="510" y="206" text-anchor="middle" class="t-s">clip(1−D(Z)/D(0), 0, 1)</text>
+            <text x="510" y="222" text-anchor="middle" class="t-s">D(0) 全零张量缓存</text>
+            <text x="510" y="238" text-anchor="middle" class="t-lbl">尺度不变外在需求</text>
+
+            <rect x="602" y="168" width="132" height="80" class="box-blend"/>
+            <text x="668" y="188" text-anchor="middle" class="t-h">q_exc = F_exc(sg(Z))</text>
+            <text x="668" y="206" text-anchor="middle" class="t-s">端点实得激发容量</text>
+            <text x="668" y="222" text-anchor="middle" class="t-s">自适应非高斯分布</text>
+            <text x="668" y="238" text-anchor="middle" class="t-lbl">q = √(q_reg·q_exc)</text>
+
+            <!-- Clean Non-Crossing Connectors from Top Row into Middle Sub-Boxes -->
+            <!-- H drops down central gap x=208 and feeds both k_exc (left) and k_tr (right) -->
+            <path d="M 208 100 L 208 208 L 198 208" class="arr-rl" marker-end="url(#arr-g)"/>
+            <path d="M 208 100 L 208 208 L 218 208" class="arr-rl" marker-end="url(#arr-g)"/>
+            <!-- sg(Z) drops straight at x=376 into top of k_tr -->
+            <path d="M 376 100 L 376 166" class="arr" stroke-dasharray="4 3" marker-end="url(#arr-m)"/>
+            <text x="352" y="122" text-anchor="middle" class="t-lbl">sg(Z)</text>
+            <!-- sg(Z) routes cleanly along y=116 into top of q_exc at x=668 -->
+            <path d="M 416 100 L 416 116 L 668 116 L 668 166" stroke="var(--amber)" stroke-width="1.4" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-a)"/>
+            <!-- D(Z) drops down central gap x=591 and enters right side of q_reg -->
+            <path d="M 626 100 L 626 126 L 591 126 L 591 208 L 582 208" stroke="var(--amber)" stroke-width="1.4" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-a)"/>
+
+            <!-- Bottom Row: Min-cut Gate -->
+            <rect x="206" y="294" width="356" height="66" class="box-env"/>
+            <text x="384" y="314" text-anchor="middle" class="t-k" style="fill:var(--purple);">ONE-SIDED SUPPLY GATE（单侧最小割门控）</text>
+            <text x="384" y="332" text-anchor="middle" class="t-h">k = min(k_exc, k_tr)  ⇒  S = [ log((q + ε) / (k + ε)) ]₊²</text>
+            <text x="384" y="348" text-anchor="middle" class="t-s">当 k ≥ q 时 S ≡ 0、∇_H S ≡ 0 自动退出；k &lt; q 时将 λ_S S 旁路梯度直推编码器</text>
+
+            <!-- Bottom Connectors from Sub-Boxes to Gate -->
+            <path d="M 116 248 L 116 278 L 244 278 L 244 292" class="arr-rl" marker-end="url(#arr-g)"/>
+            <path d="M 310 248 L 310 292" class="arr-rl" marker-end="url(#arr-g)"/>
+            <path d="M 510 248 L 510 292" stroke="var(--amber)" stroke-width="1.4" fill="none" marker-end="url(#arr-a)"/>
+            <path d="M 668 248 L 668 327 L 564 327" stroke="var(--amber)" stroke-width="1.4" fill="none" marker-end="url(#arr-a)"/>
+          </svg>
+          <div class="svg-caption"><strong>闭环要点</strong>：虚线表示 <code>stop-gradient</code>（仅传值不传梯度）。投影头 <code>P_φ</code> 仍只受任务与端点正则 <code>D(Z)</code> 驱动，避免出现“投影头故意缩水拉低 <code>q</code> 来偷懒关闭惩罚”的作弊解。</div>
+        </div>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/sadl/fig1_overview.webp" alt="SADL 原论文 Figure 1 总览图：需求-供给几何机制与瓶颈对比" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 1</strong>：传统端点正则（左）在 BatchNorm 投影头处发生梯度衰减，使 <code>H</code> 停留在低变化占比的退化态；SADL（右）读取 <code>sg(Z)</code> 的需求 <code>q</code>，在 <code>H</code> 与 <code>H → sg(Z)</code> 上施加单侧最小割供给惩罚 <code>S</code>，只改变编码器侧供给而不篡改端点目标几何。</figcaption>
+        </figure>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-math">
+        <h2>3. 张量契约与核心方程全解</h2>
+
+        <div class="contract-box">
+          <div class="contract-title">
+            <span>方程前置张量与数值契约（严格对齐原文 §3 &amp; regularizers.py）</span>
+            <span class="badge badge-muted">FP32 计算 · 总体分母 1/N · 默认 γ=9, ρ=10⁻³, ε=10⁻⁶</span>
+          </div>
+          <div class="contract-grid">
+            <div class="contract-item"><strong>对齐批次张量</strong>：<code>H = E_θ(X) ∈ ℝ^(N×d_H)</code>、<code>Z = P_φ(H) ∈ ℝ^(N×d_Z)</code>；在多帧世界模型中先将 <code>(B, T, d)</code> 展平为样本主序二维矩阵，样本数 <code>N = B · T</code>（需 <code>N ≥ 2</code>）。</div>
+            <div class="contract-item"><strong>统一均值与二阶矩</strong>：对任意 <code>U ∈ ℝ^(N×d_U)</code>，定义批均值 <code>μ_U = (1/N) Uᵀ 1</code>、中心化特征 <code>Ū = U − 1 μ_Uᵀ</code>、总体协方差 <code>Σ_U = (1/N) Ūᵀ Ū</code> 与非中心均方能量 <code>e_U = max(‖U‖_F² / (N d_U), ε)</code>。</div>
+            <div class="contract-item"><strong>精度与防塌缩边界</strong>：所有协方差、Cholesky 分解与 <code>slogdet</code> 必须在 <code>torch.autocast(enabled=False)</code> 的 <strong>FP32</strong> 下执行，防止 BF16 下协方差截断。</div>
+            <div class="contract-item"><strong>符号规范</strong>：<code>sg(·)</code> 表示停止梯度（<code>.detach()</code>）；<code>[x]₊ = max(x, 0)</code>；默认超参固定为 <code>γ = 9</code>（有限信噪比）、<code>ρ = 10⁻³</code>（相对岭系数）、<code>α = 1/2</code>、<code>λ_S = 0.01</code>。</div>
+          </div>
+        </div>
+
+        <p class="eq-bridge"><strong>Eq. (1) 投影头梯度界与 BatchNorm 零空间</strong>：端点正则 <code>D(Z)</code> 回传到编码器 <code>H</code> 的方向导数受投影头雅可比算子 <code>J_P</code> 约束；当 <code>P_φ</code> 含训练态 BatchNorm 时，任意样本共享位移 <code>ΔH = 1 cᵀ</code> 精确落入 <code>ker(J_P)</code>。</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Eq. (1) · 端点正则回传梯度上界</span><span>§3.1 · Projector Null-Space Bound</span></div>
+          <div class="eq-row">
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <mo>|</mo>
+                <mo>⟨</mo>
+                <msub><mo>∇</mo><mi>H</mi></msub>
+                <mi>D</mi><mo>(</mo><mi>Z</mi><mo>)</mo>
+                <mo>,</mo>
+                <mi>ΔH</mi>
+                <msub><mo>⟩</mo><mtext>F</mtext></msub>
+                <mo>|</mo>
+                <mo>≤</mo>
+                <mo>‖</mo>
+                <msub><mo>∇</mo><mi>Z</mi></msub>
+                <mi>D</mi><mo>(</mo><mi>Z</mi><mo>)</mo>
+                <msub><mo>‖</mo><mtext>F</mtext></msub>
+                <mo>·</mo>
+                <mo>‖</mo>
+                <msub><mi>J</mi><mi>P</mi></msub><mo>(</mo><mi>H</mi><mo>)</mo><mo>[</mo><mi>ΔH</mi><mo>]</mo>
+                <msub><mo>‖</mo><mtext>F</mtext></msub>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-note">当 <code>ΔH = 1 cᵀ</code> 时，批均值相减使 <code>J_P(H)[ΔH] = 0</code>，无论 <code>‖∇_Z D(Z)‖_F</code> 多大，<code>D(Z)</code> 都无法改变编码器的样本共享均值模式。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>符号</th><th>物理与数学含义</th><th>维度 / 取值</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>H</code></td><td>编码器 <code>E_θ</code> 输出特征矩阵（每行对应一个样本）</td><td class="num">ℝ^(N×d_H)（如 2048×192）</td></tr>
+              <tr><td><code>Z</code></td><td>投影头 <code>P_φ(H)</code> 输出的端点表征矩阵</td><td class="num">ℝ^(N×d_Z)（如 2048×192）</td></tr>
+              <tr><td><code>D</code></td><td>任意既有端点分布正则项（Demand Regularizer，如 SIGReg / VISReg）</td><td class="num">标量 ≥ 0</td></tr>
+              <tr><td><code>ΔH</code></td><td>对编码器表征施加的任意扰动矩阵（共享均值扰动为 <code>1 cᵀ</code>）</td><td class="num">ℝ^(N×d_H)</td></tr>
+              <tr><td><code>J_P</code></td><td>投影头 <code>P_φ</code> 在 <code>H</code> 处的雅可比线性算子（含 BN 时 <code>1 cᵀ ∈ ker(J_P)</code>）</td><td class="num">ℝ^(N d_Z × N d_H)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="eq-bridge"><strong>Eq. (2)–(6) 三类归一化容量测量函数</strong>：将“源激发”“通道传输”“端点正则读数”统一映射到无量纲区间 <code>[0, 1]</code>，确保所有量满足全局缩放不变性与正交旋转不变性。</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Eq. (2)–(6) · 激发 F_exc、传输 F_tr 与正则读数 F_reg</span><span>§3.2 · Scale- &amp; Rotation-Invariant Scores</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">激发容量</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mi>F</mi><mtext>exc</mtext></msub><mo>(</mo><mi>U</mi><mo>)</mo>
+                <mo>=</mo>
+                <mfrac>
+                  <mrow>
+                    <mo>log</mo><mo>det</mo><mo>(</mo>
+                    <mi>I</mi><mo>+</mo><mi>γ</mi><mfrac><msub><mi>Σ</mi><mi>U</mi></msub><msub><mi>e</mi><mi>U</mi></msub></mfrac>
+                    <mo>)</mo>
+                  </mrow>
+                  <mrow>
+                    <msub><mi>m</mi><mi>U</mi></msub><mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>γ</mi><mfrac><msub><mi>d</mi><mi>U</mi></msub><msub><mi>m</mi><mi>U</mi></msub></mfrac><mo>)</mo>
+                  </mrow>
+                </mfrac>
+                <mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>]</mo>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">白化互协方差</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mi>A</mi><mi>H</mi></msub><mo>=</mo><msub><mi>Σ</mi><mi>H</mi></msub><mo>+</mo><mi>ρ</mi><msub><mi>τ</mi><mi>H</mi></msub><mi>I</mi>
+                <mo>,</mo><mspace width="0.8em"/>
+                <msub><mi>A</mi><mi>Z</mi></msub><mo>=</mo><msub><mi>Σ</mi><mi>Z</mi></msub><mo>+</mo><mi>ρ</mi><msub><mi>τ</mi><mi>Z</mi></msub><mi>I</mi>
+                <mo>,</mo><mspace width="0.8em"/>
+                <mi>K</mi><mo>=</mo><msubsup><mi>A</mi><mi>H</mi><mrow><mo>−</mo><mn>1</mn><mo>/</mo><mn>2</mn></mrow></msubsup><msub><mi>Σ</mi><mrow><mi>H</mi><mi>Z</mi></mrow></msub><msubsup><mi>A</mi><mi>Z</mi><mrow><mo>−</mo><mn>1</mn><mo>/</mo><mn>2</mn></mrow></msubsup>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">通道传输</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mi>F</mi><mtext>tr</mtext></msub><mo>(</mo><mi>H</mi><mo>,</mo><mi>Z</mi><mo>)</mo>
+                <mo>=</mo>
+                <mfrac>
+                  <mrow><mo>log</mo><mo>det</mo><mo>(</mo><mi>I</mi><mo>+</mo><mi>γ</mi><msup><mi>K</mi><mo>⊤</mo></msup><mi>K</mi><mo>)</mo></mrow>
+                  <mrow><mi>m</mi><mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>γ</mi><mo>)</mo></mrow>
+                </mfrac>
+                <mo>=</mo>
+                <mfrac><mn>1</mn><mi>m</mi></mfrac>
+                <munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>m</mi></munderover>
+                <mfrac><mrow><mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>γ</mi><msubsup><mi>s</mi><mi>i</mi><mn>2</mn></msubsup><mo>)</mo></mrow><mrow><mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>γ</mi><mo>)</mo></mrow></mfrac>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">端点正则读数</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mi>F</mi><mtext>reg</mtext></msub><mo>(</mo><mi>Z</mi><mo>)</mo>
+                <mo>=</mo>
+                <mo>clip</mo><mo>(</mo><mn>1</mn><mo>−</mo><mfrac><mrow><mi>D</mi><mo>(</mo><mi>Z</mi><mo>)</mo></mrow><mrow><mi>D</mi><mo>(</mo><mn>0</mn><mo>)</mo></mrow></mfrac><mo>,</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>)</mo>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-note">关键巧思：<code>F_exc</code> 除以的是<strong>非中心</strong>总能量 <code>e_U</code> 而非中心化方差 <code>tr(Σ_U)</code>。若全部样本退化为同一非零常量 <code>1 h₀ᵀ</code>，则 <code>Σ_U = 0, e_U &gt; 0 ⇒ F_exc = 0</code>，不会像按行 L2 归一化后的 MCR² 那样误报高分。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>符号</th><th>物理与数学含义</th><th>维度 / 取值</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>U</code></td><td>待测表征矩阵（可代指 <code>H</code> 或 <code>Z</code>），列数为 <code>d_U</code></td><td class="num">ℝ^(N×d_U)</td></tr>
+              <tr><td><code>F_exc, F_tr, F_reg</code></td><td>激发、通道传输、端点正则读数三类归一化容量函数</td><td class="num">标量 ∈ [0, 1]</td></tr>
+              <tr><td><code>Σ_U, Σ_H, Σ_Z</code></td><td>中心化总体协方差 <code>(1/N) Ūᵀ Ū</code></td><td class="num">ℝ^(d_U×d_U) 半正定</td></tr>
+              <tr><td><code>Σ_HZ</code></td><td>中心化跨层互协方差 <code>(1/N) H̄ᵀ Z̄</code></td><td class="num">ℝ^(d_H×d_Z)</td></tr>
+              <tr><td><code>e_U</code></td><td>非中心每维均方能量 <code>max(‖U‖_F² / (N d_U), ε)</code></td><td class="num">标量 ≥ ε</td></tr>
+              <tr><td><code>d_U, m_U, m</code></td><td>特征维数与有效归一化秩 <code>m_U = min(d_U, N−1)</code>、<code>m = min(d_H, d_Z, N−1)</code></td><td class="num">正整数（默认 192）</td></tr>
+              <tr><td><code>γ</code></td><td>有限信噪比（SNR）系数，控制高/低特征值梯度对比度</td><td class="num">默认 9.0</td></tr>
+              <tr><td><code>ρ</code></td><td>相对岭正则系数，保证协方差 Cholesky 分解严格正定</td><td class="num">默认 10⁻³</td></tr>
+              <tr><td><code>τ_H, τ_Z</code></td><td>相对岭尺度 <code>max(tr(Σ_U)/d_U, ε)</code>（<code>τ_H</code> 必须参与反向求导）</td><td class="num">标量 ≥ ε</td></tr>
+              <tr><td><code>A_H, A_Z, K</code></td><td>岭正则化协方差及 CCA 白化互协方差矩阵（实现时用 Cholesky 求解）</td><td class="num">ℝ^(d×d), ℝ^(d_H×d_Z)</td></tr>
+              <tr><td><code>s_i</code></td><td>白化互协方差 <code>K</code> 的第 <code>i</code> 个奇异值（正则化典则相关系数）</td><td class="num">标量 ∈ [0, 1)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="eq-bridge"><strong>Eq. (7)–(10) 需求容量 q、供给瓶颈 k 与单侧 SADL 总目标</strong>：由 <code>sg(Z)</code> 给出几何平均需求 <code>q</code>，由 <code>H</code> 的源激发与通道传输取最小割供给 <code>k</code>，仅在 <code>k &lt; q</code> 时施加对数空间二次惩罚。</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Eq. (7)–(10) · 需求-供给最小割门控与完整训练损失</span><span>§3.3–3.4 · One-Sided SADL Loss</span></div>
+          <div class="eq-row">
+            <span class="eq-tag">需求容量</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mi>q</mi><mtext>reg</mtext></msub><mo>=</mo><msub><mi>F</mi><mtext>reg</mtext></msub><mo>(</mo><mo>sg</mo><mo>(</mo><mi>Z</mi><mo>)</mo><mo>)</mo>
+                <mo>,</mo><mspace width="0.6em"/>
+                <msub><mi>q</mi><mtext>exc</mtext></msub><mo>=</mo><msub><mi>F</mi><mtext>exc</mtext></msub><mo>(</mo><mo>sg</mo><mo>(</mo><mi>Z</mi><mo>)</mo><mo>)</mo>
+                <mo>,</mo><mspace width="0.6em"/>
+                <mi>q</mi><mo>=</mo><msubsup><mi>q</mi><mtext>reg</mtext><mrow><mn>1</mn><mo>−</mo><mi>α</mi></mrow></msubsup><msubsup><mi>q</mi><mtext>exc</mtext><mi>α</mi></msubsup>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">供给瓶颈</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <msub><mi>k</mi><mtext>exc</mtext></msub><mo>=</mo><msub><mi>F</mi><mtext>exc</mtext></msub><mo>(</mo><mi>H</mi><mo>)</mo>
+                <mo>,</mo><mspace width="0.6em"/>
+                <msub><mi>k</mi><mtext>tr</mtext></msub><mo>=</mo><msub><mi>F</mi><mtext>tr</mtext></msub><mo>(</mo><mi>H</mi><mo>,</mo><mo>sg</mo><mo>(</mo><mi>Z</mi><mo>)</mo><mo>)</mo>
+                <mo>,</mo><mspace width="0.6em"/>
+                <mi>k</mi><mo>=</mo><mo>min</mo><mo>{</mo><msub><mi>k</mi><mtext>exc</mtext></msub><mo>,</mo><msub><mi>k</mi><mtext>tr</mtext></msub><mo>}</mo>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-row">
+            <span class="eq-tag">单侧供给损失</span>
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <mi>S</mi><mo>(</mo><mi>H</mi><mo>,</mo><mo>sg</mo><mo>(</mo><mi>Z</mi><mo>)</mo><mo>)</mo>
+                <mo>=</mo>
+                <msubsup>
+                  <mrow><mo>[</mo><mo>log</mo><mfrac><mrow><mi>q</mi><mo>+</mo><mi>ε</mi></mrow><mrow><mi>k</mi><mo>+</mo><mi>ε</mi></mrow></mfrac><mo>]</mo></mrow>
+                  <mo>+</mo><mn>2</mn>
+                </msubsup>
+                <mo>,</mo><mspace width="0.9em"/>
+                <mi>L</mi><mo>=</mo><msub><mi>L</mi><mtext>task</mtext></msub><mo>+</mo><msub><mi>λ</mi><mi>D</mi></msub><mi>D</mi><mo>(</mo><mi>Z</mi><mo>)</mo><mo>+</mo><msub><mi>λ</mi><mi>S</mi></msub><mi>S</mi><mo>(</mo><mi>H</mi><mo>,</mo><mo>sg</mo><mo>(</mo><mi>Z</mi><mo>)</mo><mo>)</mo>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-note">对数比值等价于自由能差 <code>(−log(k+ε)) − (−log(q+ε))</code>：当 <code>k</code> 接近 0 时梯度呈 <code>1/(k+ε)</code> 放大，强力把濒临塌缩的编码器拉回；当 <code>k → q</code> 时二次项平滑收敛至零梯度。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>符号</th><th>物理与数学含义</th><th>维度 / 取值</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>q_reg, q_exc, q</code></td><td>端点正则需求、端点激发需求及其几何插值总需求（均经 <code>sg(Z)</code>）</td><td class="num">标量 ∈ [0, 1]</td></tr>
+              <tr><td><code>α</code></td><td>需求插值系数（默认 <code>0.5</code>，即 <code>q = √(q_reg · q_exc)</code>）</td><td class="num">默认 0.5</td></tr>
+              <tr><td><code>k_exc, k_tr, k</code></td><td>编码器源激发、通道传输与二者最小割供给容量</td><td class="num">标量 ∈ [0, 1]</td></tr>
+              <tr><td><code>ε</code></td><td>对数数值下界保护，保证零容量处无 <code>NaN</code> 且需求归零时门控精确关闭</td><td class="num">默认 10⁻⁶</td></tr>
+              <tr><td><code>S</code></td><td>SADL 单侧供给正则项（Supply Regularizer）</td><td class="num">标量 ≥ 0</td></tr>
+              <tr><td><code>L, L_task</code></td><td>总训练损失与上游任务损失（世界模型预测/控制损失或分类损失）</td><td class="num">标量</td></tr>
+              <tr><td><code>λ_D, λ_S</code></td><td>端点正则权重与供给正则权重（全局默认 <code>λ_S = 0.01</code>）</td><td class="num">标量 &gt; 0</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="eq-bridge"><strong>Prop. 1 激发供给梯度流的谱均衡定理（原文 Eq. 11 &amp; App. A.6）</strong>：当 <code>k_exc</code> 为活跃瓶颈且门控开启时，连续时间梯度流 <code>Ḣ = a ∇_H k_exc</code> 在保持总能量 <code>e_H</code> 严格守恒的前提下，单调压缩均值范数 <code>‖μ_H‖</code> 并按逆特征值速率拉平整个特征谱。</p>
+        <div class="math-box">
+          <div class="eq-label"><span>Prop. 1 · 相对特征值比值的单调收缩动态</span><span>§3.4 · Spectral Equalization Flow</span></div>
+          <div class="eq-row">
+            <math display="block" xmlns="http://www.w3.org/1998/Math/MathML">
+              <mrow>
+                <mfrac><mi>d</mi><mrow><mi>d</mi><mi>t</mi></mrow></mfrac>
+                <mo>log</mo><mfrac><msub><mi>ν</mi><mi>i</mi></msub><msub><mi>ν</mi><mi>j</mi></msub></mfrac>
+                <mo>=</mo>
+                <mfrac>
+                  <mrow><mn>4</mn><mi>a</mi><mi>γ</mi></mrow>
+                  <mrow><mi>N</mi><msub><mi>e</mi><mi>H</mi></msub><msub><mi>m</mi><mi>H</mi></msub><mo>log</mo><mo>(</mo><mn>1</mn><mo>+</mo><mi>γ</mi><msub><mi>d</mi><mi>H</mi></msub><mo>/</mo><msub><mi>m</mi><mi>H</mi></msub><mo>)</mo></mrow>
+                </mfrac>
+                <mo>(</mo>
+                <mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mi>γ</mi><msub><mi>ν</mi><mi>i</mi></msub></mrow></mfrac>
+                <mo>−</mo>
+                <mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mi>γ</mi><msub><mi>ν</mi><mi>j</mi></msub></mrow></mfrac>
+                <mo>)</mo>
+                <mo>≤</mo><mn>0</mn>
+                <mspace width="0.8em"/>
+                <mo>(</mo><msub><mi>ν</mi><mi>i</mi></msub><mo>≥</mo><msub><mi>ν</mi><mi>j</mi></msub><mo>&gt;</mo><mn>0</mn><mo>)</mo>
+              </mrow>
+            </math>
+          </div>
+          <div class="eq-note">推论：弱特征模态（小 <code>ν_j</code>）的相对增长速率严格快于强模态（大 <code>ν_i</code>），因此协方差条件数 <code>κ = ν_max / ν_min</code> 单调下降；同时总能量 <code>e_H</code> 不变（彻底消除特征范数爆炸作弊），但精确零特征值 <code>ν = 0</code> 保持不动。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>符号</th><th>物理与数学含义</th><th>维度 / 取值</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>ν_i, ν_j</code></td><td>编码器协方差 <code>Σ_H</code> 经总能量归一化后的相对特征值 <code>λ_i(Σ_H) / e_H</code></td><td class="num">标量 ≥ 0</td></tr>
+              <tr><td><code>a</code></td><td>门控开启时的有效梯度增益 <code>2 λ_S [log((q+ε)/(k+ε))]₊ / (k+ε)</code></td><td class="num">标量 &gt; 0</td></tr>
+              <tr><td><code>N, d_H, m_H</code></td><td>样本数、编码器维数与 <code>m_H = min(d_H, N−1)</code></td><td class="num">正整数</td></tr>
+              <tr><td><code>e_H</code></td><td>编码器非中心每维均方能量（流沿轨迹满足 <code>de_H / dt = 0</code> 严格守恒）</td><td class="num">标量 &gt; 0</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-bench">
+        <h2>4. 原文同基准定量评测（世界模型控制与图像 SSL）</h2>
+        <p>所有控制评测均在 PushT、Cube、Reacher、TwoRoom 四个视觉仿真任务上采用官方协议（LeWM 为 Pure-CEM <code>300×30</code>，INTACT 为无搜索 Direct 策略，ViT-Tiny <code>d=192</code> 从零训练，仅 1 epoch）。在不改变端点正则 <code>D</code> 自身任何代码的情况下，叠加默认 <code>λ_S = 0.01</code> 的 SADL 呈现跨架构、跨正则、跨分布族的一致跃升。</p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">四任务联合训练 · LeWM Pure-CEM（Ep.1 SR %）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>SIGReg · D-only</span><strong>37.2%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:37.2%;background:var(--muted);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>SIGReg + SADL</span><strong>63.0%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:63.0%;background:var(--accent);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>VISReg · D-only</span><strong>47.7%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:47.7%;background:var(--muted);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>VISReg + SADL</span><strong>71.6%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:71.6%;background:var(--accent);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>QQWorld · D-only</span><strong>32.9%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:32.9%;background:var(--muted);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>QQWorld + SADL</span><strong>68.4%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:68.4%;background:var(--accent);"></div></div>
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">四任务联合训练 · INTACT Direct（Ep.1 SR %）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>SIGReg · D-only</span><strong>28.2%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:28.2%;background:var(--muted);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>SIGReg + SADL</span><strong>95.6%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:95.6%;background:var(--green);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>VISReg · D-only</span><strong>54.4%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:54.4%;background:var(--muted);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>VISReg + SADL</span><strong>95.4%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:95.4%;background:var(--green);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>QQWorld · D-only</span><strong>38.6%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:38.6%;background:var(--muted);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>QQWorld + SADL</span><strong>95.6%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:95.6%;background:var(--green);"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>训练协议与模型（原文 Table 3 · 3 seeds）</th>
+                <th>端点正则 D</th>
+                <th>D-only SR (%)</th>
+                <th>+SADL SR (%)</th>
+                <th>erank(H) 变化</th>
+                <th>cos_H 变化</th>
+                <th>L_pred 变化</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>单任务 · LeWM</td>
+                <td>SIGReg / VISReg / QQWorld</td>
+                <td class="num">45.3 / 55.7 / 51.2</td>
+                <td class="num best">72.2 / 76.3 / 75.3</td>
+                <td class="num">15.1 → 51.9</td>
+                <td class="num">0.963 → 0.013</td>
+                <td class="num">3.247 → 0.021</td>
+              </tr>
+              <tr>
+                <td>单任务 · INTACT</td>
+                <td>SIGReg / VISReg / QQWorld</td>
+                <td class="num">58.6 / 72.0 / 61.6</td>
+                <td class="num best">95.3 / 95.8 / 95.5</td>
+                <td class="num">15.3 → 52.0</td>
+                <td class="num">0.976 → 0.011</td>
+                <td class="num">3.160 → 0.021</td>
+              </tr>
+              <tr>
+                <td>四任务联合 · LeWM</td>
+                <td>SIGReg / VISReg / QQWorld</td>
+                <td class="num">37.2 / 47.7 / 32.9</td>
+                <td class="num best">63.0 / 71.6 / 68.4</td>
+                <td class="num">15.7 → 54.0</td>
+                <td class="num">0.937 → 0.013</td>
+                <td class="num">0.651 → 0.018</td>
+              </tr>
+              <tr>
+                <td>四任务联合 · INTACT</td>
+                <td>SIGReg / VISReg / QQWorld</td>
+                <td class="num">28.2 / 54.4 / 38.6</td>
+                <td class="num best">95.6 / 95.4 / 95.6</td>
+                <td class="num">8.3 → 53.1</td>
+                <td class="num">0.994 → 0.014</td>
+                <td class="num">5.300 → 0.017</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="where-line"><strong>说明</strong>：右侧探针列为 SIGReg 对应三随机种子均值（VISReg 与 QQWorld 呈同等幅度修复：<code>erank(H)</code> 升至 45.6–54.5，<code>cos_H</code> 降至 0.013–0.016）。</p>
+
+        <h3>4.1 打破“仅各向同性高斯最优”假设：八种分布族横向检验（原文 Table 4）</h3>
+        <p>LeJEPA 理论指出在仅看端点正则时各向同性高斯（SIGReg）占据优势；但 SADL 解除编码器供给瓶颈后，测试了 4 种高斯类与 4 种非高斯/无密度正则器（含球壳 <code>Sphere</code>、重尾 <code>Student-t₅</code>、环形混合 <code>GMM-Ring</code> 与二阶矩 <code>VIC moments</code>）。结果显示：在 LeWM Pure-CEM 上，<strong>非高斯球壳 <code>Sphere</code> 达到 75.33%（超越 SIGReg 的 71.56%）</strong>；在 INTACT Direct 上，除重尾 <code>Student-t₅</code>（92.33%）外，其余 7 种正则器全部收敛至 <code>95.03%–95.81%</code> 的窄带区间。这说明早期对比里很多非高斯正则“落后”，很大程度是编码器供给瓶颈导致的混淆效应。</p>
+
+        <figure class="paper-fig">
+          <img src="../../assets/figs/sadl/fig3_geometry_reg.webp" alt="SADL 原论文 Figure 3：Energy-Gaussian、Student-t5、GMM-Ring、Sphere 四种几何正则从 Ep.1 到 Ep.10 的轨迹对比" loading="lazy" />
+          <figcaption><strong>原论文 Fig. 3</strong>：四种不同目标几何的端点正则器在 Ep.1–10 上的四任务成功率曲线。仅在解除编码器供给缺口（+SADL）后，非高斯分布（尤其是 Sphere 与 GMM-Ring）才能真正兑现端点目标几何对应的控制性能。</figcaption>
+        </figure>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>图像 SSL 基准（App. Table 16）</th>
+                <th>种子数</th>
+                <th>端点正则 D</th>
+                <th>节点 Epoch</th>
+                <th>Baseline (%)</th>
+                <th>+SADL (%)</th>
+                <th>配对增益 Δ</th>
+                <th>种子胜率</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>ImageNet-LT（长尾）</td>
+                <td class="num">3</td>
+                <td>VISReg</td>
+                <td class="num">Ep. 100</td>
+                <td class="num">22.02 ± 0.41</td>
+                <td class="num best">22.81 ± 0.20</td>
+                <td class="num best">+0.79 pp</td>
+                <td class="num">3 / 3</td>
+              </tr>
+              <tr>
+                <td>Galaxy10（天文图像）</td>
+                <td class="num">3</td>
+                <td>VISReg</td>
+                <td class="num">Ep. 400</td>
+                <td class="num">76.89 ± 0.45</td>
+                <td class="num best">77.23 ± 0.53</td>
+                <td class="num best">+0.35 pp</td>
+                <td class="num">3 / 3</td>
+              </tr>
+              <tr>
+                <td>CIFAR-10（早期 → 终期）</td>
+                <td class="num">10</td>
+                <td>SIGReg</td>
+                <td class="num">Ep.1 / Ep.100</td>
+                <td class="num">50.81 / 78.50</td>
+                <td class="num">52.64 / 78.52</td>
+                <td class="num">+1.83 / +0.03</td>
+                <td class="num">10/10 → 4/10</td>
+              </tr>
+              <tr>
+                <td>Imagenette（中期 → 终期）</td>
+                <td class="num">7</td>
+                <td>SIGReg</td>
+                <td class="num">Ep.20 / Ep.800</td>
+                <td class="num">35.60 / 90.25</td>
+                <td class="num best">44.51 / 90.69</td>
+                <td class="num best">+8.91 / +0.44</td>
+                <td class="num">7/7 → 6/7</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="where-line"><strong>解读</strong>：图像 SSL 中 SADL 最显著的优势体现在<strong>早期收敛加速</strong>（Imagenette Ep.20 <code>+8.91 pp</code>、CIFAR-10 Ep.1 <code>+1.83 pp</code>），充分收敛后 CIFAR-10 终值差距收窄至噪声量级（<code>+0.026 pp</code>），说明在长训图像分类任务里，SADL 的核心价值是提前打开编码器秩而非抬高最终精度上限。</p>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-ablation">
+        <h2>5. 关键消融、算力开销与源码核验要点</h2>
+        <p>对照原文 Table 2 与开源仓库 <code>zju3dv/SADL @ 45dc31a</code>，工程复现需要抓住四条决定性结论：</p>
+        <ul>
+          <li><strong>单侧门控不可省略，常驻编码器正则极易失稳</strong>：在跨 5 个权重（<code>0.01–1.0</code>）共 15 次测试中，SADL 全部正常（<code>15/0/0/0</code>，最差种子 <code>91.17%</code>）；无门控双侧 <code>u²</code> 最差种子跌至 <code>88.42%</code>；常驻编码速率与 MCR² 扩展分别出现 <code>11/2/1/1</code>（最差 <code>25.0%</code>）与 <code>18/5/1/0</code>（最差 <code>13.3%</code>）的过正则与塌缩。</li>
+          <li><strong>供给正则不能取代端点正则</strong>：关掉 <code>D(Z)</code> 直接梯度仅保留 <code>S</code>（<code>S-only</code>）时，<code>2/3</code> 种子退化，最优仅 <code>45.69%</code>；仅用传输 <code>tr-only</code> 而去掉 <code>k_exc</code> 则 <code>2/3</code> 种子彻底塌缩（最差 <code>23.33%</code>）。</li>
+          <li><strong>算力与显存几乎免费</strong>：在 H200 BF16 实测中，Native LeWM PushT 从 <code>931.77 ms</code> 增至 <code>934.92 ms</code>（仅 <code>+0.3%</code>，峰值显存 <code>+0.16 GiB</code>）；开启协方差统计复用的 Portable 配置甚至降至 <code>149.01 ms</code> 与 <code>12.42 GiB</code>。</li>
+          <li><strong>开源代码存在 2 处实现细节需在迁移时特别留意</strong>：第一，<code>regularizers.py:402</code> 的 <code>F_exc</code> 分母写死 <code>d_U · log(1 + γ)</code>，而非论文 Eq. (3) 的 <code>m_U · log(1 + γ d_U / m_U)</code>——在控制任务 <code>N = 2048 ≫ d_H = 192</code> 时二者严格一致，但迁移到 <code>N &lt; d_H</code> 的小批任务时必须按论文补齐 <code>m_U = min(d_U, N−1)</code>；第二，<code>regularizers.py:218</code> 的相对岭尺度 <code>τ_H</code> <strong>严禁 <code>.detach()</code></strong>，否则会引入虚假径向梯度诱发范数膨胀作弊（深度解读页给出 PyTorch 实跑差值 <code>-6.99×10⁻¹⁷ vs +9.59×10⁻³</code>）。</li>
+        </ul>
+
+        <details class="fold">
+          <summary>展开：完整内部消融表（原文 Table 2）与 8 种分布正则器完整对照（原文 Table 4）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>消融组（四任务 INTACT SIGReg · Ep.1）</th>
+                  <th>权重范围 λ</th>
+                  <th>测试档数</th>
+                  <th>N/O/D/C</th>
+                  <th>最优 SR (%)</th>
+                  <th>最差单种子 (%)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>SADL（完整最小割）</strong></td><td class="num">0.01</td><td class="num">1</td><td class="num best">3/0/0/0</td><td class="num best">95.58</td><td class="num best">95.42</td></tr>
+                <tr><td>tr-only（仅通道 CCA）</td><td class="num">0.01</td><td class="num">1</td><td class="num">1/0/0/2</td><td class="num">47.94</td><td class="num">23.33</td></tr>
+                <tr><td><strong>SADL（高权重区间）</strong></td><td class="num">0.3–1.0</td><td class="num">2</td><td class="num best">6/0/0/0</td><td class="num best">93.50</td><td class="num best">92.50</td></tr>
+                <tr><td>exc-only（高权重区间）</td><td class="num">0.3–1.0</td><td class="num">2</td><td class="num">6/0/0/0</td><td class="num">93.08</td><td class="num">91.17</td></tr>
+                <tr><td>双侧 u²（去掉单侧门控）</td><td class="num">0.01</td><td class="num">1</td><td class="num">3/0/0/0</td><td class="num">95.64</td><td class="num">88.42</td></tr>
+                <tr><td>单侧线性 [u]₊</td><td class="num">0.01</td><td class="num">1</td><td class="num">3/0/0/0</td><td class="num">95.31</td><td class="num">94.75</td></tr>
+                <tr><td>S-only（切断 D 直接梯度）</td><td class="num">0.01</td><td class="num">1</td><td class="num">1/0/2/0</td><td class="num">45.69</td><td class="num">33.33</td></tr>
+                <tr><td><strong>SADL（宽权重扫描）</strong></td><td class="num">0.01–1.0</td><td class="num">5</td><td class="num best">15/0/0/0</td><td class="num best">95.42</td><td class="num best">91.17</td></tr>
+                <tr><td>常驻编码速率（无门控无需求）</td><td class="num">0.03–3.0</td><td class="num">5</td><td class="num">11/2/1/1</td><td class="num">95.28</td><td class="num">25.00</td></tr>
+                <tr><td>MCR² 扩展项</td><td class="num">0.03–10</td><td class="num">8</td><td class="num">18/5/1/0</td><td class="num">94.75</td><td class="num">13.33</td></tr>
+                <tr><td>VCReg（直接加在 H）</td><td class="num">0.01–1.0</td><td class="num">5</td><td class="num">15/0/0/0</td><td class="num">94.75</td><td class="num">87.42</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>端点正则 D（+SADL, λ_S=0.01）</th>
+                  <th>分布族</th>
+                  <th>LeWM 宏均值 (%)</th>
+                  <th>LeWM PushT</th>
+                  <th>INTACT 宏均值 (%)</th>
+                  <th>INTACT PushT</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>Sphere（单位球壳）</td><td>非高斯</td><td class="num best">75.33 ± 1.36</td><td class="num best">73.11</td><td class="num">95.44 ± 0.82</td><td class="num best">86.33</td></tr>
+                <tr><td>QQWorld</td><td>高斯</td><td class="num">74.36 ± 2.90</td><td class="num">60.89</td><td class="num best">95.81 ± 0.13</td><td class="num">85.89</td></tr>
+                <tr><td>VISReg</td><td>高斯</td><td class="num">71.58 ± 4.67</td><td class="num">47.33</td><td class="num">95.08 ± 0.17</td><td class="num">83.00</td></tr>
+                <tr><td>SIGReg</td><td>高斯</td><td class="num">71.56 ± 1.27</td><td class="num">56.00</td><td class="num">95.58 ± 0.00</td><td class="num">85.44</td></tr>
+                <tr><td>GMM-Ring</td><td>非高斯</td><td class="num">70.75 ± 1.23</td><td class="num">51.00</td><td class="num">95.11 ± 0.35</td><td class="num">84.89</td></tr>
+                <tr><td>Energy-Gaussian</td><td>高斯</td><td class="num">70.25 ± 2.35</td><td class="num">49.44</td><td class="num">95.33 ± 0.63</td><td class="num best">86.33</td></tr>
+                <tr><td>VIC moments</td><td>无密度</td><td class="num">67.53 ± 6.09</td><td class="num">35.56</td><td class="num">95.03 ± 0.99</td><td class="num">83.78</td></tr>
+                <tr><td>Student-t₅</td><td>重尾非高斯</td><td class="num">62.81 ± 3.99</td><td class="num">30.11</td><td class="num">92.33 ± 1.04</td><td class="num">76.67</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+
+        <details class="fold">
+          <summary>展开：H20 / H200 训练吞吐与显存开销实测（原文 Appendix Table 17）</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>硬件与负载（3 次独立启动均值）</th>
+                  <th>Native 基线 B (ms)</th>
+                  <th>Native +SADL N (ms)</th>
+                  <th>Portable +SADL P (ms)</th>
+                  <th>峰值显存 B / N / P (GiB)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>H200 · LeWM / PushT</td><td class="num">931.77 ± 18.03</td><td class="num">934.92 ± 42.26</td><td class="num best">149.01 ± 0.09</td><td class="num">21.72 / 21.88 / 12.42</td></tr>
+                <tr><td>H200 · LeWM / 4-Task</td><td class="num">1154.90 ± 68.80</td><td class="num">1108.45 ± 114.64</td><td class="num best">205.58 ± 0.80</td><td class="num">22.39 / 22.40 / 12.58</td></tr>
+                <tr><td>H200 · INTACT / 4-Task</td><td class="num">1211.28 ± 45.01</td><td class="num">1048.06 ± 50.77</td><td class="num best">207.34 ± 5.43</td><td class="num">22.80 / 22.80 / 12.85</td></tr>
+                <tr><td>H20 · LeWM / 4-Task</td><td class="num">1751.89 ± 297.75</td><td class="num">1569.79 ± 64.75</td><td class="num best">417.44 ± 16.90</td><td class="num">22.16 / 22.17 / 12.35</td></tr>
+                <tr><td>H20 · INTACT / 4-Task</td><td class="num">1620.28 ± 259.33</td><td class="num">1468.83 ± 89.54</td><td class="num best">625.43 ± 358.90</td><td class="num">22.57 / 22.58 / 12.62</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="sec-redteam">
+        <h2>6. 红队失效边界与四层证据溯源</h2>
+        <div class="callout callout-red">
+          <div class="callout-title">红方审视：SADL 究竟解决了什么，又没有解决什么？</div>
+          <p style="margin:0 0 8px;">社交平台曾以“完全解决 JEPA”概括本文，但基于一手论文 §5 局限性、附录反例表与源码审计，必须清晰划定五条工程边界：</p>
+          <ul>
+            <li><strong>零空间证明绑定 BatchNorm 投影头</strong>：作者在 §5 明确承认 <code>1 cᵀ ∈ ker(J_P)</code> 的精确推导仅适用于含 BatchNorm 的投影头；对 LayerNorm、RMSNorm 或无归一化投影头，梯度截断几何与是否仍需 SADL 尚未给出同等证明。</li>
+            <li><strong>默认权重下通道项 <code>k_tr</code> 几乎不触发，且 CCA 仅捕捉二阶线性相关</strong>：在默认 <code>λ_S = 0.01</code> 的全部 25,396 条审计记录中，<code>k_exc</code> 100% 是更小瓶颈，意味着默认配置实际等同于 <code>exc-only</code>；<code>k_tr</code> 仅在 <code>λ_S ≥ 0.3</code> 或视图残差设定中才占主导，且正则化 CCA 对高阶非线性冗余存在盲区。</li>
+            <li><strong>塌缩后补救非单调，精确常表征处梯度恒为零</strong>：附录 Table 10 显示，从近塌缩检查点续训时 LeWM seed 42（<code>-1.67 pp</code>）与 INTACT seed 0（<code>-2.42 pp</code>）均未能原生救回，加大 <code>λ_S</code> 呈非单调震荡；更根本的是，一旦 <code>H = 1 h₀ᵀ</code> 达到精确零方差，<code>∇_H k_exc = 0</code> 且 <code>∇_H k_tr = 0</code>，任何一阶优化器都无法将其重启。</li>
+            <li><strong>主干规模、仿真任务与评测划分边界</strong>：全文仅验证 ViT-Tiny / ViT-S（192 / 384 维）、4 个简单 2D / 低自由度仿真环境与中小规模图像数据集（且附录明确注明 CLEAR-LeWM Moderate/Strict 不是留出轨迹泛化测试），尚未在 ViT-L/G、百万小时视频（如 V-JEPA 2）或真实 3D 物理机器人上验证。</li>
+            <li><strong>工程定位</strong>：SADL 非常干净、低成本地解决了<strong>“BN 投影头触发的 JEPA 编码器均值/低秩表征塌缩”</strong>这一具体病灶；它并没有解决长时序物理动力学误差累积、多模态随机未来预测或真机具身规划。</li>
+          </ul>
+        </div>
+
+        <details class="fold">
+          <summary>展开：四层证据溯源清单（TeX 源码 / 官方仓库 / PyTorch 本地验算 / 公开基线）</summary>
+          <ul>
+            <li><strong>Layer 1 · 一手论文源码</strong>：<code>arXiv:2611.21596</code>（<code>main.tex</code> 3,820 行，含 §1–§5 与 Appendix A–H；对应公式 Eq. 1–11、Prop. 1、Table 1–4 与 Appendix Table 10 / 16 / 17）。</li>
+            <li><strong>Layer 2 · 官方代码审计</strong>：<code>github.com/zju3dv/SADL</code>（commit <code>45dc31a</code>），核心核验文件 <code>src/model/collapse_study/regularizers.py</code>（905 行）、<code>src/engine.py</code>、<code>src/model/jepa.py</code>、<code>src/model/shared_model.py</code> 与 <code>src/matrix.json</code>。</li>
+            <li><strong>Layer 3 · 本地 PyTorch 独立数值验证</strong>：在 <code>N = 64, d = 4</code> 低维构造上复现 BN 零空间（共享均值梯度占比 <code>5.55 × 10⁻²⁹</code>）、Prop. 1 400 步连续流（<code>e_H: 25.000 → 25.032</code> 守恒、条件数 <code>256 → 2.14</code>、门控自动清零 <code>S = 0</code>）、<code>τ_H</code> 可微 vs <code>detach</code> 径向梯度（<code>-6.99 × 10⁻¹⁷ vs +9.59 × 10⁻³</code>）以及常表征下 <code>F_exc = 0 vs MCR² = 2.997</code>。完整算例与源码逐行走读见 <a href="sadl-deep.html">深度解读版 →</a>。</li>
+            <li><strong>Layer 4 · 相关路线对照</strong>：LeJEPA / SIGReg（Balestriero &amp; LeCun, 2025）、LeWM（Maes et al., 2026）、V-JEPA 2（Assran et al., 2025）与 MCR²（Yu et al., 2020）。</li>
+          </ul>
+        </details>
+
+        <nav class="chapter-nav" aria-label="延伸阅读导航">
+          <a class="chapter-link" href="../../index.html">
+            <span class="chapter-dir">← 返回主页</span>
+            <span class="chapter-name">精读知识库索引</span>
+          </a>
+          <a class="chapter-link next" href="sadl-deep.html">
+            <span class="chapter-dir">进阶阅读 →</span>
+            <span class="chapter-name">SADL 深度解读：PyTorch 手算验算与源码逐行审计</span>
+          </a>
+        </nav>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js"></script>
+</body>
+</html>

@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>专题调研：RUA（Robot-Use Agents）能否取代传统 VLA 的 System-2？机制、边界与分层选型</title>
+  <meta name="note-title" content="专题调研：RUA 作为 VLA System-2（S2）替代方案深度评估" />
+  <meta name="description" content="基于 X-Harness (2611.34778, 47 万次 rollout)、Skill4Harness / Emerge-Harness (2612.22178)、JiL (2611.30188)、PRIORA (2612.22936)、Re-Frame (2612.22954) 与 APXInf-RACE (2612.20788) 六篇 2026 Q4 一手 TeX 源码，系统论证 RUA 替代传统 VLA System-2 的底层逻辑、S2↔S1 接口协议、同基准定量收益、Token/延迟硬账本、红队硬边界与三层工程落地选型。" />
+  <meta name="category" content="vla" />
+  <meta name="archetype" content="survey" />
+  <meta name="tags" content="Survey, RUA, System 2, VLA, X-Harness, Skill4Harness, JiL, PRIORA, Re-Frame, APXInf-RACE" />
+  <meta name="date" content="2026-12-18" />
+  <meta name="arxiv" content="2611.34778, 2611.30188, 2612.20788, 2612.22178, 2612.22936, 2612.22954" />
+  <meta name="venue" content="专题调研 · 6 篇 2026 Q4 一手 TeX 源码审计" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn" href="./roma-vs-rua-survey.html">← ROMA vs RUA 综述</a>
+        <a class="chip-btn" href="../vla/vla-foundation-guide.html">VLA 专题 →</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">目录导航</div>
+      <ul>
+        <li><a href="#sec-thesis">1. 为什么 RUA 正在替代 VLA-S2</a></li>
+        <li><a href="#sec-cases">2. 三大代表系统一手拆解</a></li>
+        <li><a href="#sec-matrix">3. RUA-S2 vs VLA-S2 横评与账本</a></li>
+        <li><a href="#sec-bench">4. 同基准定量收益分析</a></li>
+        <li><a href="#sec-redteam">5. 红队反证：能取代 vs 不能取代</a></li>
+        <li><a href="#sec-arch">6. 分层工程落地选型方案</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">具身 VLA 与策略学习 · 专项调研</span>
+          <span class="badge badge-green">6 篇 2026 Q4 一手 TeX 源码审计</span>
+          <span class="badge badge-muted">RUA-as-S2 · Skill-VLA · WAM</span>
+          <span class="badge badge-muted">2026-12-18</span>
+        </div>
+        <h1>RUA（Robot-Use Agents）作为 VLA System-2 替代方案深度调研</h1>
+        <p class="subtitle">在传统双系统 VLA（如 Helix、GR00T N1.7、π₀.₅、DASH）中，System-2（S2）通常由一个在海量真机遥操作数据上联合微调的 2B–9B VLM 充当。然而 2026 年第四季度密集发表的六项一手研究（涵盖 47 万次 rollout 消融、技能化 LoRA 编排与 1.6 ms 校准门控）正在重塑这一分工：<strong>直接用通用前沿 VLM / 编码智能体（RUA）通过标准化 Harness 接口接管 S2，并把高频精细接触下放给专业化 S1（技能 VLA / WAM）与 S0 控制器</strong>。本文拆解这一替代趋势的底层逻辑、核心接口协议、延迟/Token 硬账本与不可逾越的物理边界。</p>
+
+        <div class="spec-grid">
+          <div class="spec-item">
+            <div class="spec-k">一手审计核心</div>
+            <div class="spec-v">X-Harness · Skill4Harness · JiL</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">最大零微调提分</div>
+            <div class="spec-v">+42.8 pp (VLABench) / +39.7 pp (RoboMME)</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">门控 / 几何接口开销</div>
+            <div class="spec-v">0.68 ms (Re-Frame) · 1.6 ms (JiL)</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">纯在线 RUA 成本上限</div>
+            <div class="spec-v">USD 4.74 / 23.86 min (PRIORA-Full)</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-thesis">
+        <h2>1. 核心结论与底层逻辑：为什么 RUA 近期可以取代传统 VLA 的 System-2？</h2>
+        <div class="callout callout-blue">
+          <div class="callout-title">一句话总判断</div>
+          <p><strong>RUA 正在工程上实质取代“靠真机示教微调出来的专用 VLA-S2”，但绝不能取代高频视觉-接触闭环的 System-1（S1）与 System-0（S0）。</strong>近期成熟的工程形态不是“每步问云端大模型的慢速纯 RUA”，而是<strong>“离线代码编译 / 1.6 ms 置信度门控 / 云边路由驱动的按需 RUA-S2” + “技能专精 VLA/WAM（S1）”</strong>的混合双系统。</p>
+        </div>
+
+        <p>传统双系统 VLA 把 S2（慢思考语义规划）与 S1（快执行流匹配/扩散动作头）打包进同一套端到端或半解耦权重里，在 2025–2026 年的真机工程中暴露出三个结构性瓶颈，而 RUA 恰好在三个维度上实现降维替代：</p>
+        <ul>
+          <li><strong>瓶颈 1 · 联合微调导致 S2 通用推理“失智”</strong>：在 2B–9B VLM 上强灌数千小时遥操作轨迹后，模型原本的开放世界常识、空间关系与长程逻辑会出现灾难性遗忘。例如 Amazon-FAR Ora 官网 15,923 样本实测显示，经过动作中训后 <code>RoboSpatial</code> 暴跌 <strong>−19.4 pp</strong>（<code>61.1% → 41.7%</code>）、<code>OCRBench</code> 跌 <code>−9.6 pp</code>。RUA 直接冻结或原样调用前沿 VLM（GPT-6.3 Astra、Claude Opus 5、Qwen3.8-27B），零真机微调即可保留 100% 通用推理与代码综合能力。</li>
+          <li><strong>瓶颈 2 · 短上下文盲跑与零异常恢复</strong>：传统 VLA-S2 通常仅看当前 1–2 帧与一条静态任务指令，缺乏跨阶段状态核验（如 <code>Emerge-ICL 2612.22199</code> 所指出的：前一步抓取落空后，VLA 仍会盲目推进“搬运”阶段；<code>JiL 2611.30188</code> 亦证实 WAM 在即将失败时毫无自知）。RUA 原生维护多轮观测历史、工具回执与代码状态机，能显式核查夹爪力/位姿与目标状态变化，实现多步自诊断与重试恢复。</li>
+          <li><strong>瓶颈 3 · 新增业务流程的示教沉没成本过高</strong>：传统 VLA 每增加一条多阶段产线逻辑或异常分支，都需要重新采集数百至数千条长程遥操作轨迹并重训 S2。RUA 通过 <strong>Harness 接口（子目标+2D 标记 / 技能原语 / 几何重锚定 / Python 状态机）</strong>把“任务流程与异常处理”完全软件化，把昂贵的真机示教压缩为可复用的底层原子技能（Pick / Place / Open / Insert 等），且 <strong>4–8 轮离线试错即可自动演化出原生控制频率的闭环策略代码</strong>。</li>
+        </ul>
+
+        <div class="svg-wrap">
+          <div class="diag-head">
+            <strong style="font-size:13.5px;">图 1.1 · 传统微调 VLA-S2 架构 vs 新一代按需 RUA-S2 + 技能化 S1 + S0 分层架构对比</strong>
+            <div class="diag-legend">
+              <span class="leg-item"><span class="leg-dot" style="background:var(--muted)"></span>传统微调 VLA-S2（易遗忘/短窗）</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--purple)"></span>按需 RUA-S2（代码/技能/救援）</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--amber)"></span>毫秒级路由/门控/几何接口</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--green)"></span>高频 S1（技能 VLA/WAM）与 S0</span>
+            </div>
+          </div>
+          <svg class="diag-svg" viewBox="0 0 760 356" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arr-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/>
+              </marker>
+              <marker id="arr-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+              <marker id="arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+              <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+            </defs>
+
+            <!-- Top Zone: Traditional VLA S2 + S1 -->
+            <rect x="12" y="12" width="736" height="126" class="zone"/>
+            <text x="24" y="30" class="t-k">传统双系统 VLA（Helix / GR00T N1.7 / π0.5）—— S2 靠真机微调绑定，短窗盲跑、改逻辑需重采数据</text>
+
+            <rect x="24" y="44" width="166" height="78" class="box"/>
+            <text x="107" y="63" text-anchor="middle" class="t-h">单帧观测 + 静态指令</text>
+            <text x="107" y="80" text-anchor="middle" class="t-s">RGB + 本体状态（1–2 帧）</text>
+            <text x="107" y="96" text-anchor="middle" class="t-s">无跨阶段记忆/回执核验</text>
+            <text x="107" y="112" text-anchor="middle" class="t-lbl">失败时易盲目续跑</text>
+
+            <rect x="220" y="44" width="176" height="78" class="box"/>
+            <text x="308" y="62" text-anchor="middle" class="t-k">FINE-TUNED VLA-S2</text>
+            <text x="308" y="79" text-anchor="middle" class="t-h">2B–9B 微调 VLM 主干</text>
+            <text x="308" y="96" text-anchor="middle" class="t-s">5–10 Hz 潜向量 / 短子目标</text>
+            <text x="308" y="112" text-anchor="middle" class="t-lbl">空间 VQA 遗忘 · 示教昂贵</text>
+
+            <rect x="426" y="44" width="164" height="78" class="box-rl"/>
+            <text x="508" y="62" text-anchor="middle" class="t-k">SYSTEM 1 ACTION HEAD</text>
+            <text x="508" y="79" text-anchor="middle" class="t-h">扩散 / 流匹配动作头</text>
+            <text x="508" y="96" text-anchor="middle" class="t-s">20–50 Hz 动作块预测</text>
+            <text x="508" y="112" text-anchor="middle" class="t-lbl">依赖 S2 分布内特征</text>
+
+            <rect x="618" y="44" width="118" height="78" class="box"/>
+            <text x="677" y="63" text-anchor="middle" class="t-h">S0 底层伺服</text>
+            <text x="677" y="80" text-anchor="middle" class="t-s">IK / PD / WBC</text>
+            <text x="677" y="96" text-anchor="middle" class="t-s">200–1000 Hz</text>
+            <text x="677" y="112" text-anchor="middle" class="t-lbl">硬件执行环</text>
+
+            <line x1="190" y1="83" x2="218" y2="83" stroke="var(--muted)" stroke-width="1.5" fill="none" marker-end="url(#arr-m)"/>
+            <line x1="396" y1="83" x2="424" y2="83" stroke="var(--muted)" stroke-width="1.5" fill="none" marker-end="url(#arr-m)"/>
+            <line x1="590" y1="83" x2="616" y2="83" class="arr-rl" marker-end="url(#arr-g)"/>
+
+            <!-- Bottom Zone: RUA-as-S2 + Skill-Specialized S1 + S0 -->
+            <rect x="12" y="154" width="736" height="190" class="zone"/>
+            <text x="24" y="172" class="t-k" style="fill:var(--purple);">新一代分层架构：按需 RUA-S2 + 毫秒级门控/代码 Harness + 技能专精 S1（LoRA VLA / WAM）+ S0</text>
+
+            <!-- Row 1 inside bottom zone: Slow / On-demand S2 -->
+            <rect x="24" y="184" width="234" height="68" class="box-env"/>
+            <text x="141" y="201" text-anchor="middle" class="t-k" style="fill:var(--purple);">RUA SYSTEM-2（按需触发 / 离线编译）</text>
+            <text x="141" y="218" text-anchor="middle" class="t-h">通用前沿 VLM / 编码智能体</text>
+            <text x="141" y="234" text-anchor="middle" class="t-s">零示教长程拆解 · 异常诊断 · 策略代码演化</text>
+            <text x="141" y="246" text-anchor="middle" class="t-lbl">0–30% 回合触发 · 云边协同路由</text>
+
+            <rect x="288" y="184" width="218" height="68" class="box-blend"/>
+            <text x="397" y="201" text-anchor="middle" class="t-k" style="fill:var(--amber);">S2 ↔ S1 HARNESS 接口契约</text>
+            <text x="397" y="218" text-anchor="middle" class="t-h">代码状态机 + 技能调用 + 几何重锚</text>
+            <text x="397" y="234" text-anchor="middle" class="t-s">q_t=(k,l,b) · 2D 标点 · 偏移 Δ (0.68 ms)</text>
+            <text x="397" y="246" text-anchor="middle" class="t-lbl">原生控制频率本地闭环，不卡顿</text>
+
+            <rect x="536" y="184" width="200" height="68" class="box-rl"/>
+            <text x="636" y="201" text-anchor="middle" class="t-k">S1 技能专家库 + S0 控制器</text>
+            <text x="636" y="218" text-anchor="middle" class="t-h">冻结主干 + 技能 LoRA / WAM</text>
+            <text x="636" y="234" text-anchor="middle" class="t-s">Pick / Place / Insert · 25–50 Hz</text>
+            <text x="636" y="246" text-anchor="middle" class="t-lbl">下接 200–1000 Hz OSC/IK/WBC</text>
+
+            <!-- Row 2 inside bottom zone: Fast Confidence Gate & Off-loop Evolution -->
+            <rect x="24" y="272" width="330" height="60" class="box-blend"/>
+            <text x="189" y="290" text-anchor="middle" class="t-h">1.6 ms 校准门控与异常守卫（JiL / Guard）</text>
+            <text x="189" y="307" text-anchor="middle" class="t-s">实时估计成功率 q_θ &lt; τ 时才唤醒 RUA 多轮救援</text>
+            <text x="189" y="322" text-anchor="middle" class="t-lbl">常规成功路径零云端等待（节省 42%–89% Token）</text>
+
+            <rect x="382" y="272" width="354" height="60" class="box-rl"/>
+            <text x="559" y="290" text-anchor="middle" class="t-h">离线能力缺口蒸馏（S2 → S1 自我进化闭环）</text>
+            <text x="559" y="307" text-anchor="middle" class="t-s">回收 RUA 接管轨迹 → VLM 质检 → 定向微调弱项技能 LoRA</text>
+            <text x="559" y="322" text-anchor="middle" class="t-lbl">逐步把慢思考内化进快系统，降低长期 API 依赖</text>
+
+            <line x1="258" y1="218" x2="286" y2="218" stroke="var(--purple)" stroke-width="1.5" fill="none" marker-end="url(#arr-p)"/>
+            <line x1="506" y1="218" x2="534" y2="218" stroke="var(--amber)" stroke-width="1.5" fill="none" marker-end="url(#arr-a)"/>
+            <line x1="141" y1="272" x2="141" y2="254" stroke="var(--amber)" stroke-width="1.4" fill="none" marker-end="url(#arr-a)"/>
+            <line x1="636" y1="252" x2="636" y2="270" class="arr-rl" marker-end="url(#arr-g)"/>
+            <line x1="559" y1="272" x2="559" y2="254" class="arr-rl" marker-end="url(#arr-g)"/>
+          </svg>
+          <div class="svg-caption"><strong>架构演进核心</strong>：RUA 替代 VLA-S2 的关键不在于让云端 VLM 去替代 30 Hz 动作头，而在于把 S2 的“高层拆解 + 异常诊断”与 S1 的“精细视觉-接触执行”彻底解耦，并用离线代码编译与毫秒级置信度门控消除云端延迟阻塞。</div>
+        </div>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-cases">
+        <h2>2. 三大代表系统一手源码与论文拆解（附 3 项边界锚点）</h2>
+        <p>为避免泛泛概论，以下直接基于 2026 年 11–12 月 arXiv 一手 TeX 源码，精拆三套最能代表“RUA 取代 VLA-S2”工程范式的核心工作，并补充三项揭示成本上限、极简几何接口与端云路由的对照工作。</p>
+
+        <h3>2.1 X-Harness（Google Research · <code>arXiv:2611.34778</code> · <code>google-research/x-as-policies</code>）</h3>
+        <p>这是迄今最大规模的 RUA Harness 实证研究：跨 <strong>8 大基准（267 个任务）、6 个前沿/开源 VLM 与 15 个 VLA/WAM 权重，实跑超 470,000 次 rollout</strong>，给出七条改变行业认知的硬结论：</p>
+        <ul>
+          <li><strong>核心架构与 S2↔S1 接口</strong>：VLM 不直接吐 3D 夹爪位姿（论文实证即便 Claude Opus 开高推理预算直接预测关键位姿也普遍失败），而是编写<strong>自由形态闭环 Python 策略代码</strong>作为本地 S2 运行时：对训练过的精细接触技能，通过<strong>“语言子目标 + 图像 2D 目标点标记（target-marked sub-goals）”</strong>委派给底层 VLA（S1）；在分布外空间偏移下则切换调用 <code>Grounding DINO + 深度反投影</code> 的 3D 原语。</li>
+          <li><strong>三档运行模式与演化闭环</strong>：在测试前仅用每任务 <code>5–40</code> 条训练回合做 <strong>4–8 轮带回归门禁（regression check）的策略代码演化</strong>。部署时常规 6 个基准纯 <strong>Offline（零测试期 VLM 调用）</strong>以原生仿真/控制速率跑完（RoboMME 单回合 <code>31–35 s</code> vs 在线方案 <code>43–327 s</code>）；仅在长程高难套件（RoboCasa365 / RoboDojo）叠加 <strong>Semi-online 多轮救援</strong>——仅当物理守卫检测到停滞或失败时才唤醒 VLM 逐步诊断，既避免了“单次盲目接管把演化好的代码覆盖改坏”，又比 Full-online 节省 <strong>42% Token</strong>（Full-online 耗 Token 为 Semi-online 的 <strong>4–17 倍</strong>）。</li>
+          <li><strong>零权重更新的同基准暴涨</strong>：不改一行 VLA 权重，单靠 Opus 演化出的 Offline 代码即把 <code>RoboMME</code>（记忆）从 <code>50.0%</code> 推至 <strong>89.7%（+39.7 pp）</strong>、<code>LIBERO-PRO</code> 四重偏移从 <code>58.6%</code> 推至 <strong>95.4%（+36.8 pp）</strong>、<code>VLABench</code>（常识推理）从 <code>25.5%</code> 推至 <strong>68.3%（+42.8 pp）</strong>，同时在分布内标准 LIBERO 上自动直通 VLA 保持 <code>97.5%</code> 峰值；结合三 VLM 候选池与 Semi-online 救援后，<code>RoboCasa365</code>（Awomo-0.5I）达 <strong>77.3%（+12.9 pp）</strong>，<code>RoboDojo</code>（WALL-OSS-1.0-lite）达 <strong>62.2%（+27.2 pp）</strong>，并在本地量化 Qwen3.6-35B 与真机 YAM 双臂上完成零 API 端侧验证。</li>
+        </ul>
+
+        <h3>2.2 Skill4Harness / Emerge-Harness（清华 ICLAB · <code>arXiv:2612.22178</code> · <code>EMERGE-Policy/EMERGE-Harness</code>）</h3>
+        <p>解决“端到端任务级 VLA 把高层意图与局部操控搅在一起、既难复用又难定向修补”的工程痛点，给出<strong>“RUA 做总控 S2 + 共享冻结 VLA 主干挂技能专精 LoRA 专家做 S1”</strong>的工业级样板：</p>
+        <ul>
+          <li><strong>S2↔S1 接口协议</strong>：将长程演示按语义与时序边界切分为可复用原子技能（LIBERO 7 类：<code>Pick / Place / Push / Insert / Open / Close / Turn</code>；双臂 RoboDojo 额外标注活跃臂 <code>{Left, Right, Both}</code> 掩码动作损失）。Stage-I 联合微调共享稠密 VLA 主干 <code>θ</code>，Stage-II 冻结 <code>θ</code> 并为每类技能在动作专家注意力与 FFN 层训练独立 <strong>rank-32（α=32）LoRA 适配器 <code>φ_k</code></strong>。推理时主 Agent（<code>GPT-6.1 Sol</code>）发出三元组请求 <code>q_t = (k_t, l_t, b_t)</code>（技能 ID、局部自然语言指令、最大步数预算），Harness 路由至对应 LoRA 输出 <code>h = 10 / 32 / 50</code> 长度的动作块闭环执行，完成后交回观测与状态回执 <code>(o⁻, y, o⁺)</code>。</li>
+          <li><strong>越用越强的离线技能自进化</strong>：驱动层收集器记录真实部署中的全部多视角图像与动作片段，先过规则初筛（剔除超 100 步、重度遮挡或跨技能片段），再由环外低频 VLM 审稿器检查初/中/末帧的语义一致性与动作干净度（例如抓起目标却碰歪邻近物体会被拒收），合格片段回流并<strong>只定向微调对应弱项技能的 LoRA</strong>，避免全量重训破坏已掌握技能。</li>
+          <li><strong>同基准定量与 API 提效</strong>：在 <code>LIBERO-Plus</code> 七类扰动总均值上，<code>π₀.₅</code> 为 <code>85.7%</code>，<code>EMERGE-Policy</code> 为 <code>88.3%</code>，<code>Skill4Harness</code> 未适配即达 <code>89.3%</code>，经一轮 rollout 技能自进化后达 <strong>92.5%（全表第一）</strong>；在 <code>RoboDojo</code> 五维平均成功率上，从 <code>π₀.₅</code> 的 <code>6.91%</code> 跃升至 <strong>28.68%</strong>（其中 Precision 达 <code>37.50%</code>）；真机 Piper 单臂 8 阶段长程任务（100 试）达 <strong>96% vs π₀.₅ 87%（+9 pp）</strong>，抗光照/布局/中途打断扰动均稳守 <code>≥ 90%</code>。与纯 RUA（GPT-6 Astra）在同口径 RoboDojo 子任务对比，API 调用次数从 <code>12.4</code> 降至 <strong>4.6 次（−62.9%）</strong>，累计 API 等待时间从 <code>2.13 min</code> 砍至 <strong>0.57 min（−73.2%）</strong>。</li>
+        </ul>
+
+        <h3>2.3 JiL：校准世界动作模型与自适应 S2 接管（<code>arXiv:2611.30188</code> · <code>lowestbuaaer/JiL</code>）</h3>
+        <p>直击“S1 何时该主动向 RUA-S2 求救、求救后何时无缝交还、以及如何把 S2 的救援经验吃进 S1”的闭环调度问题：</p>
+        <ul>
+          <li><strong>1.6 ms 非侵入式校准自评估</strong>：在不改动冻结 WAM（Fast-WAM / LingBot-VA / Kairos）任何动作预测的前提下，仅插入一个轻量级 <strong>Judgment Token</strong>（配合 token-gated LoRA 读取内部视频-动作交互特征），利用纯二值成败 rollout 与 <strong>2-fold 交叉拟合时序差分（Cross-Fitted TD）</strong>学习经过概率校准的成功概率 <code>q_θ(o_k, a_k)</code>。在 NVIDIA A800 上每块仅耗时 <strong>1.6 ms</strong>（比 Spotter <code>168.4 ms</code> 快 105×、比 Sentinel <code>412.0 ms</code> 快 257×），期望校准误差 <code>ECE</code> 低至 <strong>3.1%</strong>（对比基线 <code>16.4%–27.5%</code>），失败漏检率 <code>Miss_fail</code> 仅 <strong>13.8%</strong>（较基线减半）。</li>
+          <li><strong>滞回双向无缝交接 + 能力缺口蒸馏</strong>：当 <code>q_θ &lt; τ</code> 时立即切入 GPT-6-Astra（RUA-S2）在当前实况下做 3D 定位与模块化排障；待 WAM 提议的下一块置信度回升至 <code>q_θ ≥ τ_back</code> 时无复位无缝接回 S1。更重要的是，由于 S2 只在 S1 不自信的瓶颈点介入，这些接管轨迹精准对应 S1 的能力缺口——通过“已掌握技能锚定 + 动态置信门控”蒸馏回 WAM 后，<strong>测试期 0% Agent 调用的独立 S1</strong> 也能吃下大部分收益且不退化旧技能（保持在 <code>0.6%</code> 误差内）。</li>
+          <li><strong>实测提速与真机收益</strong>：在 <code>RoboTwin 2.0</code> 上以 30% S2 预算把 Fast-WAM 从 <code>39.8%</code> 提至 <strong>74.5%</strong>（单回合耗时从纯 Astra 的 <code>94.6 s</code> 压到 <strong>31.4 s，3.0× 提速</strong>）；独立蒸馏版 0% 调用达 <strong>63.4%（17.3 s，5.5× 提速）</strong>；在更强底座 <code>Kairos</code> 上，30% 预算达 <strong>89.8%</strong>，直接反超 100% 纯 GPT-6-Astra（<code>88.4%</code>）。真机三项任务（每项 50 试）上，Fast-WAM 从 <code>44.0%</code> 升至 <strong>82.0%</strong>（30% S2）/ <strong>68.7%</strong>（0% S2），LingBot-VA 从 <code>50.7%</code> 升至 <strong>86.0%</strong>（30% S2）/ <strong>73.3%</strong>（0% S2）。</li>
+        </ul>
+
+        <details class="fold">
+          <summary>展开：三项关键边界与成本对照锚点（PRIORA / Re-Frame / APXInf-RACE）</summary>
+          <ul>
+            <li><strong>PRIORA（<code>arXiv:2612.22936</code> · <code>EchO-NN/PRIORA</code>）—— 证明“RUA+VLA 协同精度天花板”与“步步问云端的成本墙”</strong>：通过共享动作接口让 <code>GPT-6.3 Astra</code> 审查底层 <code>WALL-OSS 1.0 Lite</code> 提议的轨迹并做五选一决策（<code>PASS / EDIT / WRITE / SPLIT / REPLAN</code>），在 RoboDojo 五维均值飙升至 <strong>85.28%</strong>（Non-Open 四维均值 <strong>89.31%</strong>，纯 RGB 版 <code>85.42%</code>）。但论文诚实披露了代价：单回合均值需 <strong>84.85 次 GPT 调用、7.90M Token、USD 4.74、23.86 分钟控制时间</strong>，且作者在 Limitations 中直言“推理暂停期间若真实场景物体移动，轨迹即失效”。</li>
+            <li><strong>Re-Frame（<code>arXiv:2612.22954</code>）—— 证明并非所有空间泛化都需要重量级 RUA 多轮规划</strong>：S2 每回合仅需发送一条极简几何消息 <code>m = (g, to, Δ_g, Δ_to)</code>，由 <code>0.68 ms</code> 的运动学重锚定包装器把观测与图像映射回训练坐标系，即可把冻结 <code>π₀.₅</code> 在 LIBERO-PRO 7–28 cm 纯位移上的成功率从 <code>41.9%</code> 拉升至 <strong>88.3%</strong>（反超重训 13.2 万轨迹的 RageVLA <code>86.2%</code>）。在 RPent 对比中，双次 LLM 调用几何接口成本仅 <strong>USD 0.027 / 回合</strong>，而逐步 RUA 规划器虽全过 17 题但耗资 <strong>USD 0.57 / 回合（20 倍成本）</strong>。</li>
+            <li><strong>APXInf-RACE（<code>arXiv:2612.20788</code> · <code>RLinf/APXinf-robo</code>）—— 端云协同把 RUA-S2 压进边缘 Jetson Thor</strong>：通过重要性剪枝路由搜索 + 常驻 VLA 并发队列 + 运行时工具参数压缩，在 LIBERO-Pro / RoboCasa365 / RoboTwin 上将 GPT-6 Astra 云端调用分别砍掉 <strong>4.9× / 9.7× / 14.0×</strong>，API 成本直降 <strong>53.8% / 62.5% / 89.3%</strong>；在 Franka + Jetson Thor 真机上实现端到端延迟降低 <strong>18.3%–49.1%</strong>（云端调用减 <code>6×–7×</code>）。</li>
+          </ul>
+        </details>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-matrix">
+        <h2>3. RUA-S2 vs 传统 VLA-S2 系统横评与延迟/Token 账本</h2>
+        <p>将传统微调 VLA-S2、纯在线工具型 RUA 与 2026 Q4 主流的“按需 RUA-S2 + 专业 S1”放在同一工程坐标系下逐项核对：</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>评估维度</th>
+                <th>传统微调 VLA-S2<br/>（Helix / GR00T / π₀.₅）</th>
+                <th>纯在线工具型 RUA<br/>（OpenRUA / PRIORA-Full）</th>
+                <th>按需 RUA-S2 + 专业 S1<br/>（X-Harness / Skill4Harness / JiL）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>S2 训练数据需求</strong></td>
+                <td>高（数千至上万小时长程真机遥操作 + 人工分段标注）</td>
+                <td class="best">极低或零（0 真机示教，依赖前沿 VLM 原生能力）</td>
+                <td class="best">S2 零微调；仅需原子技能数据或 5–40 回合演化</td>
+              </tr>
+              <tr>
+                <td><strong>长程泛化与开放常识</strong></td>
+                <td>弱（微调易诱发空间/VQA 遗忘，如 Ora RoboSpatial −19.4 pp）</td>
+                <td class="best">极强（完整保留前沿大模型代码、逻辑与计数推理）</td>
+                <td class="best">极强（常规走编译代码/技能，异常/OOD 唤起前沿 VLM）</td>
+              </tr>
+              <tr>
+                <td><strong>错误自诊断与恢复</strong></td>
+                <td>弱（1–2 帧短窗，抓取失败后易盲目执行下一阶段）</td>
+                <td class="best">强（多轮回执 + 视觉核查 + 代码重试）</td>
+                <td class="best">强（1.6 ms 预判门控或物理守卫触发多轮定向救援）</td>
+              </tr>
+              <tr>
+                <td><strong>S2 / S1 异步控制频率</strong></td>
+                <td class="best">S2 5–10 Hz / S1 20–200 Hz（本地确定性高）</td>
+                <td>S2 0.01–0.1 Hz（严重阻塞物理执行）</td>
+                <td class="best">本地状态机/门控 25–50 Hz；S2 仅 0–30% 回合异步介入</td>
+              </tr>
+              <tr>
+                <td><strong>精细接触与灵巧操作</strong></td>
+                <td class="best">强（流匹配/扩散头连续输出高频轨迹）</td>
+                <td>弱（直接预测 3D 夹爪位姿失败率高，怕深度漂移）</td>
+                <td class="best">强（全部高频接触下放给专业 LoRA VLA / WAM 执行）</td>
+              </tr>
+              <tr>
+                <td><strong>端侧部署与单回合成本</strong></td>
+                <td class="best">本地单卡（20–40 GiB），边际 API 成本 USD 0</td>
+                <td>强依赖云端 API；USD 0.57–4.74 / 回合，断网即瘫痪</td>
+                <td class="best">离线/蒸馏态 USD 0；门控/端云路由后成本砍 42%–89%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.1 延迟、调用次数与成本硬账本（均摘自原文实测表）</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>代表系统（一手来源）</th>
+                <th>S2 触发策略</th>
+                <th>单回合 LLM 调用</th>
+                <th>单回合 Token / 费用</th>
+                <th>单回合耗时 / 频率</th>
+                <th>离线/端侧可用性</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>PRIORA-Full</strong>（<code>2612.22936</code>）</td>
+                <td>每动作块前必审</td>
+                <td class="num">84.85 次</td>
+                <td class="num">7.90M tok / USD 4.74</td>
+                <td class="num">23.86 min（暂停仿真）</td>
+                <td>极低（仅适合离线研究/造数）</td>
+              </tr>
+              <tr>
+                <td><strong>RPent Step Planner</strong>（<code>2612.22954</code>）</td>
+                <td>逐步工具规划</td>
+                <td class="num">~20 次</td>
+                <td class="num">USD 0.57 / 回合</td>
+                <td class="num">78 s（含工具执行）</td>
+                <td>低（云端依赖高）</td>
+              </tr>
+              <tr>
+                <td><strong>Skill4Harness</strong>（<code>2612.22178</code>）</td>
+                <td>按技能段边界调度</td>
+                <td class="num best">4.6 次（vs 12.4）</td>
+                <td class="num">0.07M tok（vs 0.09M）</td>
+                <td class="num best">API 等 0.57 min（−73%）</td>
+                <td>中（可换本地 27B 开源 VLM）</td>
+              </tr>
+              <tr>
+                <td><strong>JiL S1&amp;2 / Standalone</strong>（<code>2611.30188</code>）</td>
+                <td>1.6 ms 门控 30% / 0%</td>
+                <td class="num best">30% 预算 / 0 次</td>
+                <td class="num best">较纯 Astra 省 70–100%</td>
+                <td class="num best">31.4 s / 17.3 s（5.5×）</td>
+                <td class="best">高（蒸馏后 0 云端依赖）</td>
+              </tr>
+              <tr>
+                <td><strong>X-Harness Offline + Rescue</strong>（<code>2611.34778</code>）</td>
+                <td>离线代码 + 失败触发</td>
+                <td class="num best">0 次（&gt;50% 回合）</td>
+                <td class="num best">比 Full-online 少 4–17×</td>
+                <td class="num best">31–35 s（原生控频）</td>
+                <td class="best">极高（纯 Python + 本地 VLA）</td>
+              </tr>
+              <tr>
+                <td><strong>Re-Frame（L0+L1）</strong>（<code>2612.22954</code>）</td>
+                <td>开局几何偏移 + 失败重判</td>
+                <td class="num best">1–2 次</td>
+                <td class="num best">USD 0.010–0.027 / 回合</td>
+                <td class="num best">包装器 0.68 ms / 步</td>
+                <td class="best">极高（无 LLM 实例选择亦达 88.3%）</td>
+              </tr>
+              <tr>
+                <td><strong>APXInf-RACE</strong>（<code>2612.20788</code>）</td>
+                <td>重要性剪枝端云路由</td>
+                <td class="num best">云调用降 4.9×–14.0×</td>
+                <td class="num best">云费用降 53.8%–89.3%</td>
+                <td class="num best">真机总延迟降 18%–49%</td>
+                <td class="best">高（已在 Jetson Thor 实测）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-bench">
+        <h2>4. 同基准定量收益：RUA-S2 赋能冻结 S1 的实测曲线</h2>
+        <p>以下两组条形图严格保持<strong>同基准、同量纲（成功率 %）线性比例</strong>，分别展示在 <code>RoboDojo</code>（高难双臂五维综合）与 <code>LIBERO-Plus</code>（7 类真实扰动）上，用 RUA 接管 S2 相比纯 VLA/WAM 底座的实测提升幅度：</p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">RoboDojo 非 Open 四维均值（同基准 SR %）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>PRIORA-Full（GPT-6.3 + WALL-OSS · USD 4.74）</span><strong>89.3%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:89.3%;background:var(--purple);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>X-Harness Rescue（VLM 池 + WALL-OSS）</span><strong>62.5%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:62.5%;background:var(--accent);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>X-Harness Offline（纯离线编译代码 + WALL-OSS）</span><strong>58.3%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:58.3%;background:var(--green);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>WALL-OSS-1.0-lite（纯 VLA 底座）</span><strong>33.1%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:33.1%;background:var(--muted);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>GPT-6 Astra（纯工具 RUA，无 VLA 底座）</span><strong>20.4%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:20.4%;background:var(--amber);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>π₀.₅（传统端到端 VLA 底座）</span><strong>8.3%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:8.3%;background:var(--muted);"></div></div>
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">LIBERO-Plus 七类扰动总均值（同基准 SR %）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Skill4Harness w/ Adapt.（RUA-S2 + 技能 LoRA 自进化）</span><strong>92.5%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:92.5%;background:var(--green);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Skill4Harness w/o Adapt.（RUA-S2 + 技能 LoRA）</span><strong>89.3%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:89.3%;background:var(--accent);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>JiL S1&amp;2（LingBot-VA + 30% Astra 门控接管）</span><strong>88.3%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:88.3%;background:var(--purple);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>π₀.₅（标准任务级微调 VLA）</span><strong>85.7%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:85.7%;background:var(--muted);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>JiL Standalone（蒸馏后 0% 云端调用）</span><strong>82.6%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:82.6%;background:var(--amber);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>LingBot-VA（纯 WAM 底座，无 S2）</span><strong>69.5%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:69.5%;background:var(--muted);"></div></div>
+            </div>
+          </div>
+        </div>
+        <p class="where-line"><strong>核心洞察</strong>：左图最直观地打破了两个极端幻想——纯 VLA（WALL-OSS <code>33.1%</code>）和纯工具 RUA（GPT-6 Astra <code>20.4%</code>）单独跑都不高，但把二者通过 Harness 耦合后，即便<strong>测试期零云端调用的离线编译代码</strong>也能跳到 <code>58.3%</code>，全在线审查更是飙至 <code>89.3%</code>。右图则说明，把 S2 变成按技能调度的 RUA 并配以 1.6 ms 门控或定向 LoRA 蒸馏，既能超越端到端微调 VLA，又能把运行开销压回工程可接受区间。</p>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-redteam">
+        <h2>5. 红队反证：RUA 能取代 vs 无法取代 VLA-S2 的硬边界</h2>
+        <div class="callout callout-red">
+          <div class="callout-title">红方审视：四条必须写入立项评审的硬边界</div>
+          <ul>
+            <li><strong>边界 1 · 高频视觉-接触紧耦合与动态场景（RUA 绝对无法接管）</strong>：<code>PRIORA</code> 明确指出，只要 LLM 存在秒级思考窗口，真实世界中<strong>移动物体、液体晃动、柔性织物回弹、插拔卡滞瞬态</strong>就会在思考结束前使规划失效；<code>X-Harness</code> 47 万次 rollout 亦证明，VLM 即便无限拉长思维链也无法直接输出毫米级 3D 夹爪位姿。凡需要 <code>&gt; 10 Hz</code> 连续视觉-力觉耦合调整的环节（拧螺丝、穿线、叠衣、双臂接力），必须留在专业 S1（流匹配 VLA / WAM / 30 Hz ROMA）内部闭环。</li>
+            <li><strong>边界 2 · 底层技能库粒度缺失与“不可用语言/代码描述”的灵巧操作</strong>：RUA 作为 S2 本质上是“技能调度器与代码编排器”。如果底层 S1 技能库缺少某个接触原语（例如某种异形零件的防滑揉搓入槽），或者任务本身无法被分解为清晰的子目标与可验证的完成判据，RUA 就会在高层反复重试空转（<code>Skill4Harness</code> 中 Long-Horizon 维度在 RoboDojo 上仍只有 <code>20.83%</code>，低于 Precision 的 <code>37.50%</code>）。</li>
+            <li><strong>边界 3 · 感知静默失效与跨视角定位盲区</strong>：工具型 RUA 高度依赖 <code>2D 检测 + RGB-D 反投影</code>。<code>Re-Frame</code> 实测显示，在物体互换（swap）场景中，<code>267</code> 次失分里有 <strong>201 次（75.3%）源于选错物体</strong>，直接让 LLM 在图上指点目标也仅 <code>73.8%</code> 正确率；同时 <code>Bayesian-RUA (2612.22791)</code> 与 <code>Diagnosing Silent Depth Failures (2612.22514)</code> 均指出，透明玻璃、反光金属与深度外参漂移会向 RUA 喂入“看似合理实则错误”的 3D 坐标，导致代码型 S2 自信地撞向错误位置。</li>
+            <li><strong>边界 4 · 云端延迟、断网安全与商业单位经济账</strong>：工业现场无法容忍 <code>USD 0.57–4.74 / 回合</code> 的云端账单，也无法容忍公网抖动导致机械臂半空悬停。如果不叠加 <strong>离线代码编译（X-Harness）</strong>、<strong>1.6 ms 门控 + 能力缺口蒸馏（JiL）</strong> 或 <strong>本地 27B/35B 端云路由（APXInf-RACE）</strong>，纯云端 RUA 只能停留在实验室 Demo 阶段。</li>
+          </ul>
+        </div>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">RUA 可以直接取代 VLA-S2 的典型场景</div>
+            <ul style="margin:0;padding-left:18px;font-size:13.8px;">
+              <li><strong>多阶段长程业务编排</strong>：如 5–10 步以上的桌面收纳、厨房备餐、实验室移液/插管组合流程。</li>
+              <li><strong>开放词汇与强常识/记忆任务</strong>：涉及计数、按尺寸排序、记住遮挡物位置、处理未见过的物体命名与同义词。</li>
+              <li><strong>异常诊断与非结构化恢复</strong>：抓取落空、物体滑落、中途人工打断后的状态复核与重新规划。</li>
+              <li><strong>新本体/新产线快速冷启动</strong>：缺乏数千小时遥操作数据，希望用 0–100 条原子技能演示快速上线。</li>
+            </ul>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">必须保留原生 S1 / 紧耦合双系统的场景</div>
+            <ul style="margin:0;padding-left:18px;font-size:13.8px;">
+              <li><strong>动态环境与移动目标交互</strong>：传送带动态抓取、人机实时交接、防倾倒平衡等容忍延迟 <code>&lt; 100 ms</code> 的任务。</li>
+              <li><strong>高接触柔顺/不可语言化技能</strong>：柔性布料折叠、精密插接、双臂同步力控、灵巧手内操作。</li>
+              <li><strong>无网络/强隐私/极低边际成本产线</strong>：要求全端侧确定性运行、单次动作零云端 API 依赖的工业部署。</li>
+              <li><strong>纯空间位置漂移（无需语义重规划）</strong>：优先用 <code>Re-Frame</code> 几何重锚定（0.68 ms）而非多轮 LLM。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="sec-arch">
+        <h2>6. 工程落地选型建议：三层渐进式「RUA-S2 + 专业 S1 + S0」参考架构</h2>
+        <p>面向当前机器人研发团队，建议按<strong>“离线低成本先上线 → 门控按需救援补长尾 → 蒸馏回流降成本”</strong>的三阶段路线落地，而非一步押注纯云端慢速 RUA 或重金从头训端到端微调 S2：</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>落地层级</th>
+                <th>推荐技术组合</th>
+                <th>核心职责划分</th>
+                <th>算力与成本画像</th>
+                <th>适用阶段</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Tier 1 · 零 API 生产底座</strong><br/>（首选基线）</td>
+                <td><strong>X-Harness 离线编译代码</strong> + <strong>Re-Frame 几何重锚</strong> + <strong>Skill4Harness 技能 LoRA VLA</strong> + <strong>S0（IK/OSC/WBC）</strong></td>
+                <td>RUA 仅在离线阶段写/演化闭环 Python 状态机；线上以原生 25–50 Hz 调度技能 LoRA 与 200–1000 Hz 底层伺服</td>
+                <td class="best">端侧单卡（4090 / Jetson Thor），测试期 API 费用 USD 0</td>
+                <td>标准化/半结构化产线与商业真机交付</td>
+              </tr>
+              <tr>
+                <td><strong>Tier 2 · 门控按需救援</strong><br/>（复杂长尾推荐）</td>
+                <td>在 Tier 1 上叠加 <strong>JiL 1.6 ms 校准门控</strong> + <strong>APXInf-RACE 端云路由</strong>（本地 Qwen3.8-27B + 云端前沿 VLM）</td>
+                <td>80% 常规步骤走本地快环；仅当 <code>q_θ &lt; τ</code> 或物理守卫报警时唤起多轮 RUA 排障，并定期将接管轨迹蒸馏回技能 LoRA</td>
+                <td>云端调用压至 10–30%，单回合 API 成本降 54%–89%</td>
+                <td>开放桌面、家庭服务、高频异常恢复场景</td>
+              </tr>
+              <tr>
+                <td><strong>Tier 3 · 离线造数与探索</strong><br/>（研发提效引擎）</td>
+                <td><strong>PRIORA / PyRUA-DataFarm / OpenRUA</strong>（满血前沿 VLM + 仿真/真机沙盒）</td>
+                <td>不进在线伺服环；专职离线探索新任务、自动合成物理验证数据（约 USD 0.80/回合）与发现边角失效案例</td>
+                <td>离线算力与 API 预算可控，直接转化为 S1 永久能力</td>
+                <td>新任务冷启动、技能库扩充与红队压测</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="fold">
+          <summary>展开：四层证据溯源清单（6 篇一手 TeX 源码 + 仓库核验边界）</summary>
+          <ul>
+            <li><strong>Layer 1 · 一手 arXiv TeX 源码精读</strong>：完整拉取并核对 <code>2611.34778</code>（X-Harness <code>sec/4_from_vlm.tex</code>、<code>5_from_vla.tex</code>、<code>6_recipe.tex</code>、<code>tab_results.tex</code>）、<code>2612.22178</code>（Skill4Harness <code>03_method.tex</code>、<code>04_improvment.tex</code>、<code>05_experiments.tex</code>）、<code>2611.30188</code>（JiL <code>merged_source.tex</code> 公式与 <code>tab:main/calibmain/efficiency/real</code>）、<code>2612.22936</code>（PRIORA <code>tab:main/usage/token_detail</code> 与 <code>Limitations</code>）、<code>2612.22954</code>（Re-Frame <code>c_method.tex</code> 与 <code>c_results.tex</code>）、<code>2612.20788</code>（APXInf-RACE 摘要与系统框架）。</li>
+            <li><strong>Layer 2 · 本地知识库与前序专题交叉核验</strong>：复核 <a href="./roma-vs-rua-survey.html">roma-vs-rua-survey.html</a> 中 Amazon-FAR Ora 官网 9 项 VLM 遗忘遥测（RoboSpatial <code>−19.4 pp</code>）与 RoboLibrary <code>curated_overview.json</code> 收录的 <code>2612.22199</code>（Emerge-ICL）、<code>2612.22791</code>（Bayesian-RUA）、<code>2612.22514</code>（Silent Depth Failures）。</li>
+            <li><strong>Layer 3 · 关联开源仓库索引</strong>：<code>google-research/x-as-policies</code>、<code>EMERGE-Policy/EMERGE-Harness</code>、<code>lowestbuaaer/JiL</code>、<code>EchO-NN/PRIORA</code>、<code>RLinf/APXinf-robo</code>。</li>
+            <li><strong>Layer 4 · 审稿推论边界</strong>：各论文在 RoboDojo 上的评测子集与 Agent Track 规则存在细微差异（如 PRIORA 表中显式标注的 <code>*</code> 与 RSI 标记），本文条形图已严格限定同口径维度均值，并避免将仿真暂停耗时直接等同于真机动态墙钟延迟。</li>
+          </ul>
+        </details>
+
+        <nav class="chapter-nav" aria-label="延伸阅读导航">
+          <a class="chapter-link" href="./roma-vs-rua-survey.html">
+            <span class="chapter-dir">← 姊妹横评</span>
+            <span class="chapter-name">ROMA（Amazon-FAR Ora）与 RUA 具身新范式全景调研</span>
+          </a>
+          <a class="chapter-link next" href="../vla/vla-foundation-guide.html">
+            <span class="chapter-dir">底层原理 →</span>
+            <span class="chapter-name">VLA 基础技术专题：多模态 Transformer、条件流匹配与 RTC</span>
+          </a>
+        </nav>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js"></script>
+</body>
+</html>

@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>专题横评：ROMA（Amazon-FAR Ora）与 RUA（Robot-Use Agents）具身新范式深度调研</title>
+  <meta name="note-title" content="专题横评：ROMA（Amazon-FAR Ora）与 RUA（Robot-Use Agents）深度调研" />
+  <meta name="description" content="基于 amazon-far/Ora (@a5a61e6) 一手源码与 2026 年 10–12 月 14 篇 RUA / RoMA 代表论文，系统拆解 Amazon-FAR 实时全模态动作模型 ROMA（Ora-9B + GDN 线性注意力 + FSQ + DFlash2 30 Hz）与 Robot-Use Agents 四大子流派（OpenRUA、Fast-RUA、PyRUA-Coder、Unified-RUA、FlashRUA、SpecRUA、SPAR 等）的架构机制、延迟账本、同基准评测与红队失效边界，并显式消歧 NTU S-Lab 的 RoMA。" />
+  <meta name="category" content="vla" />
+  <meta name="archetype" content="survey" />
+  <meta name="tags" content="Survey, ROMA, Ora, RUA, Robot-Use Agents, VLA, Qwen3.5, DFlash2, FSQ, OpenRUA, Fast-RUA, PyRUA" />
+  <meta name="date" content="2026-12-17" />
+  <meta name="arxiv" content="2610.02459, 2611.41797, 2612.06021, 2612.17172, 2612.22941" />
+  <meta name="venue" content="专题横评 · amazon-far/Ora + 14 篇 2026 Q4 前沿论文" />
+  <script>
+    (function () {
+      var s = localStorage.getItem("theme");
+      if (s) document.documentElement.setAttribute("data-theme", s);
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches)
+        document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.setAttribute("data-theme", "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="../../assets/note.css" />
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="../../index.html">← 返回精读库主页</a>
+      <div class="top-actions">
+        <a class="chip-btn" href="https://ora-omni.github.io" target="_blank" rel="noopener">Ora (ROMA) 主页</a>
+        <a class="chip-btn" href="https://github.com/amazon-far/Ora" target="_blank" rel="noopener">amazon-far/Ora</a>
+        <a class="chip-btn" href="../vla/vla-foundation-guide.html">VLA 专题 →</a>
+        <button class="chip-btn" id="themeToggle" type="button">浅色模式</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="toc">
+      <div class="toc-title">目录导航</div>
+      <ul>
+        <li><a href="#sec-map">1. 核心矛盾与同名消歧</a></li>
+        <li><a href="#sec-roma">2. ROMA（Ora）架构与源码审计</a></li>
+        <li><a href="#sec-rua">3. RUA 生态谱系与四大流派</a></li>
+        <li><a href="#sec-bench">4. 同基准定量与延迟账本</a></li>
+        <li><a href="#sec-decision">5. 工程选型决策树</a></li>
+        <li><a href="#sec-redteam">6. 红队边界与证据溯源</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">具身 VLA 与策略学习 · 专题横评</span>
+          <span class="badge badge-green">amazon-far/Ora @ a5a61e6 + 14 篇 2026 Q4 论文</span>
+          <span class="badge badge-muted">ROMA · RUA · Native VLM Policy</span>
+          <span class="badge badge-muted">2026-12-17</span>
+        </div>
+        <h1>ROMA（Amazon-FAR Ora）与 RUA（Robot-Use Agents）具身新范式深度调研</h1>
+        <p class="subtitle">传统 VLA（如 OpenVLA、π₀）虽然能高频控制机械臂，却普遍面临“真机示教极贵、长程推理与记忆薄弱、跨场景泛化掉点”的瓶颈。2026 年第四季度，具身社区沿着两条截然相反的路径同时破局：一边是以 <strong>RUA（Robot-Use Agents）</strong> 为代表的“让前沿大模型像操作电脑一样用代码/工具控机器人”，另一边是以 Amazon-FAR 开源的 <strong>Ora（ROMA：Realtime Omni Action Model）</strong> 为代表的“用单一 1M 长上下文混合线性注意力 VLM 把推理和 30 Hz 离散动作融进同一条 token 流”。本文基于一手开源代码与 14 篇最新 arXiv 论文，拆解二者的架构底层、实测延迟、数据成本与真实边界。</p>
+
+        <div class="spec-grid">
+          <div class="spec-item">
+            <div class="spec-k">对比范围</div>
+            <div class="spec-v">Ora/ROMA + 13 篇 RUA + NTU RoMA</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">控制频率跨度</div>
+            <div class="spec-v">0.05–1 Hz (RUA) ↔ 30 Hz (Ora)</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">示教数据门槛</div>
+            <div class="spec-v">0 示教 (RUA/RoMA) vs ~13k h (Ora)</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-k">实测推理延迟</div>
+            <div class="spec-v">58.6 ms/chunk (B200) vs 0.89–1 s</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION 1 -->
+      <section class="card" id="sec-map">
+        <h2>1. 核心矛盾、同名消歧与具身四范式坐标</h2>
+
+        <div class="callout callout-amber">
+          <div class="callout-title">先做同名消歧：2026 年 12 月有两个完全不同的 “RoMA / ROMA”</div>
+          <ul>
+            <li><strong>Amazon-FAR 的 <code>Ora</code> → 范式称 <code>ROMA</code>（Realtime Omni Action Model）</strong>：UC Berkeley / CMU / Amazon FAR 团队于 2026 年 12 月开源（项目主页 <code>ora-omni.github.io</code>，代码仓 <code>github.com/amazon-far/Ora @ a5a61e6</code>，Apache 2.0）。核心是 9B 参数 Qwen3.5 混合线性注意力 VLM，在 1M 上下文里交错输出文本推理与 30 Hz FSQ 离散动作，配 DFlash2 投机解码实现实时双臂控制。</li>
+            <li><strong>南洋理工 S-Lab 的 <code>RoMA</code>（<code>arXiv:2611.41797</code>）</strong>：Siyuan Hu、Ziwei Liu 等发表的 <em>RoMA: VLM as Universal Robot Policy via Environment Scaling</em>（<code>vlm-as-policy/RoMA</code>）。核心是让 VLM 编码智能体自动合成 5,000 个可执行仿真环境，零外部示教后训练 Qwen3.8-27B 成为通用零样本策略。二者<strong>缩写撞车但技术路线不同</strong>，下文均纳入对比并显式区分。</li>
+          </ul>
+        </div>
+
+        <p>为什么 2026 年底会同时爆发 <strong>ROMA</strong> 与 <strong>RUA</strong>？根源在于机器人控制长期困在<strong>“高频灵巧度 ↔ 开放世界泛化推理 ↔ 数据采集成本”</strong>的三角拉扯中：</p>
+        <ul>
+          <li><strong>传统 VLA（π₀ / OpenVLA / GR00T）</strong>：把 VLM 接上独立扩散/流匹配动作专家，在训练过的任务上执行流畅（10–50 Hz）；但受限于短上下文（通常仅看当前 1–2 帧）与遥操作数据覆盖面，一旦遇到需要多步记忆、计数、拼写或未见物体的开放任务，基础 VLM 原本的通用推理能力大打折扣。</li>
+          <li><strong>RUA（Robot-Use Agents）</strong>：直接换道超车——既然前沿大模型（Claude Opus 5、GPT-6 Astra、Qwen3.8）已经会写代码、懂 3D 几何、能多步试错，干脆像 <em>Computer-Use Agent</em> 操作电脑那样，把 ROS 2 终端、Python 代码执行器或 3D 感知工具直接交给大模型去操作机器人。它把<strong>外部真机示教门槛降到了 0</strong>，代价是早期多轮思考延迟动辄数秒至数十分钟。</li>
+          <li><strong>ROMA（Amazon-FAR Ora）与原生化 RUA（SPAR / Unified-RUA）</strong>：试图把“VLA 的 30 Hz 高频灵巧执行”和“前沿大模型的 5–10 分钟长程多轮思考”塞回<strong>同一个端到端原生 VLM token 流</strong>里，去掉外挂工具链与独立动作专家，用系统级推理加速（混合线性注意力 + 选择性 KV 驱逐 + 投机解码）把思考延迟藏进机械臂运动间隙。</li>
+        </ul>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>技术范式</th>
+                <th>代表系统（2025–2026）</th>
+                <th>动作接口与控制频率</th>
+                <th>真机示教数据需求</th>
+                <th>长程记忆与推理机制</th>
+                <th>核心短板</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>传统 VLA</strong></td>
+                <td>OpenVLA、π₀ / π₀.7、MolmoAct2</td>
+                <td>独立扩散/流匹配头或单步离散 token（10–50 Hz）</td>
+                <td>高（数千至数万小时）</td>
+                <td>短窗口（通常 1–2 帧），易丢弃通用 VLM 能力</td>
+                <td>长程记忆弱、分布外泛化易掉点</td>
+              </tr>
+              <tr>
+                <td><strong>WAM（视频-动作）</strong></td>
+                <td>UVA（RSS 2025）、UWM、Cosmos-Policy</td>
+                <td>视频-动作联合潜空间 + 解耦动作扩散头（10–30 Hz）</td>
+                <td>中（可混入无动作视频）</td>
+                <td>物理时空演化强，但缺大模型符号/语言推理</td>
+                <td>复杂指令与多步逻辑推理弱</td>
+              </tr>
+              <tr>
+                <td><strong>工具/代码型 RUA</strong></td>
+                <td>OpenRUA、JustRUA、Fast-RUA、PyRUA-Coder、FlashRUA</td>
+                <td>Python 脚本 / ROS 2 / 3D 感知 API / 动作队列（0.05–1 Hz 决策）</td>
+                <td class="best">极低或零（0 至数千仿真轨迹）</td>
+                <td>原生完整对话历史 + 代码记忆，开放泛化极强</td>
+                <td>多轮解码延迟高、精细力控与 3D 接触精度弱</td>
+              </tr>
+              <tr>
+                <td><strong>环境自扩展原生 VLM</strong></td>
+                <td>NTU RoMA（<code>2611.41797</code>）、Lento 1.0</td>
+                <td>原生结构化位姿/极简原语（~1 Hz 闭环）</td>
+                <td class="best">零外部真机示教（5k 自建仿真环境）</td>
+                <td>保留 7 项通用多模态与数学推理基准</td>
+                <td>受限于仿真器物理保真度（柔性/流体难覆盖）</td>
+              </tr>
+              <tr>
+                <td><strong>ROMA（实时全模态流）</strong></td>
+                <td><strong>Amazon-FAR Ora-9B</strong>（以及近亲 SPAR-9B、Unified-RUA）</td>
+                <td>单一词表原生离散 FSQ 动作块（<strong>30 Hz</strong>，5 步/167 ms）</td>
+                <td>极高（Ora 约 13,000 h，96% 双臂遥操作）</td>
+                <td>1M 上下文：GDN 全程循环态 + 仅保留 <code>&lt;think&gt;</code> KV 缓存</td>
+                <td>数据与工程门槛极高、当前权重绑定单一双臂本体</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="sec-roma">
+        <h2>2. ROMA（Amazon-FAR Ora）架构深挖与源码审计（@ a5a61e6）</h2>
+        <p>我们直接克隆并审计了开源仓库 <code>github.com/amazon-far/Ora</code>（commit <code>a5a61e6</code>）、Hugging Face 权重配置文件（<code>Amazon-FAR/Ora-BF16</code> 与 <code>Ora-DFlash2-BF16</code>）以及项目主页实测遥测数据。Ora 的工程设计非常克制：<strong>整个模型架构完全复用标准 LLM 栈（仅新增 4,098 个词表 token），把全部创新压在了“混合线性注意力长上下文管理”“固定 5-token FSQ 动作编码”与“DFlash2 投机解码延迟隐藏”三件事上</strong>。</p>
+
+        <div class="svg-wrap">
+          <div class="diag-head">
+            <strong style="font-size:13.5px;">图 2.1 · ROMA（Ora-9B）单一长上下文实时流 vs 典型 RUA 多轮工具调用闭环对比</strong>
+            <div class="diag-legend">
+              <span class="leg-item"><span class="leg-dot" style="background:var(--accent)"></span>ROMA 主干与 30 Hz 动作流</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--green)"></span>GDN O(1) 循环态与 FSQ 编解码</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--amber)"></span>选择性保留的 &lt;think&gt; 推理 KV</span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--purple)"></span>RUA 外部 Harness / 代码执行环</span>
+            </div>
+          </div>
+          <svg class="diag-svg" viewBox="0 0 760 368" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="r-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+              </marker>
+              <marker id="r-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)"/>
+              </marker>
+              <marker id="r-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)"/>
+              </marker>
+              <marker id="r-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--purple)"/>
+              </marker>
+            </defs>
+
+            <!-- Top Zone: ROMA (Ora-9B) -->
+            <rect x="12" y="12" width="736" height="194" class="zone"/>
+            <text x="24" y="30" class="t-k">架构 A · ROMA（Amazon-FAR Ora-9B）—— 167 ms 步长预算内 30 Hz 交错推理与双臂执行</text>
+
+            <rect x="24" y="42" width="146" height="72" class="box"/>
+            <text x="97" y="61" text-anchor="middle" class="t-h">实时多模态观测</text>
+            <text x="97" y="78" text-anchor="middle" class="t-s">3 路相机（头+双腕）</text>
+            <text x="97" y="94" text-anchor="middle" class="t-s">20D 实测位姿（256 桶）</text>
+            <text x="97" y="108" text-anchor="middle" class="t-lbl">timestep t 锚点</text>
+
+            <rect x="198" y="42" width="224" height="72" class="box-mpc"/>
+            <text x="310" y="60" text-anchor="middle" class="t-k">QWEN3.5-9B HYBRID（32 层）</text>
+            <text x="310" y="77" text-anchor="middle" class="t-h">24 层 GDN 线性 + 8 层全注意力</text>
+            <text x="310" y="93" text-anchor="middle" class="t-s">词表 252,175 = 248,077 + 4,096 FSQ + 2</text>
+            <text x="310" y="108" text-anchor="middle" class="t-lbl">首 token 自主路由：&lt;think&gt; 或 动作码</text>
+
+            <rect x="454" y="42" width="136" height="72" class="box-rl"/>
+            <text x="522" y="61" text-anchor="middle" class="t-h">5-Token FSQ 解码</text>
+            <text x="522" y="78" text-anchor="middle" class="t-s">冻结 4 层 Transformer</text>
+            <text x="522" y="94" text-anchor="middle" class="t-s">输出 5×20D Rot6D 块</text>
+            <text x="522" y="108" text-anchor="middle" class="t-lbl">[t+5, t+10) · 58.6 ms</text>
+
+            <rect x="616" y="42" width="120" height="72" class="box"/>
+            <text x="676" y="61" text-anchor="middle" class="t-h">YAM 双臂执行</text>
+            <text x="676" y="78" text-anchor="middle" class="t-s">30 Hz 连续轨迹</text>
+            <text x="676" y="94" text-anchor="middle" class="t-s">无跨块混合滤波</text>
+            <text x="676" y="108" text-anchor="middle" class="t-lbl">167 ms 窗口重叠</text>
+
+            <line x1="170" y1="78" x2="196" y2="78" class="arr-mpc" marker-end="url(#r-b)"/>
+            <line x1="422" y1="78" x2="452" y2="78" class="arr-rl" marker-end="url(#r-g)"/>
+            <line x1="590" y1="78" x2="614" y2="78" class="arr-rl" marker-end="url(#r-g)"/>
+
+            <!-- Ora Sub-row: Memory & Speculative Decoding -->
+            <rect x="24" y="130" width="222" height="64" class="box-rl"/>
+            <text x="135" y="149" text-anchor="middle" class="t-h">双轨长上下文记忆（1M–1.5M）</text>
+            <text x="135" y="166" text-anchor="middle" class="t-s">• 24 层 GDN：全程 O(1) 循环态不驱逐</text>
+            <text x="135" y="182" text-anchor="middle" class="t-s">• 8 层 Full-Attn：动作轮即驱逐，推理轮永留</text>
+
+            <rect x="266" y="130" width="236" height="64" class="box-blend"/>
+            <text x="384" y="149" text-anchor="middle" class="t-h">DFlash2 无损块投机解码（6 层）</text>
+            <text x="384" y="166" text-anchor="middle" class="t-s">抽取主干 8 层特征 · block=16 · 2-tap 动态卷积</text>
+            <text x="384" y="182" text-anchor="middle" class="t-s">局中 &lt;think&gt; 中位 78.8 ms，100% &lt; 167 ms</text>
+
+            <rect x="522" y="130" width="214" height="64" class="box"/>
+            <text x="629" y="149" text-anchor="middle" class="t-h">延迟隐藏机制（B200 BF16）</text>
+            <text x="629" y="166" text-anchor="middle" class="t-s">Think (78.8) + Act (58.6) = 137.4 ms</text>
+            <text x="629" y="182" text-anchor="middle" class="t-s">低于 167 ms 控制周期，双臂几乎零停顿</text>
+
+            <line x1="230" y1="130" x2="230" y2="116" class="arr-rl" marker-end="url(#r-g)"/>
+            <line x1="364" y1="130" x2="364" y2="116" stroke="var(--amber)" stroke-width="1.4" fill="none" marker-end="url(#r-a)"/>
+
+            <!-- Bottom Zone: RUA -->
+            <rect x="12" y="222" width="736" height="134" class="zone"/>
+            <text x="24" y="240" class="t-k" style="fill:var(--purple);">架构 B · RUA（Robot-Use Agents）—— 通用大模型 + 外部 Harness（代码 / ROS 2 / 3D 工具）多轮闭环</text>
+
+            <rect x="24" y="254" width="146" height="86" class="box"/>
+            <text x="97" y="274" text-anchor="middle" class="t-h">环境观测与历史</text>
+            <text x="97" y="291" text-anchor="middle" class="t-s">RGB-D / 相机内外参</text>
+            <text x="97" y="307" text-anchor="middle" class="t-s">工具回执 / 报错日志</text>
+            <text x="97" y="324" text-anchor="middle" class="t-lbl">文件 I/O 或结构化上下文</text>
+
+            <rect x="200" y="254" width="176" height="86" class="box-env"/>
+            <text x="288" y="273" text-anchor="middle" class="t-k" style="fill:var(--purple);">FRONTIER / OPEN VLM</text>
+            <text x="288" y="290" text-anchor="middle" class="t-h">多轮推理 + 写代码 / 调工具</text>
+            <text x="288" y="307" text-anchor="middle" class="t-s">GPT-6 / Claude / Qwen3.8</text>
+            <text x="288" y="324" text-anchor="middle" class="t-lbl">0.89 s (Lento) ~ 数十秒 (API)</text>
+
+            <rect x="406" y="254" width="176" height="86" class="box-blend"/>
+            <text x="494" y="273" text-anchor="middle" class="t-k" style="fill:var(--amber);">AGENT-ROBOT HARNESS</text>
+            <text x="494" y="290" text-anchor="middle" class="t-h">3D 感知 + 原语 / 队列监控</text>
+            <text x="494" y="307" text-anchor="middle" class="t-s">ROS 2 / SAM3 / 点云反投影</text>
+            <text x="494" y="324" text-anchor="middle" class="t-lbl">OSC_POSE / IK / 急停抢占</text>
+
+            <rect x="612" y="254" width="124" height="86" class="box"/>
+            <text x="674" y="274" text-anchor="middle" class="t-h">任意兼容本体</text>
+            <text x="674" y="291" text-anchor="middle" class="t-s">跨臂/跨夹爪零样本</text>
+            <text x="674" y="307" text-anchor="middle" class="t-s">长程规划与自纠错</text>
+            <text x="674" y="324" text-anchor="middle" class="t-lbl">0.05–1 Hz 高层重规划</text>
+
+            <line x1="170" y1="297" x2="198" y2="297" stroke="var(--purple)" stroke-width="1.5" fill="none" marker-end="url(#r-p)"/>
+            <line x1="376" y1="297" x2="404" y2="297" stroke="var(--purple)" stroke-width="1.5" fill="none" marker-end="url(#r-p)"/>
+            <line x1="582" y1="297" x2="610" y2="297" stroke="var(--amber)" stroke-width="1.5" fill="none" marker-end="url(#r-a)"/>
+          </svg>
+          <div class="svg-caption"><strong>本质分水岭</strong>：ROMA 把“视觉-语言-动作”全部压进一个 30 Hz 同步前向的混合注意力 VLM（靠 GDN 状态与 DFlash2 压延迟，但强依赖大规模双臂遥操作数据）；RUA 把高层推理留在慢循环、把 3D 几何和运动执行外包给 Harness/工具（零示教极易跨本体，但吞吐与细粒度接触受制于多轮解码与接口表达力）。</div>
+        </div>
+
+        <h3>2.1 Ora（ROMA）四个最关键的系统工程设计（源码核验）</h3>
+        <ul>
+          <li><strong>① 3:1 混合线性注意力 + 选择性 KV 驱逐（1M 长上下文的真正底气）</strong>：根据 <code>Amazon-FAR/Ora-BF16/config.json</code>，Ora 底座是 <strong>Qwen3.5-9B</strong>（32 层，<code>hidden_size = 4096</code>），其中 <strong>24 层为 Gated DeltaNet（<code>linear_attention</code>）</strong>、仅每 4 层插 1 层 <code>full_attention</code>（共 8 层）。配合 <code>ora/models/qwen3_5/eviction.py</code>，普通动作轮在下一帧到达后立即从 8 层全注意力 KV 缓存中驱逐，而 <code>&lt;think&gt;</code> 推理轮永久保留在 KV 中；同时 24 层 GDN 用固定大小循环态记住从第 0 秒开始的全部视觉与动作历史（<code>max_token_len = 1,499,136</code>，支撑 5–10 分钟连续操作而不爆显存）。</li>
+          <li><strong>② 5-Token 冻结 FSQ 离散动作编码器（无独立扩散头）</strong>：由 <code>action_config.json</code> 与 <code>ora/models/tokenizers/fsq_action.py</code> 确认，Ora 在原词表（<code>248,077</code>）后仅追加 <code>4,096</code> 个动作码与 <code>2</code> 个控制 token（<code>&lt;|robot_task_done|&gt;</code>、<code>&lt;|action_mask|&gt;</code>）。每个动作块对应 <code>[t+5, t+10)</code> 未来 5 步（<code>167 ms @ 30 Hz</code>）的双臂 20D 增量位姿（单臂 <code>3D Δp + 6D Rot6D + 1D gripper = 10D</code>，世界系旋转复合 <code>R_goal = ΔR @ R_anchor</code>，<code>μ-law = 30.0</code>），由 4 层冻结 FSQ Transformer 压成 <strong>5 个 4096-way 离散 token</strong>。每步解码首 token 即决定本轮是思考还是行动。</li>
+          <li><strong>③ DFlash2 块投机解码（延迟隐藏的核心引擎）</strong>：由 <code>Ora-DFlash2-BF16/config.json</code> 与 <code>ora/inference/trtllm/dflash.py</code> 确认，草稿模型是一个 6 层轻量 Qwen3（5 层 4096 滑动窗 + 1 层全注意力，抽取主干 8 层特征 <code>[1, 5, 9, 13, 17, 21, 25, 29]</code>，块大小 <code>16</code>，每子层前后加 2-tap 动态卷积与秩 256 路径选择器），复用主干词嵌入与 LM head 并自动跟随 KV 驱逐，保证数学上无损验收。在 NVIDIA B200 BF16 TensorRT-LLM 下，5-token 动作块端到端中位耗时 <strong>58.6 ms</strong>（p95 <code>114.1 ms</code>），局中推理中位 <strong>78.8 ms</strong>（p95 <code>122.4 ms</code>，<strong>54/54 全部低于 167 ms</strong>）。</li>
+          <li><strong>④ 三阶段训练管线（13k 小时遥操作 + Agentic DAgger + Dr. GRPO）</strong>：先在 <strong>~13,000 小时</strong> 机器人数据（808k 文档：96% 真实双臂遥操作覆盖近 2,000 任务、3% 仿真遥操作、1% 合成；操作员失误留在上下文中做纠错学习但掩码动作损失）与通用 VLM 数据上联合中训；再用带仿真特权状态的前沿 VLM 做 <strong>Agentic DAgger</strong>（倒带失败片段并用文字引导 Ora 自行生成底层恢复动作）；最后在 104 个仿真任务（29 ABC + 75 桌面推理）上跑 200 步 <strong>Dr. GRPO</strong>（冻结视觉编码器，组大小 16，硬 KL &lt; 0.01，仅靠终端二值成败奖励联合优化推理与动作 token）。</li>
+        </ul>
+
+        <details class="fold">
+          <summary>展开：amazon-far/Ora（@ a5a61e6）核心源码导航表与 9 项 VLM 能力保留实测</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>源码路径（@ a5a61e6）</th><th>核心职责</th><th>关键实现细节</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>ora/models/qwen3_5/eviction.py</code></td><td>多轮对话流结构校验与选择性 KV 驱逐</td><td>强制严格 <code>user/assistant</code> 交替，动作轮用完即从 8 层 Full-Attn 驱逐，推理轮保留</td></tr>
+                <tr><td><code>ora/models/tokenizers/fsq_action.py</code></td><td>冻结 H=5 Rot6D 20D 双臂 FSQ 编解码</td><td>SHA-256 校验统计与权重，<code>q01/q99</code> 分位正则化 + <code>μ-law=30.0</code>，5 个 4096-way token</td></tr>
+                <tr><td><code>ora/inference/trtllm/dflash.py</code></td><td>DFlash2 块投机解码运行时</td><td>共享主干 LM head，2-tap 动态块卷积 + top-16 路径选择器，零额外位置编码偏移</td></tr>
+                <tr><td><code>ora/inference/trtllm/gdn_decode.py</code></td><td>Gated DeltaNet 融合线性注意力步进核</td><td>定容状态填充与融合循环近似，支撑 1M token 流 O(1) 显存步进</td></tr>
+                <tr><td><code>ora/robot/yam_hardware.py</code> / <code>yamctl.c</code></td><td>YAM 双臂实机 CAN 控制与 30 Hz 播放</td><td>夹爪 <code>FORCE_POS</code> 模式，速度/主从偏差监控，UI 断连自动退回重力补偿</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>通用多模态与空间基准（BF16 · 15,923 样本）</th><th>Qwen3.5-9B 基座</th><th>Ora Pre-RL</th><th>Ora Post-RL</th><th>相对基座变化</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>MMMU (val)</td><td class="num">47.2%</td><td class="num">50.6%</td><td class="num best">51.9%</td><td class="num best">+4.7 pp</td></tr>
+                <tr><td>CV-Bench</td><td class="num">85.8%</td><td class="num">85.4%</td><td class="num best">85.9%</td><td class="num">+0.1 pp</td></tr>
+                <tr><td>EmbSpatial</td><td class="num">77.0%</td><td class="num">70.6%</td><td class="num">74.1%</td><td class="num">−2.9 pp</td></tr>
+                <tr><td>ERQA</td><td class="num">46.8%</td><td class="num">44.0%</td><td class="num">43.8%</td><td class="num">−3.0 pp</td></tr>
+                <tr><td>OCRBench</td><td class="num">88.6%</td><td class="num">79.6%</td><td class="num">79.0%</td><td class="num">−9.6 pp</td></tr>
+                <tr><td><strong>RoboSpatial（最大回退项）</strong></td><td class="num">61.1%</td><td class="num">38.9%</td><td class="num">41.7%</td><td class="num"><strong>−19.4 pp</strong></td></tr>
+                <tr><td><strong>9 项基准宏均值</strong></td><td class="num">70.3%</td><td class="num">64.2%</td><td class="num">65.5%</td><td class="num">−4.8 pp (RL 追回 +1.3)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="sec-rua">
+        <h2>3. RUA（Robot-Use Agents）生态全景：从零抽象接管到原生合流</h2>
+        <p>自 2026 年 10 月 <strong>OpenRUA</strong> 证明“不写专用机器人抽象层、直接把 ROS 2 终端给编码智能体就能零样本控机械臂”以来，短短两个多月内 arXiv 与本地 RoboLibrary 已涌现超 30 篇 RUA 工作。按它们解决的核心瓶颈，可清晰划为<strong>四大演进子流派</strong>：</p>
+        <ul>
+          <li><strong>流派一 · 零抽象接管与 Harness 科学化</strong>：<code>OpenRUA (2610.02459)</code> 把感知变成文件 I/O、操作变成写 ROS 2 脚本，用 Claude Opus 5 在 LIBERO-PRO 零样本拿 <code>87.0%</code>；<code>Democratizing RUA (2611.01560)</code> 推出开源 <code>uni-robot-agent</code>，让开箱即用的 Qwen3.8-Flash-Next 在 RoboDojo 超越 GPT-6 Astra 基线；<code>JustRUA (2611.16009)</code> 用受控消融把 GPT-6 Astra 的 RoboDojo 分数从 <code>29.7</code> 推至 <code>50.3</code>，指出“精简保留全历史的 harness + 提前终止 + 场景深度几何”贡献最大；<code>Toward Agentic Robotics (2611.34778)</code> 跑了 <strong>470,000 次 rollout</strong>，给出组合 VLM 与 VLA/WAM 的 <code>X-Harness</code>（零改权重最高提分 <code>+42.8</code>）。</li>
+          <li><strong>流派二 · 代码表征压缩与极简接口（把 RUA 压进 1 秒级）</strong>：<code>Fast-RUA (2612.06021，星动纪元)</code> 把繁重相机几何计算交给专用 3D 工具，并用简明轨迹 SFT + 10 小时仿真 RL 把工具调用压到 <strong>&lt; 1 秒</strong>（LIBERO <code>88.76%</code>）；<code>PyRUA-Coder 1.0 (2612.17172，北大+NVIDIA)</code> 提出<strong>残差上下文推理（RCR）</strong>，用行级代码注释替代冗长 CoT，token 暴降 <strong>18–45 倍</strong>、约 <strong>1 秒/轮</strong>，RoboTwin 2.0 达 <code>57.1%</code>；姊妹工作 <code>PyRUA-Dex (2611.33144)</code> 更在零示教下用双 22 自由度灵巧手 30 分钟学会弹琴与书法；<code>Lento 1.0 (2612.18627)</code> 揭示 Agent-Robot 接口的倒 U 形偏差-方差权衡，用 6.6k 纯仿真轨迹训出极简完备接口（Min ARI），真机端到端延迟压至 <strong>0.89 秒</strong>（比 GPT-6 Astra 快 10 倍以上）。</li>
+          <li><strong>流派三 · 系统级异步抢占、物理投机与专用芯片</strong>：<code>FlashRUA (2612.13580)</code> 把视觉终止监测剥离成双层轻量监控器，把多步动作打包成可抢占的 <em>Action Queue</em>，在 LIBERO-PRO 单次尝试达 <code>65.0%</code>（仅 <code>3.6–3.8</code> 次 VLM 调用/胜）；<code>SpecRUA (2612.14929)</code> 用本地草稿模型把只读工具预测与动作执行重叠，在物理不可逆约束下将端到端延迟再砍 <code>19.0%</code>；<code>RUAcc-3D (2612.11103)</code> 直指根因——RUA <strong>约 80% 耗时死在单流解码访存带宽上</strong>，通过 3D 堆叠 DRAM 加速器（64 TB/s，3,300 tok/s）+ 无状态几何工具层，把 RoboDojo 单次成功耗时从 160 分钟压到 3 分钟内（<code>56.4×</code> 提速）。</li>
+          <li><strong>流派四 · 向 ROMA 合流的“原生无工具 RUA”与环境扩展</strong>：<code>Unified-RUA (2612.16356)</code> 在冻结语言头里划出子词表单次前向吐出连续轨迹块；<code>SPAR (2612.22941)</code> 同样从 <strong>Qwen3.5-9B</strong> 出发，经 45B token 具身继续预训练（50 万条真机轨迹 + 7 仿真套件）与多轮 RL，将 3D 控制从慢思考内化到零 CoT 快系统，在单张消费级 RTX 5090D 上跑到 <strong>92.0 ms/步（&gt;10 Hz）</strong>，LIBERO-Pro 达 <code>80.25%</code>；而 <strong>NTU S-Lab 的 RoMA（<code>2611.41797</code>）</strong> 则走“零真机数据、VLM 自动合成 5,000 个仿真环境 + GRPO”的另一极，LIBERO-Pro 零样本达 <code>56.07%</code>、真机精密插拔堆叠 <code>76.7%</code>。</li>
+        </ul>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>系统 / 论文（2026 Q4）</th>
+                <th>流派定位</th>
+                <th>基座与训练数据</th>
+                <th>动作接口 / 核心机制</th>
+                <th>代表基准成绩</th>
+                <th>实测速度 / 延迟</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Amazon-FAR Ora（ROMA）</strong><br/><code>amazon-far/Ora @ a5a61e6</code></td>
+                <td>原生实时全模态流</td>
+                <td>Qwen3.5-9B；~13k h 真机遥操作 + 200 步 Dr. GRPO</td>
+                <td>单一 1M 流交错 <code>&lt;think&gt;</code> + 5-token FSQ；GDN + DFlash2</td>
+                <td class="num best">ABC 72.6% (421/580)</td>
+                <td class="num best">58.6 ms / 30 Hz</td>
+              </tr>
+              <tr>
+                <td><strong>OpenRUA</strong><br/><code>arXiv:2610.02459</code></td>
+                <td>零抽象原生代码 RUA</td>
+                <td>Claude Opus 5（零训练）</td>
+                <td>零抽象 ROS 2 终端；感知即文件 I/O，操作即写代码</td>
+                <td class="num best">LIBERO-PRO 87.0%</td>
+                <td class="num">多轮 API（分钟级）</td>
+              </tr>
+              <tr>
+                <td><strong>JustRUA</strong><br/><code>arXiv:2611.16009</code></td>
+                <td>RUA 受控消融基线</td>
+                <td>GPT-6 Astra（零训练）</td>
+                <td>精简全历史 L3 harness + 动作早停 + RGB 估计深度</td>
+                <td class="num">RoboDojo 29.7→50.3</td>
+                <td class="num">API 级（分钟级）</td>
+              </tr>
+              <tr>
+                <td><strong>Democratizing RUA</strong><br/><code>arXiv:2611.01560</code></td>
+                <td>开源统一 Harness</td>
+                <td>Qwen3.8-Flash-Next（零训练）</td>
+                <td><code>uni-robot-agent</code> 无特权统一接口</td>
+                <td class="num">RoboDojo 31.39</td>
+                <td class="num">开源多轮工具调用</td>
+              </tr>
+              <tr>
+                <td><strong>X-Harness</strong><br/><code>arXiv:2611.34778</code></td>
+                <td>VLM + VLA 混合编排</td>
+                <td>6 VLM × 15 VLA/WAM（47 万 rollout 审计）</td>
+                <td>策略代码编排 VLM 推理 + VLA 精细执行，零权重更新</td>
+                <td class="num best">基线最高 +42.8 pp</td>
+                <td class="num">异步双频混合</td>
+              </tr>
+              <tr>
+                <td><strong>Fast-RUA</strong><br/><code>arXiv:2612.06021</code></td>
+                <td>后训练实时工具 RUA</td>
+                <td>开源 Qwen；简明专家 SFT + 10h 仿真 RL</td>
+                <td>专用 3D 感知工具卸载几何计算 + 短思维链</td>
+                <td class="num best">LIBERO 88.76%</td>
+                <td class="num best">&lt; 1 s / 工具调用</td>
+              </tr>
+              <tr>
+                <td><strong>PyRUA-Coder 1.0</strong><br/><code>arXiv:2612.17172</code></td>
+                <td>代码原生实时 RUA</td>
+                <td>开源 27B；残差上下文蒸馏 + RL</td>
+                <td>行级语义注释 RCR 替代 CoT；代码统一动作与记忆</td>
+                <td class="num best">RoboTwin 2.0 57.1%</td>
+                <td class="num best">~1 s/轮 (省 18–45×)</td>
+              </tr>
+              <tr>
+                <td><strong>PyRUA-Dex</strong><br/><code>arXiv:2611.33144</code></td>
+                <td>多智能体程序灵巧手</td>
+                <td>零示教多编码智能体并行探索 + 蒸馏</td>
+                <td>生成单任务程序库 + 随机化布局精炼（双 22-DoF 手）</td>
+                <td class="num best">DexJoCo 81.0%</td>
+                <td class="num">30 min 学会新曲</td>
+              </tr>
+              <tr>
+                <td><strong>Lento 1.0</strong><br/><code>arXiv:2612.18627</code></td>
+                <td>极简完备接口 RUA</td>
+                <td>Qwen3.8-27B；6.6k 纯仿真闭环 SFT（无 RL/真机）</td>
+                <td>Min ARI 极简接口 + 零 CoT 结构化输出 + RUAInfer</td>
+                <td class="num">逼近 GPT-6 Astra</td>
+                <td class="num best">0.89 s 端到端 (&gt;10×)</td>
+              </tr>
+              <tr>
+                <td><strong>FlashRUA</strong><br/><code>arXiv:2612.13580</code></td>
+                <td>慢启动-快执行队列 RUA</td>
+                <td>非特权部署 Harness + 可选本地 7B 队列 RL</td>
+                <td>双层本体/视觉 Spotter 抢占终止 + 摊销多阶段动作队列</td>
+                <td class="num">LIBERO-PRO 65.0%</td>
+                <td class="num best">3.6–3.8 次调用/胜</td>
+              </tr>
+              <tr>
+                <td><strong>SpecRUA</strong><br/><code>arXiv:2612.14929</code></td>
+                <td>物理世界投机 RUA</td>
+                <td>前沿 LLM + 本地快草稿器</td>
+                <td>阶段内只读工具投机 + 阶段间运动期重叠准备</td>
+                <td class="num">与基线持平</td>
+                <td class="num">延迟 −19% / tok −20%</td>
+              </tr>
+              <tr>
+                <td><strong>RUAcc-3D</strong><br/><code>arXiv:2612.11103</code></td>
+                <td>芯片-Harness 软硬协同</td>
+                <td>DeepSeek-V4.1-Flash + 3D 堆叠 DRAM 芯片</td>
+                <td>64 TB/s 3D DRAM + 无状态安全几何工具层</td>
+                <td class="num">RoboDojo 11.1→29.4%</td>
+                <td class="num best">3,300 tok/s (56.4×)</td>
+              </tr>
+              <tr>
+                <td><strong>Unified-RUA</strong><br/><code>arXiv:2612.16356</code></td>
+                <td>推理+连续轨迹合一</td>
+                <td>预训练 4B VLM；单阶段离线 SFT</td>
+                <td>冻结语言头子词表一次前向解连续轨迹块，首 token 路由</td>
+                <td class="num">高于工具/文本 RUA</td>
+                <td class="num">单次前向轨迹块</td>
+              </tr>
+              <tr>
+                <td><strong>SPAR-9B / 27B</strong><br/><code>arXiv:2612.22941</code></td>
+                <td>全周期预训练原生 RUA</td>
+                <td>Qwen3.5-9B / 3.8-27B；~500K 真机轨迹 (45B tok) + FDPO</td>
+                <td>无外挂 harness/动作头，原生 token 位姿零 CoT 内化</td>
+                <td class="num best">LIBERO-Pro 80.25%</td>
+                <td class="num best">92.0 ms (&gt;10 Hz)</td>
+              </tr>
+              <tr>
+                <td><strong>NTU RoMA-27B</strong><br/><code>arXiv:2611.41797</code></td>
+                <td>环境扩展自训练 VLM</td>
+                <td>Qwen3.8-27B；零外部示教，自建 5,000 仿真环境 + GRPO</td>
+                <td>无外部感知工具，原生 2D 定位 + 几何数学推算原语</td>
+                <td class="num">LIBERO-Pro 56.07%</td>
+                <td class="num">真机 76.7% (30 试)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="sec-bench">
+        <h2>4. 同基准定量横评与延迟/算力硬账本</h2>
+        <p>跨论文比较 RUA 与 ROMA 最容易掉进“基准口径不同”的陷阱。下面严格按<strong>同基准同切分</strong>拆成两组独立线性比例条形图，再给出端到端延迟、token 与算力硬账本。</p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">ABC 29 任务仿真（580 回合 · 同任务集 SR %）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Ora-9B Post-RL（ROMA · 30 Hz）</span><strong>72.6%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:72.6%;background:var(--accent);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Ora-9B Pre-RL（中训检查点）</span><strong>45.3%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:45.3%;background:color-mix(in srgb, var(--accent) 55%, var(--muted));"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>GPT-6.2 Astra（零样本工具 RUA）</span><strong>28.3%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:28.3%;background:var(--purple);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>Claude Fable 5.2（零样本工具 RUA）</span><strong>17.7%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:17.7%;background:var(--muted);"></div></div>
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">LIBERO-Pro 分布外基准（同切分 SR %）</div>
+            <div class="bar-row">
+              <div class="bar-head"><span>OpenRUA（Claude Opus 5 · 零训练）</span><strong>87.0%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:87.0%;background:var(--purple);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>SPAR-9B（原生 CPT+RL · 92 ms）</span><strong>80.3%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:80.3%;background:var(--green);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>FlashRUA + SAM3（单次尝试 · 3.7 调）</span><strong>65.0%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:65.0%;background:var(--amber);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>NTU RoMA-27B（5,000 自建环境）</span><strong>56.1%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:56.1%;background:var(--accent);"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>NTU RoMA-27B（仅 100 自建环境）</span><strong>11.1%</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:11.1%;background:var(--muted);"></div></div>
+            </div>
+          </div>
+        </div>
+        <p class="where-line"><strong>口径提示</strong>：左图来自 <code>ora-omni.github.io</code> 实测，其中 GPT-6.2 Astra 与 Claude Fable 5.2 采用独立零样本工具调用协议（分别在 569 / 576 有效回合中成功 160 / 101 次），Ora-9B 在同套 29 任务经过了 200 步在策略 Dr. GRPO；右图 5 条均为各自论文报告的 <code>LIBERO-Pro</code> 分布外成功率，但背后推理预算从 92 ms/步（SPAR）到数分钟多轮编码（OpenRUA）跨越三个数量级。</p>
+
+        <h3>4.1 延迟、Token 消耗与硬件显存硬账本</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>系统与运行配置</th>
+                <th>硬件要求</th>
+                <th>单步/单轮延迟</th>
+                <th>控制频率</th>
+                <th>Token / 时间成本</th>
+                <th>物理执行重叠能力</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Ora-9B（BF16 TRT + DFlash2）</strong></td>
+                <td>单卡 B200（4090 稳态 17.87 GiB / 峰 19.86 GiB）</td>
+                <td class="num best">动作中位 58.6 ms<br/>推理中位 78.8 ms</td>
+                <td class="num best">30 Hz 实机</td>
+                <td class="num">5 tok/块（167 ms）</td>
+                <td>极强（p95 114 / 122 ms，思考几乎全隐藏）</td>
+              </tr>
+              <tr>
+                <td><strong>SPAR-9B（零 CoT 快模式）</strong></td>
+                <td>单张消费级 RTX 5090D</td>
+                <td class="num best">92.0 ms / 步</td>
+                <td class="num best">&gt; 10 Hz</td>
+                <td class="num">较 Think 模式快 12.3×</td>
+                <td>直接原生位姿输出，无需外部工具等待</td>
+              </tr>
+              <tr>
+                <td><strong>Lento 1.0（27B · Min ARI）</strong></td>
+                <td>云边协同 RUAInfer</td>
+                <td class="num">0.89 s（不含网）</td>
+                <td class="num">~1.1 Hz 闭环</td>
+                <td class="num">较 GPT-6 Astra 快 &gt;10×</td>
+                <td>零 CoT 紧凑结构化指令，适合桌面操作</td>
+              </tr>
+              <tr>
+                <td><strong>Fast-RUA / PyRUA-Coder 1.0</strong></td>
+                <td>本地开源 Qwen / 27B 节点</td>
+                <td class="num">&lt; 1.0 s / 轮</td>
+                <td class="num">~1 Hz 重规划</td>
+                <td class="num">RCR 省 18–45× token</td>
+                <td>通过多步代码或 3D 工具一次性下发轨迹段</td>
+              </tr>
+              <tr>
+                <td><strong>GPT-6.2 Astra（零样本工具 RUA）</strong></td>
+                <td>云端前沿 API</td>
+                <td class="num">数秒至数十秒/轮</td>
+                <td class="num">&lt; 0.1 Hz</td>
+                <td class="num">11.9 min / 4.28M tok</td>
+                <td>无重叠，在 ABC 29 任务上需多次视觉确认</td>
+              </tr>
+              <tr>
+                <td><strong>Claude Fable 5.2（零样本工具 RUA）</strong></td>
+                <td>云端前沿 API</td>
+                <td class="num">数秒至数十秒/轮</td>
+                <td class="num">&lt; 0.1 Hz</td>
+                <td class="num">7.8 min / 3.26M tok</td>
+                <td>无重叠，适合离线验证或数据合成（DataFarm）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="sec-decision">
+        <h2>5. 工程选型决策树：团队该押注 ROMA、RUA 还是混合架构？</h2>
+        <p>对机器人研发团队或初次切入具身方向的工程师，ROMAs 与 RUAs 并非简单的“谁淘汰谁”，而是<strong>对应完全不同的数据资产与控制频宽需求</strong>：</p>
+
+        <div class="two-col">
+          <div class="sub-panel">
+            <div class="sub-title">何时优先选 RUA（或 RUA + VLA 混合）？</div>
+            <ul style="margin:0;padding-left:18px;font-size:13.8px;">
+              <li><strong>无大规模遥操作团队，需要快速验证新任务 / 新机械臂</strong>：直接用 <code>OpenRUA</code>（ROS 2 零抽象）或 <code>uni-robot-agent</code> 跑通原型；甚至用 <code>PyRUA-DataFarm</code>（每回合约 $0.80）先靠代码智能体在仿真里自动造数据。</li>
+              <li><strong>任务以长程逻辑、开放词汇、空间寻物、多步工具使用为主（如桌面整理、复杂拼装、移动操作）</strong>：优先用 <code>Fast-RUA</code> / <code>PyRUA-Coder</code> / <code>Lento 1.0</code> 把推理压到 1 秒内。</li>
+              <li><strong>手里已有训好的高频底层 VLA / 技能库</strong>：参考 <code>X-Harness (2611.34778)</code> 或 <code>FlashRUA</code>，用 VLM 负责高层任务分解与异常恢复，底层 30 Hz 精细接触交给现成 VLA 执行。</li>
+            </ul>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-title">何时应该研究 / 布局 ROMA（Ora / SPAR 路线）？</div>
+            <ul style="margin:0;padding-left:18px;font-size:13.8px;">
+              <li><strong>需要 10–30 Hz 连续高频灵巧操作 + 长程状态记忆（如双臂倒水、手中换手、连续分拣、边看边纠错）</strong>：纯工具型 RUA 的 1 Hz 节拍无法接管动态接触，只有 ROMA（或 SPAR/Unified-RUA 这类原生动作 token 流）能把思考延迟藏进运动周期。</li>
+              <li><strong>已有数千小时以上标准化双臂真机数据 + 并行仿真 RL 基础设施</strong>：<code>Ora</code> 证明了 Qwen3.5 混合线性注意力（GDN）+ 冻结 FSQ + DFlash2 是一条完全兼容标准 LLM 训练/推理栈（Megatron + SGLang + TRT-LLM）的清晰工程主路。</li>
+              <li><strong>希望做零样本仿真自举（无真机采数预算）</strong>：可借鉴 <strong>NTU RoMA（<code>2611.41797</code>）</strong> 用编码智能体批量生成数千个带自动判定的仿真环境做 GRPO，再用真实相机微调对齐。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="sec-redteam">
+        <h2>6. 红队失效边界与四层证据溯源</h2>
+        <div class="callout callout-red">
+          <div class="callout-title">红方审视：拨开宣传口径后的五条硬边界</div>
+          <ul>
+            <li><strong>边界 1 · Ora（ROMA）的真实壁垒在数据，且 RL 出现了显式停止退化与空间基准掉点</strong>：Ora 背后是约 <strong>13,000 小时</strong>（96% 真机双臂遥操作、近 2,000 任务）的数据积累，且截至 <code>@a5a61e6</code>，技术报告、训练代码与 RL 框架仍为 <code>coming soon</code>。更值得警惕的是其官网遥测亲口暴露的两处退化：① 200 步纯终端奖励 Dr. GRPO 后，模型主动发 <code>&lt;|robot_task_done|&gt;</code> 停止信号的比例从 <strong>62.4% 暴跌至 3.8%</strong>（学成了达成目标后干等回合超时来规避误停风险）；② 9 项 VLM 基准中，<strong>RoboSpatial 暴跌 −19.4 pp</strong>（<code>61.1% → 41.7%</code>）、OCRBench 跌 <code>−9.6 pp</code>，说明强灌双臂动作数据依然存在空间 VQA 灾难性遗忘。</li>
+            <li><strong>边界 2 · Ora 当前绑定单一双臂本体，且 167 ms 并非 100% 硬实时</strong>：由 <code>trt-inference.md</code> 与 <code>ora_config.json</code> 核实，开源权重强绑定 <code>xdof_bimanual_chunk_rel_eef_rot6d_measured_anchor</code> 与固定三相机外参几何，无法像 RUA 那样零样本换臂；而且对官网 BF16 延迟数组统计显示，动作块仍有 <strong>2/72（2.8%）超过 167 ms 周期</strong>（最大 <code>178.4 ms</code>），且开局较长规划轮仍会出现肉眼可见停顿。</li>
+            <li><strong>边界 3 · 传统 RUA 的死穴不在“不够聪明”，而在“单流解码带宽 + 3D 接触盲区”</strong>：<code>RUAcc-3D</code> 量化显示经典 RUA 约 80% 墙钟耗时卡在单流解码访存带宽；即便用上 GPT-6.2 Astra，在 ABC 29 任务上也仅拿到 <code>28.3%</code>（平均每次成功烧掉 <code>4.28M</code> 输入 token 与 <code>11.9 分钟</code>）。同时 <code>Toward Agentic Robotics (2611.34778)</code> 的 47 万次 rollout 证明：VLM 即便无限延长思维链，直接预测精密 3D 夹爪位姿依然粗糙。</li>
+            <li><strong>边界 4 · RUA 赛道评测口径高度碎片化，严禁跨论文裸比分数</strong>：<code>JustRUA (2611.16009)</code> 明确指出，各家 RUA 报告混用了不同 harness、深度真值/估计深度、重试次数与任务子集（例如 <code>FlashRUA</code> 在 LIBERO-PRO 上 1 次尝试为 <code>65.0%</code>，放宽到 3 次仿真暂停重试就变成 <code>80.0%</code>）。评估任何 RUA 论文时必须同步核对“是否零特权输入、单回合 VLM 调用次数、墙钟耗时与重试上限”。</li>
+            <li><strong>边界 5 · 行业终局大概率不是纯 ROMA 或纯 RUA，而是二者在底座上的合流</strong>：观察 12 月最新论文（<code>SPAR-9B</code> 用 Qwen3.5-9B 跑 92 ms 原生控制、<code>Unified-RUA</code> 冻结语言头子词表直出轨迹、<code>Ora</code> 用 Agentic DAgger 让前沿 VLM 在训练期当教师引导原生 30 Hz 模型），两条路线已经肉眼可见地向<strong>“训练期用 RUA/世界模型扩数据与做纠错监督 + 部署期用单一原生混合注意力流实现 10–30 Hz 实时闭环”</strong>快速收敛。</li>
+          </ul>
+        </div>
+
+        <details class="fold">
+          <summary>展开：四层证据溯源清单（开源仓库 / HuggingFace 配置 / 官网遥测 / arXiv 一手摘要）</summary>
+          <ul>
+            <li><strong>Layer 1 · Amazon-FAR Ora 源码与权重配置</strong>：克隆并核验 <code>github.com/amazon-far/Ora @ a5a61e6</code>（<code>README.md</code>、<code>docs/workflows/trt-inference.md</code>、<code>hardware-deployment.md</code>、<code>evaluations.md</code>、<code>ora/models/qwen3_5/eviction.py</code>、<code>ora/models/tokenizers/fsq_action.py</code>、<code>ora/inference/trtllm/dflash.py</code>），并核对 Hugging Face <code>Amazon-FAR/Ora-BF16</code>（<code>config.json</code>、<code>ora_config.json</code>、<code>action_config.json</code>）与 <code>Ora-DFlash2-BF16/config.json</code>。</li>
+            <li><strong>Layer 2 · Ora 官方实测遥测数据</strong>：直接解析 <code>ora-omni.github.io</code> 前端数据包（作者名单 UC Berkeley / CMU / Amazon FAR、ABC 29 任务 580 回合 Pre/Post-RL 与 GPT-6.2 Astra / Claude Fable 5.2 对照、75 项桌面推理基准、9 项 VLM 基准 15,923 样本、B200 BF16 延迟数组 <code>p0</code>/<code>m0</code> 分位数及 RL 显式停止退化 <code>62.4% → 3.8%</code>）。</li>
+            <li><strong>Layer 3 · 14 篇 RUA &amp; NTU RoMA arXiv 一手摘要与本地 RoboLibrary 索引</strong>：核对 <code>2610.02459</code>（OpenRUA）、<code>2611.01560</code>（Democratizing RUA）、<code>2611.05320</code>（PyRUA-DataFarm）、<code>2611.16009</code>（JustRUA）、<code>2611.33144</code>（PyRUA-Dex）、<code>2611.34778</code>（X-Harness）、<code>2611.41797</code>（NTU RoMA）、<code>2612.06021</code>（Fast-RUA）、<code>2612.11103</code>（RUAcc-3D）、<code>2612.13580</code>（FlashRUA）、<code>2612.14929</code>（SpecRUA）、<code>2612.16356</code>（Unified-RUA）、<code>2612.17172</code>（PyRUA-Coder 1.0）、<code>2612.18627</code>（Lento 1.0）、<code>2612.22941</code>（SPAR）。</li>
+            <li><strong>Layer 4 · 审稿推论边界</strong>：Ora 的 Technical Report、训练与 RL 代码目前尚未公开，其训练超参（如 13k h 数据配比细节与 Agentic DAgger 具体提示词）仅来自项目主页披露，待论文正式释放后需做二次 Paper-vs-Code 对账。</li>
+          </ul>
+        </details>
+
+        <nav class="chapter-nav" aria-label="延伸阅读导航">
+          <a class="chapter-link" href="../vla/vla-foundation-guide.html">
+            <span class="chapter-dir">← 前置专题</span>
+            <span class="chapter-name">VLA 基础技术专题：从 VLM、扩散动作头到世界模型演进</span>
+          </a>
+          <a class="chapter-link next" href="../world-model/sadl.html">
+            <span class="chapter-dir">相关精读 →</span>
+            <span class="chapter-name">SADL：从需求-供给几何机制拆解 JEPA 表征塌缩</span>
+          </a>
+        </nav>
+      </section>
+    </article>
+  </div>
+
+  <script src="../../assets/note.js"></script>
+</body>
+</html>
