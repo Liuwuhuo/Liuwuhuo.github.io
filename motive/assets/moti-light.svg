@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Motive Intelligence">
+  <defs>
+    <radialGradient id="C-moti-light-disc" cx="50%" cy="24%" r="76%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="68%" stop-color="#f4f7fc" />
+      <stop offset="100%" stop-color="#e8effa" />
+    </radialGradient>
+    <radialGradient id="C-moti-light-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#e8effa" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="C-moti-light-acc" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#4f46e5" />
+    </linearGradient>
+    <linearGradient id="C-moti-light-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.42" />
+      <stop offset="100%" stop-color="#4f46e5" stop-opacity="0.22" />
+    </linearGradient>
+  </defs>
+  <polygon points="64.00,7.00 113.36,35.50 113.36,92.50 64.00,121.00 14.64,92.50 14.64,35.50" fill="url(#C-moti-light-disc)" stroke="url(#C-moti-light-rim)" stroke-width="2.1" stroke-linejoin="round" />
+  <circle cx="64" cy="64" r="44" fill="url(#C-moti-light-glow)" />
+  <polygon points="64.00,15.00 106.44,39.50 106.44,88.50 64.00,113.00 21.56,88.50 21.56,39.50" fill="none" stroke="url(#C-moti-light-acc)" stroke-opacity="0.2" stroke-width="1.2" stroke-linejoin="round" />
+
+  <g>
+    <!-- Left Motive Wing -->
+    <path d="M 27 93 L 33.5 36 L 44.5 36 L 56.5 58.5 L 52.5 70.5 L 41 50.5 L 38 93 Z"
+          fill="url(#C-moti-light-acc)" />
+    <!-- Right Motive Wing (exact sagittal mirror) -->
+    <path d="M 101 93 L 94.5 36 L 83.5 36 L 71.5 58.5 L 75.5 70.5 L 87 50.5 L 90 93 Z"
+          fill="url(#C-moti-light-acc)" />
+    <!-- Central Intelligence (I) Diamond Spark -->
+    <polygon points="64,29 71.5,37.5 64,46 56.5,37.5" fill="#0f172a" />
+    <!-- Central Intelligence (I) Axis Pillar -->
+    <rect x="60.5" y="54" width="7" height="39" rx="3.5" fill="#0f172a" />
+  </g>
+</svg>

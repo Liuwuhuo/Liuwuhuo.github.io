@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 328" width="1160" height="328" role="img" aria-label="Motive Intelligence Full-Stack Robotics Ecosystem">
+  <defs>
+    <linearGradient id="eco-mi-light" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#4f46e5" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="1158" height="326" rx="16" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2" />
+  <!-- Embedded Motive Intelligence Mini Monogram (exact Master proportions) -->
+  <g transform="translate(26 12) scale(0.47)">
+    <path d="M 27 93 L 33.5 36 L 44.5 36 L 56.5 58.5 L 52.5 70.5 L 41 50.5 L 38 93 Z" fill="url(#eco-mi-light)" />
+    <path d="M 101 93 L 94.5 36 L 83.5 36 L 71.5 58.5 L 75.5 70.5 L 87 50.5 L 90 93 Z" fill="url(#eco-mi-light)" />
+    <polygon points="64,29 71.5,37.5 64,46 56.5,37.5" fill="#0f172a" />
+    <rect x="60.5" y="54" width="7" height="39" rx="3.5" fill="#0f172a" />
+  </g>
+  <text x="86" y="42" fill="#0f172a" font-size="18" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">Motive Intelligence</text>
+  <text x="266" y="42" fill="#0284c7" font-size="12.5" font-weight="600" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">MOTI FULL-STACK ECOSYSTEM</text>
+  <text x="86" y="64" fill="#475569" font-size="12" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">从标准化具身资产到动作数据锻造、全身 RL 训练、1 kHz 分层力控与真机 DDS 部署的端到端开源架构（GitHub Portal 专属视图）</text>
+  <text x="1124" y="42" text-anchor="end" fill="#64748b" font-size="11.2" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">MotiAssets → MotiForge → MotiLab → MotiCtrl → MotiDrive</text>
+  <g>
+    <rect x="36" y="88" width="194" height="148" rx="12" fill="#f6f8fa" stroke="#0284c7" stroke-opacity="0.46" stroke-width="1.4" />
+    <rect x="36" y="88" width="194" height="4" rx="2" fill="#0284c7" />
+    <polygon points="56,110 61,115 56,120 51,115" fill="#0284c7" />
+    <text x="69" y="120" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">MotiAssets</text>
+    <text x="52" y="144" fill="#0284c7" font-size="12" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">资产底座</text>
+    <text x="52" y="169" fill="#475569" font-size="11.2" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">URDF / MJCF / 碰撞与对称合同</text>
+    <rect x="52" y="191" width="162" height="26" rx="6" fill="#eef2f6" stroke="#d0d7de" stroke-width="1" />
+    <text x="133" y="208" text-anchor="middle" fill="#475569" font-size="10.8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">21 Robots · Git LFS</text>
+  </g>  <line x1="234" y1="162" x2="249" y2="162" stroke="#94a3b8" stroke-width="2.0" stroke-linecap="round" />
+  <polygon points="254,162 247,157.5 247,166.5" fill="#94a3b8" />  <g>
+    <rect x="259" y="88" width="194" height="148" rx="12" fill="#f6f8fa" stroke="#ea580c" stroke-opacity="0.46" stroke-width="1.4" />
+    <rect x="259" y="88" width="194" height="4" rx="2" fill="#ea580c" />
+    <polygon points="279,110 284,115 279,120 274,115" fill="#ea580c" />
+    <text x="292" y="120" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">MotiForge</text>
+    <text x="275" y="144" fill="#ea580c" font-size="12" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">动作工坊</text>
+    <text x="275" y="169" fill="#475569" font-size="11.2" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">视频感知 / 7 引擎重定向 / 审计</text>
+    <rect x="275" y="191" width="162" height="26" rx="6" fill="#eef2f6" stroke="#d0d7de" stroke-width="1" />
+    <text x="356" y="208" text-anchor="middle" fill="#475569" font-size="10.8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">NPZ / LeRobot Sink</text>
+  </g>  <line x1="457" y1="162" x2="472" y2="162" stroke="#94a3b8" stroke-width="2.0" stroke-linecap="round" />
+  <polygon points="477,162 470,157.5 470,166.5" fill="#94a3b8" />  <g>
+    <rect x="482" y="88" width="194" height="148" rx="12" fill="#f6f8fa" stroke="#4f46e5" stroke-opacity="0.46" stroke-width="1.4" />
+    <rect x="482" y="88" width="194" height="4" rx="2" fill="#4f46e5" />
+    <polygon points="502,110 507,115 502,120 497,115" fill="#4f46e5" />
+    <text x="515" y="120" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">MotiLab</text>
+    <text x="498" y="144" fill="#4f46e5" font-size="12" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">RL 训练平台</text>
+    <text x="498" y="169" fill="#475569" font-size="11.2" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">mjlab 全身跟随 / 解耦 WBC</text>
+    <rect x="498" y="191" width="162" height="26" rx="6" fill="#eef2f6" stroke="#d0d7de" stroke-width="1" />
+    <text x="579" y="208" text-anchor="middle" fill="#475569" font-size="10.8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">400Hz Sim · ONNX v2</text>
+  </g>  <line x1="680" y1="162" x2="695" y2="162" stroke="#94a3b8" stroke-width="2.0" stroke-linecap="round" />
+  <polygon points="700,162 693,157.5 693,166.5" fill="#94a3b8" />  <g>
+    <rect x="705" y="88" width="194" height="148" rx="12" fill="#f6f8fa" stroke="#059669" stroke-opacity="0.46" stroke-width="1.4" />
+    <rect x="705" y="88" width="194" height="4" rx="2" fill="#059669" />
+    <polygon points="725,110 730,115 725,120 720,115" fill="#059669" />
+    <text x="738" y="120" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">MotiCtrl</text>
+    <text x="721" y="144" fill="#059669" font-size="12" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">力控内核</text>
+    <text x="721" y="169" fill="#475569" font-size="11.2" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">1 kHz TSID / 阻抗 / 无 ROS 遥操</text>
+    <rect x="721" y="191" width="162" height="26" rx="6" fill="#eef2f6" stroke="#d0d7de" stroke-width="1" />
+    <text x="802" y="208" text-anchor="middle" fill="#475569" font-size="10.8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">MIT Hybrid · HOCBF</text>
+  </g>  <line x1="903" y1="162" x2="918" y2="162" stroke="#94a3b8" stroke-width="2.0" stroke-linecap="round" />
+  <polygon points="923,162 916,157.5 916,166.5" fill="#94a3b8" />  <g>
+    <rect x="928" y="88" width="194" height="148" rx="12" fill="#f6f8fa" stroke="#e11d48" stroke-opacity="0.46" stroke-width="1.4" />
+    <rect x="928" y="88" width="194" height="4" rx="2" fill="#e11d48" />
+    <polygon points="948,110 953,115 948,120 943,115" fill="#e11d48" />
+    <text x="961" y="120" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">MotiDrive</text>
+    <text x="944" y="144" fill="#e11d48" font-size="12" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">真机部署</text>
+    <text x="944" y="169" fill="#475569" font-size="11.2" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">单文件 ONNX v2 / DDS 实机运行</text>
+    <rect x="944" y="191" width="162" height="26" rx="6" fill="#eef2f6" stroke="#d0d7de" stroke-width="1" />
+    <text x="1025" y="208" text-anchor="middle" fill="#475569" font-size="10.8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">50Hz Policy · Real/Sim</text>
+  </g>
+  <rect x="36" y="258" width="1088" height="44" rx="10" fill="#eef2f6" stroke="#d0d7de" stroke-width="1.1" />
+  <text x="56" y="284" fill="#475569" font-size="11.5" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">跨栈数据契约：</text>
+  <text x="150" y="284" fill="#475569" font-size="11.2" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">① MotiAssets MJCF/URDF 供给全栈</text>
+  <text x="430" y="284" fill="#475569" font-size="11.2" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">② MotiForge .npz 轨迹 → MotiLab / MotiCtrl</text>
+  <text x="756" y="284" fill="#475569" font-size="11.2" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">③ MotiLab ONNX v2 &amp; MotiCtrl Teleop → MotiDrive</text>
+</svg>

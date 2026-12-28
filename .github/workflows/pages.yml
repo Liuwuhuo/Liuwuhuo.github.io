@@ -37,7 +37,7 @@ jobs:
       - name: Stage clean static site
         run: |
           mkdir -p _site
-          cp -r index.html manifest.json manifest.js categories.json .nojekyll assets notes _site/
+          cp -r index.html manifest.json manifest.js categories.json .nojekyll assets notes motive _site/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="MotiDrive">
+  <defs>
+    <radialGradient id="C-motidrive-light-disc" cx="50%" cy="24%" r="76%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="68%" stop-color="#fff1f2" />
+      <stop offset="100%" stop-color="#ffe4e6" />
+    </radialGradient>
+    <radialGradient id="C-motidrive-light-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e11d48" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#ffe4e6" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="C-motidrive-light-acc" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e11d48" />
+      <stop offset="100%" stop-color="#be123c" />
+    </linearGradient>
+    <linearGradient id="C-motidrive-light-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e11d48" stop-opacity="0.42" />
+      <stop offset="100%" stop-color="#be123c" stop-opacity="0.22" />
+    </linearGradient>
+  </defs>
+  <polygon points="64.00,7.00 113.36,35.50 113.36,92.50 64.00,121.00 14.64,92.50 14.64,35.50" fill="url(#C-motidrive-light-disc)" stroke="url(#C-motidrive-light-rim)" stroke-width="2.1" stroke-linejoin="round" />
+  <circle cx="64" cy="64" r="44" fill="url(#C-motidrive-light-glow)" />
+  <polygon points="64.00,15.00 106.44,39.50 106.44,88.50 64.00,113.00 21.56,88.50 21.56,39.50" fill="none" stroke="url(#C-motidrive-light-acc)" stroke-opacity="0.2" stroke-width="1.2" stroke-linejoin="round" />
+
+  <g transform="translate(64 64) scale(1.06) translate(-64 -64)">
+    <polyline points="34,42 56,64 34,86"
+              fill="none" stroke="#e11d48" stroke-opacity="0.62" stroke-width="4.0" stroke-linecap="round" stroke-linejoin="round" />
+    <polyline points="53,38 79,64 53,90"
+              fill="none" stroke="url(#C-motidrive-light-acc)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+    <line x1="79" y1="64" x2="94" y2="64" stroke="#881337" stroke-width="3.8" stroke-linecap="round" />
+    <circle cx="34" cy="64" r="4.5" fill="#be123c" />
+    <!-- Unified Motive Intelligence Diamond Terminal -->
+    <polygon points="97,56.5 104.5,64 97,71.5 89.5,64" fill="#881337" />
+  </g>
+</svg>

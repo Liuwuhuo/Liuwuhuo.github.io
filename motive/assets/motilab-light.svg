@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="MotiLab">
+  <defs>
+    <radialGradient id="C-motilab-light-disc" cx="50%" cy="24%" r="76%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="68%" stop-color="#f5f3ff" />
+      <stop offset="100%" stop-color="#ede9fe" />
+    </radialGradient>
+    <radialGradient id="C-motilab-light-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#4f46e5" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#ede9fe" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="C-motilab-light-acc" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4f46e5" />
+      <stop offset="100%" stop-color="#7c3aed" />
+    </linearGradient>
+    <linearGradient id="C-motilab-light-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4f46e5" stop-opacity="0.42" />
+      <stop offset="100%" stop-color="#7c3aed" stop-opacity="0.22" />
+    </linearGradient>
+  </defs>
+  <polygon points="64.00,7.00 113.36,35.50 113.36,92.50 64.00,121.00 14.64,92.50 14.64,35.50" fill="url(#C-motilab-light-disc)" stroke="url(#C-motilab-light-rim)" stroke-width="2.1" stroke-linejoin="round" />
+  <circle cx="64" cy="64" r="44" fill="url(#C-motilab-light-glow)" />
+  <polygon points="64.00,15.00 106.44,39.50 106.44,88.50 64.00,113.00 21.56,88.50 21.56,39.50" fill="none" stroke="url(#C-motilab-light-acc)" stroke-opacity="0.2" stroke-width="1.2" stroke-linejoin="round" />
+
+  <g transform="translate(64 64) scale(1.06) translate(-64 -64)">
+    <polygon points="64,30 96,64 64,98 32,64"
+             fill="none" stroke="url(#C-motilab-light-acc)" stroke-width="4.0" stroke-linejoin="round" />
+    <line x1="36" y1="64" x2="92" y2="64" stroke="#4f46e5" stroke-opacity="0.38" stroke-width="2.0" />
+    <line x1="64" y1="34" x2="64" y2="94" stroke="#7c3aed" stroke-opacity="0.38" stroke-width="2.0" />
+    <path d="M 41 69 Q 52 46, 64 64 T 87 59"
+          fill="none" stroke="#312e81" stroke-width="3.2" stroke-linecap="round" />
+    <circle cx="64" cy="30" r="5.2" fill="#7c3aed" stroke="#f5f3ff" stroke-width="2.0" />
+    <circle cx="96" cy="64" r="5.2" fill="#4f46e5" stroke="#f5f3ff" stroke-width="2.0" />
+    <circle cx="64" cy="98" r="5.2" fill="#7c3aed" stroke="#f5f3ff" stroke-width="2.0" />
+    <circle cx="32" cy="64" r="5.2" fill="#4f46e5" stroke="#f5f3ff" stroke-width="2.0" />
+    <!-- Unified Motive Intelligence Diamond Core -->
+    <polygon points="64,55.5 72.5,64 64,72.5 55.5,64" fill="#312e81" />
+  </g>
+</svg>

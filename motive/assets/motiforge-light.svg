@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="MotiForge">
+  <defs>
+    <radialGradient id="C-motiforge-light-disc" cx="50%" cy="24%" r="76%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="68%" stop-color="#fff7ed" />
+      <stop offset="100%" stop-color="#ffedd5" />
+    </radialGradient>
+    <radialGradient id="C-motiforge-light-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ea580c" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#ffedd5" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="C-motiforge-light-acc" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ea580c" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+    <linearGradient id="C-motiforge-light-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ea580c" stop-opacity="0.42" />
+      <stop offset="100%" stop-color="#d97706" stop-opacity="0.22" />
+    </linearGradient>
+  </defs>
+  <polygon points="64.00,7.00 113.36,35.50 113.36,92.50 64.00,121.00 14.64,92.50 14.64,35.50" fill="url(#C-motiforge-light-disc)" stroke="url(#C-motiforge-light-rim)" stroke-width="2.1" stroke-linejoin="round" />
+  <circle cx="64" cy="64" r="44" fill="url(#C-motiforge-light-glow)" />
+  <polygon points="64.00,15.00 106.44,39.50 106.44,88.50 64.00,113.00 21.56,88.50 21.56,39.50" fill="none" stroke="url(#C-motiforge-light-acc)" stroke-opacity="0.2" stroke-width="1.2" stroke-linejoin="round" />
+
+  <g transform="translate(64 64) scale(1.06) translate(-64 -64)">
+    <path d="M 32 82 C 40 40, 64 31, 96 46"
+          fill="none" stroke="url(#C-motiforge-light-acc)" stroke-width="4.0" stroke-linecap="round" />
+    <path d="M 37 89 C 57 86, 77 76, 94 54"
+          fill="none" stroke="#d97706" stroke-opacity="0.58" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4.5 5.5" />
+    <polyline points="32,82 52,53 74,67 96,46"
+              fill="none" stroke="#7c2d12" stroke-opacity="0.92" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="32" cy="82" r="5.2" fill="#ea580c" stroke="#fff7ed" stroke-width="2.0" />
+    <circle cx="52" cy="53" r="4.6" fill="#7c2d12" stroke="#fff7ed" stroke-width="2.0" />
+    <circle cx="74" cy="67" r="4.6" fill="#d97706" stroke="#fff7ed" stroke-width="2.0" />
+    <!-- Unified Motive Intelligence Diamond Target -->
+    <polygon points="96,38.5 103.5,46 96,53.5 88.5,46" fill="#ea580c" stroke="#fff7ed" stroke-width="2.0" />
+  </g>
+</svg>
