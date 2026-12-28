@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="RoboLibrary">
+  <defs>
+    <radialGradient id="c-robolib-gold-light-disc" cx="50%" cy="24%" r="76%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="68%" stop-color="#fefce8" />
+      <stop offset="100%" stop-color="#fef9c3" />
+    </radialGradient>
+    <radialGradient id="c-robolib-gold-light-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#b45309" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#fef9c3" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="c-robolib-gold-light-acc" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b45309" />
+      <stop offset="100%" stop-color="#ca8a04" />
+    </linearGradient>
+    <linearGradient id="c-robolib-gold-light-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b45309" stop-opacity="0.42" />
+      <stop offset="100%" stop-color="#ca8a04" stop-opacity="0.22" />
+    </linearGradient>
+  </defs>
+  <polygon points="64.00,7.00 113.36,35.50 113.36,92.50 64.00,121.00 14.64,92.50 14.64,35.50" fill="url(#c-robolib-gold-light-disc)" stroke="url(#c-robolib-gold-light-rim)" stroke-width="2.1" stroke-linejoin="round" />
+  <circle cx="64" cy="64" r="44" fill="url(#c-robolib-gold-light-glow)" />
+  <polygon points="64.00,15.00 106.44,39.50 106.44,88.50 64.00,113.00 21.56,88.50 21.56,39.50" fill="none" stroke="url(#c-robolib-gold-light-acc)" stroke-opacity="0.2" stroke-width="1.2" stroke-linejoin="round" />
+  <!-- Open Archival Codex + Central Spine + Unified Motive Intelligence Diamond Core -->
+  <g transform="translate(64 64) scale(1.04) translate(-64 -64)">
+    <!-- Left & Right open codex wings -->
+    <path d="M 32 45 L 58 51 L 58 88 L 32 82 Z" fill="none" stroke="url(#c-robolib-gold-light-acc)" stroke-width="3.6" stroke-linejoin="round" />
+    <path d="M 96 45 L 70 51 L 70 88 L 96 82 Z" fill="none" stroke="url(#c-robolib-gold-light-acc)" stroke-width="3.6" stroke-linejoin="round" />
+    <!-- Subtle structured knowledge index lines inside pages -->
+    <line x1="40" y1="58" x2="51" y2="60.5" stroke="#713f12" stroke-opacity="0.72" stroke-width="2.4" stroke-linecap="round" />
+    <line x1="40" y1="69" x2="51" y2="71.5" stroke="#713f12" stroke-opacity="0.52" stroke-width="2.4" stroke-linecap="round" />
+    <line x1="88" y1="58" x2="77" y2="60.5" stroke="#713f12" stroke-opacity="0.72" stroke-width="2.4" stroke-linecap="round" />
+    <line x1="88" y1="69" x2="77" y2="71.5" stroke="#713f12" stroke-opacity="0.52" stroke-width="2.4" stroke-linecap="round" />
+    <!-- Central binding axis -->
+    <line x1="64" y1="53" x2="64" y2="91" stroke="#713f12" stroke-width="3.0" stroke-linecap="round" />
+    <!-- Unified Motive Intelligence Diamond Spark crowning the spine -->
+    <polygon points="64,31 71.5,39.5 64,48 56.5,39.5" fill="#713f12" />
+  </g>
+</svg>

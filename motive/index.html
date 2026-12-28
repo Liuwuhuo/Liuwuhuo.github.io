@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Motive Intelligence · 具身运动智能开源工程体系</title>
-  <meta name="description" content="Motive Intelligence (Moti) 开源具身运动智能工程体系：MotiAssets、MotiForge、MotiLab、MotiCtrl 与 MotiDrive 五座独立工程按统一数据契约协同闭环。" />
+  <meta name="description" content="Motive Intelligence (Moti) 开源具身运动智能工程体系：MotiAssets、MotiForge、MotiLab、MotiCtrl、MotiDrive 与 RoboLibrary 六座独立工程按统一数据契约协同闭环。" />
   <link rel="icon" type="image/svg+xml" href="assets/moti-dark.svg" />
   <script>
     (function () {
@@ -37,6 +37,7 @@
       --c-lab: #4f46e5;
       --c-ctrl: #059669;
       --c-drive: #e11d48;
+      --c-library: #b45309;
       --shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
       --radius: 12px;
       --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
@@ -62,6 +63,7 @@
       --c-lab: #818cf8;
       --c-ctrl: #34d399;
       --c-drive: #fb7185;
+      --c-library: #fbbf24;
       --shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
     }
 
@@ -551,7 +553,7 @@
       </a>
       <div class="nav-right">
         <a href="#honeycomb">蜂巢架构</a>
-        <a href="#projects">五大工程</a>
+        <a href="#projects">六大工程</a>
         <a href="#contracts">数据契约</a>
         <span class="nav-sep">·</span>
         <a href="../">返回精读站 ↗</a>
@@ -566,11 +568,11 @@
         <div class="eyebrow">Motive Intelligence · Embodied Robotics Stack</div>
         <h1>Motive Intelligence</h1>
         <p class="hero-lead">
-          面向通用人形机器人的开源具身运动智能工程体系。五座仓库各自独立演化、保持零循环依赖与确定性质量门禁，同时沿统一数据契约咬合为六边形蜂巢闭环：从机器人标称资产、离线多源动作锻造、全身强化学习训练、1 kHz 分层力控，一路贯通至单文件 ONNX v2 真机部署。
+          面向通用人形机器人的开源具身运动智能工程体系。六座仓库各自独立演化、保持零循环依赖与确定性质量门禁，同时沿统一数据契约咬合为完整的六边形蜂巢闭环：从机器人标称资产、离线多源动作锻造、全身强化学习训练、1 kHz 分层力控、单文件 ONNX v2 真机部署，到前沿论文精读、开源雷达与工程排障知识沉淀，持续反哺全栈迭代。
         </p>
         <div class="hero-pills">
-          <span class="pill">5 Standalone Repos</span>
-          <span class="pill">MJCF · NPZ · ONNX v2 · DDS</span>
+          <span class="pill">6 Standalone Repos</span>
+          <span class="pill">MJCF · NPZ · ONNX v2 · DDS · Knowledge</span>
           <span class="pill">GitHub Open Stack</span>
         </div>
 
@@ -580,13 +582,13 @@
               <span id="insStep" class="inspector-step">CORE</span>
               <span id="insTitle">Motive Intelligence (Moti)</span>
             </div>
-            <a id="insLink" class="inspector-link" href="#projects">浏览五大工程 ↓</a>
+            <a id="insLink" class="inspector-link" href="#projects">浏览六大工程 ↓</a>
           </div>
           <p id="insDesc" class="inspector-desc">
             点击或悬停右侧任意蜂巢六边形单元，查看对应工程在全栈中的职责边界、核心数据接口与 GitHub 仓库入口。
           </p>
           <div id="insContract" class="inspector-contract">
-            MotiAssets → MotiForge → MotiLab → MotiCtrl → MotiDrive ⇢ Sim2Real
+            MotiAssets → MotiForge → MotiLab → MotiCtrl → MotiDrive ↺ RoboLibrary
           </div>
         </div>
       </div>
@@ -695,24 +697,24 @@
       <text class="hex-title" x="0" y="18" text-anchor="middle">MotiDrive</text>
       <text class="hex-sub" x="0" y="34" text-anchor="middle">真机部署</text>
     </g>
-    <g class="hex-cell is-loop" data-cell="flywheel" tabindex="0" role="button" aria-label="Sim2Real 实机回流" transform="translate(160.00 204.00)" style="--cell-accent: var(--muted)">
+    <g class="hex-cell" data-cell="robolibrary" tabindex="0" role="button" aria-label="RoboLibrary 知识底座" transform="translate(160.00 204.00)" style="--cell-accent: var(--c-library)">
       <polygon class="hex-bg" points="0.00,-62.00 53.69,-31.00 53.69,31.00 0.00,62.00 -53.69,31.00 -53.69,-31.00" />
       <polygon class="hex-inner" points="0.00,-54.50 47.20,-27.25 47.20,27.25 0.00,54.50 -47.20,27.25 -47.20,-27.25" />
-      <text class="hex-step" x="0" y="-40" text-anchor="middle">LOOP</text>
+      <text class="hex-step" x="0" y="-40" text-anchor="middle">06</text>
       
               <g transform="translate(0 -16) scale(0.34) translate(-64 -64)">
-                <path d="M 42 54 A 24 24 0 0 1 86 54" fill="none" stroke="var(--muted)" stroke-width="4.2" stroke-linecap="round" />
-                <polyline points="79,48 86,55 89,45" fill="none" stroke="var(--muted)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M 86 74 A 24 24 0 0 1 42 74" fill="none" stroke="var(--muted)" stroke-width="4.2" stroke-linecap="round" />
-                <polyline points="49,80 42,73 39,83" fill="none" stroke="var(--muted)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M 32 45 L 58 51 L 58 88 L 32 82 Z" fill="none" stroke="var(--c-library)" stroke-width="4.8" stroke-linejoin="round" />
+                <path d="M 96 45 L 70 51 L 70 88 L 96 82 Z" fill="none" stroke="var(--c-library)" stroke-width="4.8" stroke-linejoin="round" />
+                <line x1="64" y1="53" x2="64" y2="91" stroke="var(--hex-core)" stroke-width="4.0" stroke-linecap="round" />
+                <polygon points="64,30 72,39 64,48 56,39" fill="var(--hex-core)" />
               </g>
-      <text class="hex-title" x="0" y="18" text-anchor="middle">Sim2Real</text>
-      <text class="hex-sub" x="0" y="34" text-anchor="middle">实机回流</text>
+      <text class="hex-title" x="0" y="18" text-anchor="middle">RoboLibrary</text>
+      <text class="hex-sub" x="0" y="34" text-anchor="middle">知识底座</text>
     </g>
   </g>
 </svg>
         <div class="honeycomb-caption">
-          <span>Interactive Hex Honeycomb · 7-Cell Closed Loop</span>
+          <span>Interactive Hex Honeycomb · 6-Repo Closed Loop</span>
           <span>Click any cell to inspect</span>
         </div>
       </div>
@@ -720,8 +722,8 @@
 
     <section id="projects" class="section">
       <div class="sec-head">
-        <h2>五大独立开源工程</h2>
-        <p>单仓各自维护独立 README、静态契约门禁与许可证边界，本页统一说明全栈分工与协同关系。</p>
+        <h2>六大独立开源工程</h2>
+        <p>五座具身工程执行栈与一座科研知识底座各自维护独立 README、静态契约门禁与许可证边界，本页统一说明全栈分工与协同关系。</p>
       </div>
 
       <div class="repo-grid">
@@ -817,7 +819,7 @@
           </div>
         </article>
 
-        <article id="card-motidrive" class="repo-card span-wide" style="--card-accent: var(--c-drive)">
+        <article id="card-motidrive" class="repo-card" style="--card-accent: var(--c-drive)">
           <div class="repo-head">
             <div class="repo-id">
               <img class="only-dark" src="assets/motidrive-dark.svg" alt="MotiDrive" />
@@ -837,6 +839,32 @@
             <span class="spec">Built-in CycloneDDS IDL</span>
             <span class="spec">Real / MuJoCo Parity</span>
             <span class="spec">MD001–MD007 Gate</span>
+          </div>
+        </article>
+
+        <article id="card-robolibrary" class="repo-card" style="--card-accent: var(--c-library)">
+          <div class="repo-head">
+            <div class="repo-id">
+              <img class="only-dark" src="assets/robolibrary-dark.svg" alt="RoboLibrary" />
+              <img class="only-light" src="assets/robolibrary-light.svg" alt="RoboLibrary" />
+              <div>
+                <div class="repo-name">RoboLibrary <span class="step-tag">06 · LIBRARY</span></div>
+                <div class="repo-role">前沿文献、开源资产雷达与工程排障统一知识底座</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0;">
+              <a class="gh-btn" href="../">精读站 ↗</a>
+              <a class="gh-btn" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">GitHub ↗</a>
+            </div>
+          </div>
+          <p class="repo-desc">
+            面向具身智能与机器人控制的个人科研知识索引、去水提炼与跨源检索台，与公开精读站（<code>Liuwuhuo.github.io</code> / <code>RoboNotes</code>）构成一体双仓；内置零截断确定性开源与论文雷达、三类高密度结构化知识卡（开源项目 / 工程排障 / 前沿脉络）、SQLite 全文检索、公共实验审计 Skills（<code>experiment-audit</code>）与 <code>RL001–RL006</code> 确定性门禁。
+          </p>
+          <div class="spec-row">
+            <span class="spec">SQLite FTS · Local Web</span>
+            <span class="spec">Open-Source Radar</span>
+            <span class="spec">3-Type Knowledge Cards</span>
+            <span class="spec">RL001–RL006 Gate</span>
           </div>
         </article>
       </div>
@@ -888,6 +916,12 @@
               <td>MotiDrive / 实机与仿真</td>
               <td>1 kHz MIT 混合指令 <code>(q_des, qd_des, tau_ff, kp, kd)</code> 或 &gt;350 Hz <code>wire-v1</code> / <code>/joint_states</code> 上半身与全身参考流</td>
             </tr>
+            <tr>
+              <td><strong>科研情报与审计闭环</strong></td>
+              <td>RoboLibrary</td>
+              <td>全栈五仓与公开精读站</td>
+              <td>三类结构化知识卡、确定性 GitHub / arXiv 资产雷达与统一 Agent Skills（含 <code>experiment-audit</code>），反哺路线选型、排障与精读回流</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -925,10 +959,10 @@
         moti: {
           step: "CORE",
           title: "Motive Intelligence (Moti)",
-          desc: "面向通用人形机器人的开源具身运动智能工程体系。五座独立仓库通过清晰数据格式与实时总线咬合为六边形蜂巢闭环。",
-          contract: "MotiAssets → MotiForge → MotiLab → MotiCtrl → MotiDrive ⇢ Sim2Real",
+          desc: "面向通用人形机器人的开源具身运动智能工程体系。六座独立仓库通过清晰数据格式、实时总线与科研知识沉淀咬合为完整的六边形蜂巢闭环。",
+          contract: "MotiAssets → MotiForge → MotiLab → MotiCtrl → MotiDrive ↺ RoboLibrary",
           href: "#projects",
-          linkText: "浏览五大工程 ↓",
+          linkText: "浏览六大工程 ↓",
           accent: "var(--c-moti)",
           external: false
         },
@@ -982,15 +1016,15 @@
           accent: "var(--c-drive)",
           external: true
         },
-        flywheel: {
-          step: "LOOP",
-          title: "Sim2Real 闭环回流",
-          desc: "实机运行诊断日志、台架电机辨识参数与现场失败案例持续回流至资产标定、动作筛选与动力学域随机化。",
-          contract: "回流链路：MotiDrive 实机日志 / SysID ⇢ MotiAssets · MotiForge · MotiLab",
-          href: "#contracts",
-          linkText: "查看跨栈契约 ↓",
-          accent: "var(--muted)",
-          external: false
+        robolibrary: {
+          step: "06 · LIBRARY",
+          title: "RoboLibrary · 科研知识底座",
+          desc: "机器人论文、开源资产雷达与工程排障统一知识库，与公开精读站一体双仓，提供三类高密度知识卡、SQLite 检索与跨仓实验审计 Skills。",
+          contract: "输入：文献 / 群日报 / RoboRadar / GitHub  →  输出：知识卡、开源雷达与精读沉淀",
+          href: "https://github.com/Liuwuhuo/RoboLibrary",
+          linkText: "打开 RoboLibrary ↗",
+          accent: "var(--c-library)",
+          external: true
         }
       };
 
