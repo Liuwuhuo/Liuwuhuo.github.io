@@ -1,95 +1,127 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 276" width="1120" height="276" role="img" aria-label="Motive Intelligence System Architecture (Light)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 340" width="1080" height="340" role="img" aria-label="Motive Intelligence System Architecture (Light)">
   <defs>
     <marker id="arr-l" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 1 2 L 8 5 L 1 8" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M 1 2 L 8 5 L 1 8" fill="none" stroke="#64748b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+    <marker id="arr-blue-l" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 1 2 L 8 5 L 1 8" fill="none" stroke="#0284c7" stroke-opacity="0.65" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
     </marker>
     <marker id="arr-gold-l" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-      <path d="M 1 2 L 8 5 L 1 8" fill="none" stroke="#b45309" stroke-opacity="0.55" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M 1 2 L 8 5 L 1 8" fill="none" stroke="#b45309" stroke-opacity="0.6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
     </marker>
-    <filter id="card-sh-l" x="-6%" y="-10%" width="112%" height="128%">
-      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.05" />
-    </filter>
+    <clipPath id="clip-node-l"><rect x="0" y="0" width="184" height="86" rx="14" /></clipPath>
+    <clipPath id="clip-base-l"><rect x="0" y="0" width="1032" height="58" rx="12" /></clipPath>
   </defs>
 
-  <!-- Subtle background canvas -->
-  <rect x="0" y="0" width="1120" height="276" rx="16" fill="#f8fafc" />
-
-  <!-- Flow connectors (5 horizontal stages) -->
-  <g stroke="#cbd5e1" stroke-width="1.6" fill="none">
-    <line x1="212" y1="88" x2="246" y2="88" marker-end="url(#arr-l)" />
-    <line x1="428" y1="88" x2="462" y2="88" marker-end="url(#arr-l)" />
-    <line x1="644" y1="88" x2="678" y2="88" marker-end="url(#arr-l)" />
-    <line x1="860" y1="88" x2="894" y2="88" marker-end="url(#arr-l)" />
-  </g>
-  <!-- Edge contract labels -->
-  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5" letter-spacing="-0.2" fill="#64748b" text-anchor="middle">
-    <text x="232" y="78">Model</text>
-    <text x="448" y="78">Motion</text>
-    <text x="664" y="78">Policy</text>
-    <text x="880" y="78">Cmd</text>
+  <!-- Primary flow: Assets -> Forge -> (Lab || Ctrl) -> Drive -->
+  <g fill="none" stroke="#94a3b8" stroke-width="1.6">
+    <!-- Assets -> Forge -->
+    <line x1="208" y1="126" x2="274" y2="126" marker-end="url(#arr-l)" />
+    <!-- Forge -> Lab (upper branch) -->
+    <path d="M 464 114 C 504 114, 502 68, 544 68" marker-end="url(#arr-l)" />
+    <!-- Forge -> Ctrl (lower branch) -->
+    <path d="M 464 138 C 504 138, 502 184, 544 184" marker-end="url(#arr-l)" />
+    <!-- Lab -> Drive (upper converge) -->
+    <path d="M 734 68 C 794 68, 796 114, 864 114" marker-end="url(#arr-l)" />
+    <!-- Ctrl -> Drive (lower converge) -->
+    <path d="M 734 184 C 794 184, 796 138, 864 138" marker-end="url(#arr-l)" />
   </g>
 
-  <!-- 5 Stage Nodes -->
-  <g filter="url(#card-sh-l)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif">
+  <!-- Secondary direct model feed: Assets -> Lab & Drive -->
+  <g fill="none" stroke="#0284c7" stroke-opacity="0.45" stroke-width="1.25" stroke-dasharray="4 4">
+    <path d="M 116 83 L 116 14 L 642 14 L 642 22" marker-end="url(#arr-blue-l)" />
+    <path d="M 642 14 L 964 14 L 964 78" marker-end="url(#arr-blue-l)" />
+  </g>
+
+  <!-- Edge Contract Labels (>=10px) -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#475569" text-anchor="middle">
+    <text x="242" y="116">Model</text>
+    <text x="504" y="60">Motion</text>
+    <text x="504" y="202">Ref Traj</text>
+    <text x="804" y="60">Policy</text>
+    <text x="804" y="202">Ctrl / Teleop</text>
+    <text x="410" y="10" fill="#0284c7">URDF / MJCF Registry</text>
+  </g>
+
+  <!-- 5 Uniform Nodes (184x86, clipPath-bounded accent bars) -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'PingFang SC', 'Noto Sans SC', sans-serif">
     <!-- 1. MotiAssets -->
-    <g transform="translate(36 38)">
-      <rect width="176" height="100" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
-      <rect x="0" y="0" width="176" height="3.5" rx="1.75" fill="#0284c7" />
-      <text x="18" y="34" font-size="15" font-weight="700" fill="#0b1220">MotiAssets</text>
-      <text x="18" y="54" font-size="12" fill="#64748b">物理模型与几何资产</text>
-      <text x="18" y="80" font-family="ui-monospace, monospace" font-size="10.5" fill="#0284c7">URDF · MJCF · Registry</text>
+    <g transform="translate(24 83)">
+      <g clip-path="url(#clip-node-l)">
+        <rect width="184" height="86" fill="#f8fafc" />
+        <rect x="0" y="0" width="184" height="4" fill="#0284c7" />
+      </g>
+      <rect width="184" height="86" rx="14" fill="none" stroke="#cbd5e1" stroke-width="1" />
+      <text x="16" y="31" font-size="14.5" font-weight="700" fill="#0b1220">MotiAssets</text>
+      <text x="16" y="50" font-size="11.5" fill="#64748b">物理模型与几何资产</text>
+      <text x="16" y="71" font-family="ui-monospace, monospace" font-size="10.2" fill="#0284c7">URDF · MJCF · Registry</text>
     </g>
 
     <!-- 2. MotiForge -->
-    <g transform="translate(252 38)">
-      <rect width="176" height="100" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
-      <rect x="0" y="0" width="176" height="3.5" rx="1.75" fill="#ea580c" />
-      <text x="18" y="34" font-size="15" font-weight="700" fill="#0b1220">MotiForge</text>
-      <text x="18" y="54" font-size="12" fill="#64748b">多源动作数据工坊</text>
-      <text x="18" y="80" font-family="ui-monospace, monospace" font-size="10.5" fill="#ea580c">Retarget · QA · Dataset</text>
+    <g transform="translate(280 83)">
+      <g clip-path="url(#clip-node-l)">
+        <rect width="184" height="86" fill="#f8fafc" />
+        <rect x="0" y="0" width="184" height="4" fill="#ea580c" />
+      </g>
+      <rect width="184" height="86" rx="14" fill="none" stroke="#cbd5e1" stroke-width="1" />
+      <text x="16" y="31" font-size="14.5" font-weight="700" fill="#0b1220">MotiForge</text>
+      <text x="16" y="50" font-size="11.5" fill="#64748b">多源动作数据工坊</text>
+      <text x="16" y="71" font-family="ui-monospace, monospace" font-size="10.2" fill="#ea580c">Retarget · QA · Dataset</text>
     </g>
 
-    <!-- 3. MotiLab -->
-    <g transform="translate(468 38)">
-      <rect width="176" height="100" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
-      <rect x="0" y="0" width="176" height="3.5" rx="1.75" fill="#4f46e5" />
-      <text x="18" y="34" font-size="15" font-weight="700" fill="#0b1220">MotiLab</text>
-      <text x="18" y="54" font-size="12" fill="#64748b">强化学习训练平台</text>
-      <text x="18" y="80" font-family="ui-monospace, monospace" font-size="10.5" fill="#4f46e5">RL · Sim Eval · Export</text>
+    <!-- 3a. MotiLab (Upper Parallel Branch) -->
+    <g transform="translate(550 25)">
+      <g clip-path="url(#clip-node-l)">
+        <rect width="184" height="86" fill="#f8fafc" />
+        <rect x="0" y="0" width="184" height="4" fill="#4f46e5" />
+      </g>
+      <rect width="184" height="86" rx="14" fill="none" stroke="#cbd5e1" stroke-width="1" />
+      <text x="16" y="31" font-size="14.5" font-weight="700" fill="#0b1220">MotiLab</text>
+      <text x="16" y="50" font-size="11.5" fill="#64748b">强化学习训练平台</text>
+      <text x="16" y="71" font-family="ui-monospace, monospace" font-size="10.2" fill="#4f46e5">RL · Sim Eval · Export</text>
     </g>
 
-    <!-- 4. MotiCtrl -->
-    <g transform="translate(684 38)">
-      <rect width="176" height="100" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
-      <rect x="0" y="0" width="176" height="3.5" rx="1.75" fill="#059669" />
-      <text x="18" y="34" font-size="15" font-weight="700" fill="#0b1220">MotiCtrl</text>
-      <text x="18" y="54" font-size="12" fill="#64748b">底层控制与遥操内核</text>
-      <text x="18" y="80" font-family="ui-monospace, monospace" font-size="10.5" fill="#059669">WBC · SysID · Teleop</text>
+    <!-- 3b. MotiCtrl (Lower Parallel Branch) -->
+    <g transform="translate(550 141)">
+      <g clip-path="url(#clip-node-l)">
+        <rect width="184" height="86" fill="#f8fafc" />
+        <rect x="0" y="0" width="184" height="4" fill="#059669" />
+      </g>
+      <rect width="184" height="86" rx="14" fill="none" stroke="#cbd5e1" stroke-width="1" />
+      <text x="16" y="31" font-size="14.5" font-weight="700" fill="#0b1220">MotiCtrl</text>
+      <text x="16" y="50" font-size="11.5" fill="#64748b">底层控制与遥操内核</text>
+      <text x="16" y="71" font-family="ui-monospace, monospace" font-size="10.2" fill="#059669">WBC · SysID · Teleop</text>
     </g>
 
-    <!-- 5. MotiDrive -->
-    <g transform="translate(900 38)">
-      <rect width="184" height="100" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
-      <rect x="0" y="0" width="184" height="3.5" rx="1.75" fill="#e11d48" />
-      <text x="18" y="34" font-size="15" font-weight="700" fill="#0b1220">MotiDrive</text>
-      <text x="18" y="54" font-size="12" fill="#64748b">仿真与真机统一部署</text>
-      <text x="18" y="80" font-family="ui-monospace, monospace" font-size="10.5" fill="#e11d48">Sim2Real · Arbiter · RT</text>
+    <!-- 4. MotiDrive (Converged Runtime) -->
+    <g transform="translate(872 83)">
+      <g clip-path="url(#clip-node-l)">
+        <rect width="184" height="86" fill="#f8fafc" />
+        <rect x="0" y="0" width="184" height="4" fill="#e11d48" />
+      </g>
+      <rect width="184" height="86" rx="14" fill="none" stroke="#cbd5e1" stroke-width="1" />
+      <text x="16" y="31" font-size="14.5" font-weight="700" fill="#0b1220">MotiDrive</text>
+      <text x="16" y="50" font-size="11.5" fill="#64748b">仿真与真机统一部署</text>
+      <text x="16" y="71" font-family="ui-monospace, monospace" font-size="10.2" fill="#e11d48">Sim2Real · Arbiter · RT</text>
     </g>
   </g>
 
-  <!-- Subtle upward knowledge feed lines -->
-  <g stroke="#b45309" stroke-opacity="0.32" stroke-width="1.2" stroke-dasharray="3 4" fill="none">
-    <line x1="124" y1="184" x2="124" y2="146" marker-end="url(#arr-gold-l)" />
-    <line x1="556" y1="184" x2="556" y2="146" marker-end="url(#arr-gold-l)" />
-    <line x1="992" y1="184" x2="992" y2="146" marker-end="url(#arr-gold-l)" />
+  <!-- Upward Knowledge Feed Lines -->
+  <g stroke="#b45309" stroke-opacity="0.38" stroke-width="1.25" stroke-dasharray="3 4" fill="none">
+    <line x1="116" y1="266" x2="116" y2="177" marker-end="url(#arr-gold-l)" />
+    <line x1="642" y1="266" x2="642" y2="235" marker-end="url(#arr-gold-l)" />
+    <line x1="964" y1="266" x2="964" y2="177" marker-end="url(#arr-gold-l)" />
   </g>
 
-  <!-- Foundation Bar: RoboLibrary -->
-  <g filter="url(#card-sh-l)" transform="translate(36 184)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif">
-    <rect width="1048" height="60" rx="12" fill="#ffffff" stroke="#fde68a" stroke-width="1.2" />
-    <rect x="0" y="0" width="5" height="60" rx="2.5" fill="#b45309" />
-    <text x="24" y="27" font-size="14" font-weight="700" fill="#0b1220">RoboLibrary · 科研文献与工程知识底座</text>
-    <text x="24" y="46" font-size="12" fill="#64748b">论文雷达 · 群聊沉淀 · 本地文献库 · 公开精读站（为全栈技术选型、算法复现与真机排障提供持续支撑）</text>
-    <text x="1024" y="35" text-anchor="end" font-family="ui-monospace, monospace" font-size="11" font-weight="600" fill="#b45309">KNOWLEDGE LAYER</text>
+  <!-- Foundation Bar: RoboLibrary (clipPath-bounded left bar) -->
+  <g transform="translate(24 266)" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'PingFang SC', 'Noto Sans SC', sans-serif">
+    <g clip-path="url(#clip-base-l)">
+      <rect width="1032" height="58" fill="#fefce8" fill-opacity="0.55" />
+      <rect x="0" y="0" width="5" height="58" fill="#b45309" />
+    </g>
+    <rect width="1032" height="58" rx="12" fill="none" stroke="#f59e0b" stroke-opacity="0.4" stroke-width="1.1" />
+    <text x="22" y="25" font-size="13.8" font-weight="700" fill="#0b1220">RoboLibrary · 科研文献与工程知识底座</text>
+    <text x="22" y="44" font-size="11.8" fill="#475569">论文雷达 · 群聊沉淀 · 本地文献库 · 公开精读站（为全栈技术选型、算法复现与真机排障提供持续支撑）</text>
+    <text x="1010" y="34" text-anchor="end" font-family="ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#b45309">KNOWLEDGE LAYER</text>
   </g>
 </svg>

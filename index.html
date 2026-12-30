@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Liuwuhuo · 技术专题与前沿论文精读库</title>
+  <link rel="icon" type="image/svg+xml" href="motive/assets/robolibrary-dark.svg" />
+  <meta name="description" content="面向机器人与 AI 工程师的技术专题与前沿论文精读库：最优控制、状态估计、数值最优化、VLA 与世界模型。" />
   <script>
     (function () {
       try {
@@ -86,7 +88,7 @@
     }
 
     *, *::before, *::after { box-sizing: border-box; }
-    html, body { max-width: 100%; overflow-x: hidden; }
+    html, body { max-width: 100%; overflow-x: clip; }
     body {
       margin: 0;
       font-family: var(--font-sans);
@@ -122,6 +124,7 @@
       align-items: center;
       gap: 11px;
       min-width: 0;
+      overflow: hidden;
     }
     .brand-lockup img {
       width: 32px;
@@ -133,13 +136,16 @@
       flex-direction: column;
       line-height: 1.2;
       min-width: 0;
+      overflow: hidden;
     }
     .brand-title {
       font-size: 15.5px;
-      font-weight: 740;
+      font-weight: 700;
       letter-spacing: -0.02em;
       color: var(--text);
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .brand-kicker {
       font-family: var(--font-mono);
@@ -391,31 +397,34 @@
 
     .filter-bar {
       display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 10px;
+      flex-wrap: nowrap;
       padding-top: 10px;
       border-top: 1px solid var(--hairline);
     }
     .filter-lbl {
       font-size: 12px;
-      font-weight: 650;
+      font-weight: 600;
       color: var(--muted);
-      margin-right: 4px;
+      padding-top: 4px;
       white-space: nowrap;
+      flex-shrink: 0;
     }
     .pills {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: 4px;
+      flex: 1;
+      min-width: 0;
     }
     .pill {
-      padding: 4px 11px;
+      padding: 3px 7.5px;
       border-radius: 999px;
       border: 1px solid transparent;
       background: var(--surface-2);
       color: var(--text-2);
-      font-size: 12.2px;
+      font-size: 11.4px;
       font-family: inherit;
       cursor: pointer;
       white-space: nowrap;
@@ -429,9 +438,9 @@
     }
     [data-theme="dark"] .pill.active { color: #070b14; }
     .pill .cnt {
-      margin-left: 4px;
+      margin-left: 3px;
       opacity: 0.78;
-      font-size: 11px;
+      font-size: 10.6px;
       font-family: var(--font-mono);
     }
 
@@ -616,6 +625,15 @@
       flex-shrink: 0;
     }
 
+    .card-venue-line {
+      margin: -4px 0 10px;
+      font-size: 11.6px;
+      color: var(--muted);
+      line-height: 1.4;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .card-footer {
       margin-top: auto;
       display: flex;
@@ -688,12 +706,18 @@
     }
 
     @media (max-width: 680px) {
-      .topbar-inner { padding: 10px 14px; }
+      .topbar-inner { padding: 10px 14px; gap: 10px; }
+      .brand-lockup { gap: 8px; }
+      .brand-lockup img { width: 28px; height: 28px; }
+      .brand-title { font-size: 13.5px; }
       .brand-kicker, .hide-sm { display: none; }
+      .top-actions { gap: 6px; }
+      .nav-btn { padding: 5px 10px; font-size: 11.8px; }
       .wrap { padding: 20px 14px 56px; }
       .intro h1 { font-size: 24px; }
       .track-steps { grid-template-columns: minmax(0, 1fr); gap: 10px; }
       .controls { padding: 12px 14px; }
+      .filter-bar { flex-wrap: wrap; gap: 6px; }
       .search-inline { max-width: none; width: 100%; }
       .grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
       .card-title { min-height: 0; }
@@ -714,7 +738,6 @@
       </a>
       <div class="top-actions">
         <a class="nav-btn nav-btn-motive" href="motive/">Motive 生态</a>
-        <a class="nav-btn hide-sm" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">RoboLibrary</a>
         <button class="nav-btn" id="themeToggle" type="button">深色模式</button>
       </div>
     </div>
@@ -994,6 +1017,7 @@
               <span class="card-date">${esc(n.date)} · ${n.readMinutes || 5}m</span>
             </div>
             <h3 class="card-title"><a href="${esc(n.path)}">${esc(cleanTitle)}</a></h3>
+            ${n.venue ? `<div class="card-venue-line" title="${esc(n.venue)}">${esc(n.venue)}</div>` : ""}
             <p class="card-summary">${esc(n.summary)}</p>
             <div class="tags">${tagsHtml}</div>
             <div class="card-footer">
@@ -1001,7 +1025,7 @@
                 <a href="${esc(n.path)}">${primaryLabel}</a>
                 ${deepHtml}
               </div>
-              ${n.venue ? `<span class="arxiv-code" title="${esc(n.venue)}">${esc(n.venue)}</span>` : ""}
+              ${n.arxiv ? `<span class="arxiv-code">arXiv:${esc(n.arxiv)}</span>` : ""}
             </div>
           </article>`;
       }
@@ -1071,7 +1095,7 @@
       function init(data) {
         allNotes = (data && data.notes) || [];
         if (data && data.generatedAt) {
-          updatedEl.textContent = `索引更新于 ${data.generatedAt}`;
+          updatedEl.textContent = `索引更新于 ${String(data.generatedAt).slice(0, 10)}`;
         }
         loadHashState();
         renderAll();

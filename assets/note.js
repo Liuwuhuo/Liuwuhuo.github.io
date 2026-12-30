@@ -1,23 +1,36 @@
 (function () {
   const root = document.documentElement;
+  const params = new URLSearchParams(window.location.search);
+  const qTheme = params.get("theme");
   const saved = localStorage.getItem("theme");
   const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
-  const initial = saved || (prefersLight ? "light" : "dark");
+  const initial = (qTheme === "dark" || qTheme === "light")
+    ? qTheme
+    : (saved || (prefersLight ? "light" : "dark"));
+  if (qTheme === "dark" || qTheme === "light") {
+    try { localStorage.setItem("theme", qTheme); } catch (e) {}
+  }
   root.setAttribute("data-theme", initial);
 
   const btn = document.getElementById("themeToggle");
+  function syncLabel() {
+    if (btn) btn.textContent = root.getAttribute("data-theme") === "light" ? "深色模式" : "浅色模式";
+  }
   if (btn) {
-    function syncLabel() {
-      btn.textContent = root.getAttribute("data-theme") === "light" ? "深色模式" : "浅色模式";
-    }
     btn.addEventListener("click", function () {
       const next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
       root.setAttribute("data-theme", next);
-      localStorage.setItem("theme", next);
+      try { localStorage.setItem("theme", next); } catch (e) {}
       syncLabel();
     });
     syncLabel();
   }
+  window.addEventListener("storage", function (e) {
+    if (e.key === "theme" && (e.newValue === "light" || e.newValue === "dark")) {
+      root.setAttribute("data-theme", e.newValue);
+      syncLabel();
+    }
+  });
 
   /* 1. Demote inline math <code> pills to clean borderless academic math typography */
   const CODE_LIKE_RE = /(\.(py|cpp|hpp|c|h|cc|yaml|yml|json|html|css|js|sh|md|txt|webp|png|pt|onnx|urdf|xml)\b|\/[A-Za-z0-9_.-]+|--[a-z]|::|->|__[a-z])/i;
@@ -51,12 +64,22 @@
     el.appendChild(frag);
   }
 
+  const SINGLE_VAR_RE = /^[A-Za-z]$/;
+  const UNIT_NUM_RE = /^[+\-−±]?\d+(?:\.\d+)?(?:\s*(?:%|ms|s|Hz|kHz|m|mm|cm|rad|deg|N|Nm|kg|GB|MB|fps|×|x)(?:\/s²?|\/s)?)?$/;
+
   document.querySelectorAll("article code").forEach(function (el) {
     if (el.closest("pre, .code-head, .code-wrap")) return;
     const txt = (el.textContent || "").trim();
     if (!txt || CODE_LIKE_RE.test(txt)) return;
     if (CODE_IDENT_RE.test(txt) && txt.indexOf("_") !== -1 && txt.length >= 6) return;
-    if (MATH_CHAR_RE.test(txt) || (txt.length <= 28 && SHORT_EXPR_RE.test(txt) && /[=<>^_+\-*/]/.test(txt))) {
+    const hasSubSup = el.querySelector("sub, sup") !== null;
+    if (
+      hasSubSup ||
+      MATH_CHAR_RE.test(txt) ||
+      SINGLE_VAR_RE.test(txt) ||
+      UNIT_NUM_RE.test(txt) ||
+      (txt.length <= 28 && SHORT_EXPR_RE.test(txt) && /[=<>^_+\-*/]/.test(txt))
+    ) {
       el.classList.add("is-math");
       renderMathSubscripts(el);
     }

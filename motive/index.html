@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Motive Intelligence · 通用机器人运动智能软件栈</title>
+  <link rel="icon" type="image/svg+xml" href="assets/moti-dark.svg" />
   <meta name="description" content="Motive Intelligence 面向通用机器人的运动智能软件栈：MotiAssets、MotiForge、MotiLab、MotiCtrl、MotiDrive 与 RoboLibrary。" />
   <script>
     (function () {
@@ -91,7 +92,7 @@
 
     *, *::before, *::after { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
-    html, body { max-width: 100%; overflow-x: hidden; }
+    html, body { max-width: 100%; overflow-x: clip; }
     body {
       margin: 0;
       background: var(--bg);
@@ -332,7 +333,6 @@
     [data-theme="dark"] .hex-bg {
       filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.45));
     }
-    .hex-cell.is-master .hex-bg,
     .hex-cell.is-active .hex-bg,
     .hex-cell:hover .hex-bg,
     .hex-cell:focus-visible .hex-bg {
@@ -456,6 +456,15 @@
       transition: color 0.15s ease;
     }
     .repo-link:hover { color: var(--card-accent); }
+    .repo-status {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--muted);
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface-elev);
+      white-space: nowrap;
+    }
     .repo-desc {
       margin: 0;
       font-size: 13.8px;
@@ -466,11 +475,13 @@
     .repo-cap {
       padding-top: 14px;
       border-top: 1px solid var(--hairline);
-      font-family: var(--font-mono);
-      font-size: 11.5px;
+      font-family: var(--font-sans);
+      font-size: 12px;
       color: var(--muted);
       letter-spacing: 0.01em;
     }
+    .ins-mobile { display: none; }
+    .diagram-hint { display: none; font-size: 11.8px; color: var(--muted); text-align: center; margin-top: 8px; }
 
     /* Architecture Section — Clean Horizontal Pipeline + Compact Contract Strip */
     .diagram-card {
@@ -541,10 +552,14 @@
       .hero { padding: 32px 0 28px; gap: 24px; }
       .hero h1 { font-size: 34px; }
       .hero-lead { font-size: 15px; margin-bottom: 24px; }
+      .ins-desktop { display: none; }
+      .ins-mobile { display: inline; }
       .section { margin-top: 56px; }
       .repo-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
       .repo-card { padding: 20px; }
-      .diagram-card { padding: 12px; }
+      .diagram-card { padding: 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .diagram-card img { min-width: 760px; }
+      .diagram-hint { display: block; }
       .contract-strip { padding: 18px; }
     }
   </style>
@@ -588,7 +603,8 @@
             <a id="insLink" class="inspector-link" href="#architecture">查看系统架构</a>
           </div>
           <p id="insDesc" class="inspector-desc">
-            悬停或点击右侧六边形模块，快速定位对应子系统的职责边界与仓库入口。
+            <span class="ins-desktop">悬停或点击右侧六边形模块，快速定位对应子系统的职责边界。</span>
+            <span class="ins-mobile">点选下方六边形模块，快速定位对应子系统的职责边界。</span>
           </p>
         </div>
       </div>
@@ -666,7 +682,7 @@
               </div>
             </div>
             <div class="repo-links">
-              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiAssets" target="_blank" rel="noopener">GitHub</a>
+              <span class="repo-status">内部研发中</span>
             </div>
           </div>
           <p class="repo-desc">
@@ -686,7 +702,7 @@
               </div>
             </div>
             <div class="repo-links">
-              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiForge" target="_blank" rel="noopener">GitHub</a>
+              <span class="repo-status">内部研发中</span>
             </div>
           </div>
           <p class="repo-desc">
@@ -706,7 +722,7 @@
               </div>
             </div>
             <div class="repo-links">
-              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiLab" target="_blank" rel="noopener">GitHub</a>
+              <span class="repo-status">内部研发中</span>
             </div>
           </div>
           <p class="repo-desc">
@@ -726,7 +742,7 @@
               </div>
             </div>
             <div class="repo-links">
-              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiCtrl" target="_blank" rel="noopener">GitHub</a>
+              <span class="repo-status">内部研发中</span>
             </div>
           </div>
           <p class="repo-desc">
@@ -746,7 +762,7 @@
               </div>
             </div>
             <div class="repo-links">
-              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiDrive" target="_blank" rel="noopener">GitHub</a>
+              <span class="repo-status">内部研发中</span>
             </div>
           </div>
           <p class="repo-desc">
@@ -767,7 +783,7 @@
             </div>
             <div class="repo-links">
               <a class="repo-link" href="../">精读站</a>
-              <a class="repo-link" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">GitHub</a>
+              <span class="repo-status">内部研发中</span>
             </div>
           </div>
           <p class="repo-desc">
@@ -788,6 +804,7 @@
         <img class="only-dark" src="assets/motive-ecosystem-dark.svg" alt="Motive Intelligence System Architecture (Dark)" />
         <img class="only-light" src="assets/motive-ecosystem-light.svg" alt="Motive Intelligence System Architecture (Light)" />
       </div>
+      <div class="diagram-hint">左右滑动查看完整架构图</div>
 
       <div class="contract-strip">
         <div class="contract-item">
@@ -840,43 +857,50 @@
           title: "Motive Intelligence · 全栈闭环",
           desc: "打通物理模型、动作数据、强化学习训练、底层控制、仿真真机同构部署与科研知识沉淀。",
           href: "#architecture",
-          linkText: "查看系统架构"
+          linkText: "查看系统架构",
+          accent: "var(--c-moti)"
         },
         motiassets: {
           title: "MotiAssets · 机器人模型与资产底座",
           desc: "集中维护多形态机器人物理模型、几何资源与一致性校验，作为全栈底层建模基准。",
           href: "#card-motiassets",
-          linkText: "定位项目卡片"
+          linkText: "定位项目卡片",
+          accent: "var(--c-assets)"
         },
         motiforge: {
           title: "MotiForge · 多源动作数据生产工坊",
           desc: "覆盖视频与动捕感知、运动重定向、质量评估与后修优化，生产跨构型轨迹数据集。",
           href: "#card-motiforge",
-          linkText: "定位项目卡片"
+          linkText: "定位项目卡片",
+          accent: "var(--c-forge)"
         },
         motilab: {
           title: "MotiLab · 强化学习与策略训练平台",
           desc: "面向多形态机器人与多样化任务的大规模仿真训练、实验评测与策略导出平台。",
           href: "#card-motilab",
-          linkText: "定位项目卡片"
+          linkText: "定位项目卡片",
+          accent: "var(--c-lab)"
         },
         motictrl: {
           title: "MotiCtrl · 底层控制与遥操作内核",
           desc: "模块化动力学求解、安全约束、系统辨识与实时遥操内核，可独立或嵌入运行。",
           href: "#card-motictrl",
-          linkText: "定位项目卡片"
+          linkText: "定位项目卡片",
+          accent: "var(--c-ctrl)"
         },
         motidrive: {
           title: "MotiDrive · 仿真与真机统一部署框架",
           desc: "封装策略调度、底层通信、多源输入仲裁与异常保护，实现仿真与真机同构切换。",
           href: "#card-motidrive",
-          linkText: "定位项目卡片"
+          linkText: "定位项目卡片",
+          accent: "var(--c-drive)"
         },
         robolibrary: {
-          title: "RoboLibrary · 科研文献与工程知识底座",
+          title: "RoboLibrary · 科研文献与知识底座",
           desc: "机器人论文雷达、社区动态与工程排障统一知识库，与公开精读站双向联动。",
           href: "../",
-          linkText: "进入技术精读站"
+          linkText: "进入技术精读站",
+          accent: "var(--c-library)"
         }
       };
 
@@ -893,20 +917,30 @@
         insDesc.textContent = d.desc;
         insLink.href = d.href;
         insLink.textContent = d.linkText;
+        insLink.style.color = d.accent;
+      }
+
+      function activateCell(key) {
+        selectCell(key);
+        var d = DATA[key];
+        if (d && d.href.charAt(0) === "#") {
+          window.location.hash = d.href;
+          var el = document.querySelector(d.href);
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+        } else if (d && d.href) {
+          window.location.href = d.href;
+        }
       }
 
       cells.forEach(function (cell) {
         var key = cell.getAttribute("data-cell");
         cell.addEventListener("mouseenter", function () { selectCell(key); });
         cell.addEventListener("focus", function () { selectCell(key); });
-        cell.addEventListener("click", function () {
-          selectCell(key);
-          var d = DATA[key];
-          if (d && d.href.charAt(0) === "#") {
-            var el = document.querySelector(d.href);
-            if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
-          } else if (d && d.href) {
-            window.location.href = d.href;
+        cell.addEventListener("click", function () { activateCell(key); });
+        cell.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            activateCell(key);
           }
         });
       });
