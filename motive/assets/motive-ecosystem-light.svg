@@ -1,85 +1,95 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 356" width="1160" height="356" role="img" aria-label="Motive Intelligence System Architecture">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 276" width="1120" height="276" role="img" aria-label="Motive Intelligence System Architecture (Light)">
   <defs>
-    <linearGradient id="eco-mi-light" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0284c7" />
-      <stop offset="100%" stop-color="#4f46e5" />
-    </linearGradient>
+    <marker id="arr-l" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 2 L 8 5 L 1 8" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+    <marker id="arr-gold-l" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M 1 2 L 8 5 L 1 8" fill="none" stroke="#b45309" stroke-opacity="0.55" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+    <filter id="card-sh-l" x="-6%" y="-10%" width="112%" height="128%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.05" />
+    </filter>
   </defs>
-  <rect x="1" y="1" width="1158" height="354" rx="16" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2" />
-  <g transform="translate(26 12) scale(0.47)">
-    <path d="M 27 93 L 33.5 36 L 44.5 36 L 56.5 58.5 L 52.5 70.5 L 41 50.5 L 38 93 Z" fill="url(#eco-mi-light)" />
-    <path d="M 101 93 L 94.5 36 L 83.5 36 L 71.5 58.5 L 75.5 70.5 L 87 50.5 L 90 93 Z" fill="url(#eco-mi-light)" />
-    <polygon points="64,29 71.5,37.5 64,46 56.5,37.5" fill="#0f172a" />
-    <rect x="60.5" y="54" width="7" height="39" rx="3.5" fill="#0f172a" />
+
+  <!-- Subtle background canvas -->
+  <rect x="0" y="0" width="1120" height="276" rx="16" fill="#f8fafc" />
+
+  <!-- Flow connectors (5 horizontal stages) -->
+  <g stroke="#cbd5e1" stroke-width="1.6" fill="none">
+    <line x1="212" y1="88" x2="246" y2="88" marker-end="url(#arr-l)" />
+    <line x1="428" y1="88" x2="462" y2="88" marker-end="url(#arr-l)" />
+    <line x1="644" y1="88" x2="678" y2="88" marker-end="url(#arr-l)" />
+    <line x1="860" y1="88" x2="894" y2="88" marker-end="url(#arr-l)" />
   </g>
-  <text x="86" y="42" fill="#0f172a" font-size="18" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">Motive Intelligence</text>
-  <text x="266" y="42" fill="#0284c7" font-size="12.5" font-weight="600" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">SYSTEM ARCHITECTURE</text>
-  <text x="86" y="64" fill="#475569" font-size="12" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">覆盖模型资产、动作数据、策略训练、底层控制与实机部署，与科研知识库协同演进</text>
-  <text x="1124" y="42" text-anchor="end" fill="#64748b" font-size="11.2" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">Assets → Forge → Lab → Ctrl → Drive · RoboLibrary</text>
-  <g>
-    <rect x="36" y="88" width="194" height="146" rx="12" fill="#f6f8fa" stroke="#0284c7" stroke-opacity="0.46" stroke-width="1.4" />
-    <rect x="36" y="88" width="194" height="4" rx="2" fill="#0284c7" />
-    <polygon points="56,110 61,115 56,120 51,115" fill="#0284c7" />
-    <text x="69" y="120" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">MotiAssets</text>
-    <text x="52" y="144" fill="#0284c7" font-size="12" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">资产底座</text>
-    <text x="52" y="168" fill="#475569" font-size="11.2" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">模型注册 / 物理与几何规范</text>
-    <rect x="52" y="190" width="162" height="26" rx="6" fill="#eef2f6" stroke="#d0d7de" stroke-width="1" />
-    <text x="133" y="207" text-anchor="middle" fill="#475569" font-size="10.8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">Robot Models</text>
-  </g>  <line x1="234" y1="161" x2="249" y2="161" stroke="#94a3b8" stroke-width="2.0" stroke-linecap="round" />
-  <polygon points="254,161 247,156.5 247,165.5" fill="#94a3b8" />  <g>
-    <rect x="259" y="88" width="194" height="146" rx="12" fill="#f6f8fa" stroke="#ea580c" stroke-opacity="0.46" stroke-width="1.4" />
-    <rect x="259" y="88" width="194" height="4" rx="2" fill="#ea580c" />
-    <polygon points="279,110 284,115 279,120 274,115" fill="#ea580c" />
-    <text x="292" y="120" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">MotiForge</text>
-    <text x="275" y="144" fill="#ea580c" font-size="12" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">动作工坊</text>
-    <text x="275" y="168" fill="#475569" font-size="11.2" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">多源感知 / 重定向 / 数据生产</text>
-    <rect x="275" y="190" width="162" height="26" rx="6" fill="#eef2f6" stroke="#d0d7de" stroke-width="1" />
-    <text x="356" y="207" text-anchor="middle" fill="#475569" font-size="10.8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">Motion Data</text>
-  </g>  <line x1="457" y1="161" x2="472" y2="161" stroke="#94a3b8" stroke-width="2.0" stroke-linecap="round" />
-  <polygon points="477,161 470,156.5 470,165.5" fill="#94a3b8" />  <g>
-    <rect x="482" y="88" width="194" height="146" rx="12" fill="#f6f8fa" stroke="#4f46e5" stroke-opacity="0.46" stroke-width="1.4" />
-    <rect x="482" y="88" width="194" height="4" rx="2" fill="#4f46e5" />
-    <polygon points="502,110 507,115 502,120 497,115" fill="#4f46e5" />
-    <text x="515" y="120" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">MotiLab</text>
-    <text x="498" y="144" fill="#4f46e5" font-size="12" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">训练平台</text>
-    <text x="498" y="168" fill="#475569" font-size="11.2" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">仿真训练 / 算法实验 / 策略导出</text>
-    <rect x="498" y="190" width="162" height="26" rx="6" fill="#eef2f6" stroke="#d0d7de" stroke-width="1" />
-    <text x="579" y="207" text-anchor="middle" fill="#475569" font-size="10.8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">Policy Learning</text>
-  </g>  <line x1="680" y1="161" x2="695" y2="161" stroke="#94a3b8" stroke-width="2.0" stroke-linecap="round" />
-  <polygon points="700,161 693,156.5 693,165.5" fill="#94a3b8" />  <g>
-    <rect x="705" y="88" width="194" height="146" rx="12" fill="#f6f8fa" stroke="#059669" stroke-opacity="0.46" stroke-width="1.4" />
-    <rect x="705" y="88" width="194" height="4" rx="2" fill="#059669" />
-    <polygon points="725,110 730,115 725,120 720,115" fill="#059669" />
-    <text x="738" y="120" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">MotiCtrl</text>
-    <text x="721" y="144" fill="#059669" font-size="12" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">控制内核</text>
-    <text x="721" y="168" fill="#475569" font-size="11.2" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">动力学控制 / 安全约束 / 遥操作</text>
-    <rect x="721" y="190" width="162" height="26" rx="6" fill="#eef2f6" stroke="#d0d7de" stroke-width="1" />
-    <text x="802" y="207" text-anchor="middle" fill="#475569" font-size="10.8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">Control &amp; Teleop</text>
-  </g>  <line x1="903" y1="161" x2="918" y2="161" stroke="#94a3b8" stroke-width="2.0" stroke-linecap="round" />
-  <polygon points="923,161 916,156.5 916,165.5" fill="#94a3b8" />  <g>
-    <rect x="928" y="88" width="194" height="146" rx="12" fill="#f6f8fa" stroke="#e11d48" stroke-opacity="0.46" stroke-width="1.4" />
-    <rect x="928" y="88" width="194" height="4" rx="2" fill="#e11d48" />
-    <polygon points="948,110 953,115 948,120 943,115" fill="#e11d48" />
-    <text x="961" y="120" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">MotiDrive</text>
-    <text x="944" y="144" fill="#e11d48" font-size="12" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">部署框架</text>
-    <text x="944" y="168" fill="#475569" font-size="11.2" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">策略运行 / 通信接入 / 实机保护</text>
-    <rect x="944" y="190" width="162" height="26" rx="6" fill="#eef2f6" stroke="#d0d7de" stroke-width="1" />
-    <text x="1025" y="207" text-anchor="middle" fill="#475569" font-size="10.8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">Sim &amp; Real Deploy</text>
+  <!-- Edge contract labels -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5" letter-spacing="-0.2" fill="#64748b" text-anchor="middle">
+    <text x="232" y="78">Model</text>
+    <text x="448" y="78">Motion</text>
+    <text x="664" y="78">Policy</text>
+    <text x="880" y="78">Cmd</text>
   </g>
-  <line x1="133.0" y1="262" x2="133.0" y2="241" stroke="#b45309" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 3" />
-  <polygon points="133.0,236 129.0,243 137.0,243" fill="#b45309" fill-opacity="0.72" />  <line x1="356.0" y1="262" x2="356.0" y2="241" stroke="#b45309" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 3" />
-  <polygon points="356.0,236 352.0,243 360.0,243" fill="#b45309" fill-opacity="0.72" />  <line x1="579.0" y1="262" x2="579.0" y2="241" stroke="#b45309" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 3" />
-  <polygon points="579.0,236 575.0,243 583.0,243" fill="#b45309" fill-opacity="0.72" />  <line x1="802.0" y1="262" x2="802.0" y2="241" stroke="#b45309" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 3" />
-  <polygon points="802.0,236 798.0,243 806.0,243" fill="#b45309" fill-opacity="0.72" />  <line x1="1025.0" y1="262" x2="1025.0" y2="241" stroke="#b45309" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 3" />
-  <polygon points="1025.0,236 1021.0,243 1029.0,243" fill="#b45309" fill-opacity="0.72" />
-  <g>
-    <rect x="36" y="262" width="1088" height="68" rx="12" fill="rgba(180, 83, 9, 0.05)" stroke="rgba(180, 83, 9, 0.38)" stroke-width="1.5" />
-    <rect x="36" y="262" width="6" height="68" rx="3" fill="#b45309" />
-    <polygon points="62,284 67.5,289.5 62,295 56.5,289.5" fill="#b45309" />
-    <text x="76" y="294" fill="#0f172a" font-size="16" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">RoboLibrary</text>
-    <text x="190" y="294" fill="#b45309" font-size="12" font-weight="600" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">科研文献与工程知识底座（联动精读站）</text>
-    <text x="76" y="316" fill="#475569" font-size="11.5" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif">前沿论文精读 · 行业与社区动态追踪 · 工程排障与经验沉淀，为全栈选型与迭代提供知识支撑</text>
-    <rect x="884" y="282" width="220" height="28" rx="7" fill="#eef2f6" stroke="rgba(180, 83, 9, 0.38)" stroke-width="1" />
-    <text x="994" y="300" text-anchor="middle" fill="#b45309" font-size="11" font-weight="600" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">Research · Radar · Knowledge</text>
+
+  <!-- 5 Stage Nodes -->
+  <g filter="url(#card-sh-l)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif">
+    <!-- 1. MotiAssets -->
+    <g transform="translate(36 38)">
+      <rect width="176" height="100" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+      <rect x="0" y="0" width="176" height="3.5" rx="1.75" fill="#0284c7" />
+      <text x="18" y="34" font-size="15" font-weight="700" fill="#0b1220">MotiAssets</text>
+      <text x="18" y="54" font-size="12" fill="#64748b">物理模型与几何资产</text>
+      <text x="18" y="80" font-family="ui-monospace, monospace" font-size="10.5" fill="#0284c7">URDF · MJCF · Registry</text>
+    </g>
+
+    <!-- 2. MotiForge -->
+    <g transform="translate(252 38)">
+      <rect width="176" height="100" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+      <rect x="0" y="0" width="176" height="3.5" rx="1.75" fill="#ea580c" />
+      <text x="18" y="34" font-size="15" font-weight="700" fill="#0b1220">MotiForge</text>
+      <text x="18" y="54" font-size="12" fill="#64748b">多源动作数据工坊</text>
+      <text x="18" y="80" font-family="ui-monospace, monospace" font-size="10.5" fill="#ea580c">Retarget · QA · Dataset</text>
+    </g>
+
+    <!-- 3. MotiLab -->
+    <g transform="translate(468 38)">
+      <rect width="176" height="100" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+      <rect x="0" y="0" width="176" height="3.5" rx="1.75" fill="#4f46e5" />
+      <text x="18" y="34" font-size="15" font-weight="700" fill="#0b1220">MotiLab</text>
+      <text x="18" y="54" font-size="12" fill="#64748b">强化学习训练平台</text>
+      <text x="18" y="80" font-family="ui-monospace, monospace" font-size="10.5" fill="#4f46e5">RL · Sim Eval · Export</text>
+    </g>
+
+    <!-- 4. MotiCtrl -->
+    <g transform="translate(684 38)">
+      <rect width="176" height="100" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+      <rect x="0" y="0" width="176" height="3.5" rx="1.75" fill="#059669" />
+      <text x="18" y="34" font-size="15" font-weight="700" fill="#0b1220">MotiCtrl</text>
+      <text x="18" y="54" font-size="12" fill="#64748b">底层控制与遥操内核</text>
+      <text x="18" y="80" font-family="ui-monospace, monospace" font-size="10.5" fill="#059669">WBC · SysID · Teleop</text>
+    </g>
+
+    <!-- 5. MotiDrive -->
+    <g transform="translate(900 38)">
+      <rect width="184" height="100" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" />
+      <rect x="0" y="0" width="184" height="3.5" rx="1.75" fill="#e11d48" />
+      <text x="18" y="34" font-size="15" font-weight="700" fill="#0b1220">MotiDrive</text>
+      <text x="18" y="54" font-size="12" fill="#64748b">仿真与真机统一部署</text>
+      <text x="18" y="80" font-family="ui-monospace, monospace" font-size="10.5" fill="#e11d48">Sim2Real · Arbiter · RT</text>
+    </g>
+  </g>
+
+  <!-- Subtle upward knowledge feed lines -->
+  <g stroke="#b45309" stroke-opacity="0.32" stroke-width="1.2" stroke-dasharray="3 4" fill="none">
+    <line x1="124" y1="184" x2="124" y2="146" marker-end="url(#arr-gold-l)" />
+    <line x1="556" y1="184" x2="556" y2="146" marker-end="url(#arr-gold-l)" />
+    <line x1="992" y1="184" x2="992" y2="146" marker-end="url(#arr-gold-l)" />
+  </g>
+
+  <!-- Foundation Bar: RoboLibrary -->
+  <g filter="url(#card-sh-l)" transform="translate(36 184)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif">
+    <rect width="1048" height="60" rx="12" fill="#ffffff" stroke="#fde68a" stroke-width="1.2" />
+    <rect x="0" y="0" width="5" height="60" rx="2.5" fill="#b45309" />
+    <text x="24" y="27" font-size="14" font-weight="700" fill="#0b1220">RoboLibrary · 科研文献与工程知识底座</text>
+    <text x="24" y="46" font-size="12" fill="#64748b">论文雷达 · 群聊沉淀 · 本地文献库 · 公开精读站（为全栈技术选型、算法复现与真机排障提供持续支撑）</text>
+    <text x="1024" y="35" text-anchor="end" font-family="ui-monospace, monospace" font-size="11" font-weight="600" fill="#b45309">KNOWLEDGE LAYER</text>
   </g>
 </svg>

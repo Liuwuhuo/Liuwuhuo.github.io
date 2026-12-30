@@ -3,34 +3,50 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Motive Intelligence · 机器人运动智能软件栈</title>
-  <meta name="description" content="Motive Intelligence (Moti) 机器人运动智能软件栈，覆盖模型资产、动作数据、策略训练、底层控制、实机部署与科研知识沉淀。" />
-  <link rel="icon" type="image/svg+xml" href="assets/moti-dark.svg" />
+  <title>Motive Intelligence · 通用机器人运动智能软件栈</title>
+  <meta name="description" content="Motive Intelligence 面向通用机器人的运动智能软件栈：MotiAssets、MotiForge、MotiLab、MotiCtrl、MotiDrive 与 RoboLibrary。" />
   <script>
     (function () {
-      var q = new URLSearchParams(window.location.search).get("theme");
-      var s = q || localStorage.getItem("theme");
-      if (s === "light" || s === "dark") document.documentElement.setAttribute("data-theme", s);
-      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches)
-        document.documentElement.setAttribute("data-theme", "dark");
-      else document.documentElement.setAttribute("data-theme", "light");
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var q = params.get("theme");
+        var saved = localStorage.getItem("theme");
+        var t = (q === "dark" || q === "light")
+          ? q
+          : ((saved === "dark" || saved === "light")
+            ? saved
+            : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+        if (q === "dark" || q === "light") localStorage.setItem("theme", q);
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
     })();
   </script>
   <style>
     :root {
-      --bg: #ffffff;
-      --surface: #ffffff;
-      --surface-2: #f6f8fa;
-      --surface-3: #eef2f6;
-      --text: #0f172a;
-      --text-2: #334155;
+      /* Unified Warm-Stone Light Surface Hierarchy */
+      --bg: #f5f7fa;
+      --surface-panel: #ffffff;
+      --surface-card: #ffffff;
+      --surface-elev: #eef2f6;
+      --text: #0b1220;
+      --text-2: #475569;
       --muted: #64748b;
-      --border: #e2e8f0;
-      --border-strong: #cbd5e1;
+      --hairline: rgba(15, 23, 42, 0.075);
+      --hairline-strong: rgba(15, 23, 42, 0.14);
+      --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 26px rgba(15, 23, 42, 0.035);
+      --card-shadow-hover: 0 4px 12px rgba(15, 23, 42, 0.06), 0 18px 38px rgba(15, 23, 42, 0.07);
+
+      /* Honeycomb ambient lighting */
+      --dot-grid: rgba(15, 23, 42, 0.11);
+      --glow-1: rgba(2, 132, 199, 0.11);
+      --glow-2: rgba(79, 70, 229, 0.07);
+      --hex-fill: #ffffff;
+      --hex-stroke: rgba(15, 23, 42, 0.11);
       --hex-core: #0f172a;
-      --hex-fill: #f8fafc;
-      --hex-hover: #f1f5f9;
-      --hex-ghost: rgba(15, 23, 42, 0.10);
+
+      /* Motive Family Accent Tokens */
       --c-moti: #0284c7;
       --c-assets: #0284c7;
       --c-forge: #ea580c;
@@ -38,25 +54,32 @@
       --c-ctrl: #059669;
       --c-drive: #e11d48;
       --c-library: #b45309;
-      --shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-      --radius: 12px;
-      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
+
     [data-theme="dark"] {
-      --bg: #0a0e17;
-      --surface: #101624;
-      --surface-2: #151d2e;
-      --surface-3: #1b253a;
-      --text: #f1f5f9;
+      /* Unified 4-Tier Deep-Space Dark Surface Hierarchy */
+      --bg: #070b14;
+      --surface-panel: #0c1220;
+      --surface-card: #11192b;
+      --surface-elev: #18233a;
+      --text: #f8fafc;
       --text-2: #cbd5e1;
-      --muted: #94a3b8;
-      --border: #222d42;
-      --border-strong: #334155;
+      --muted: #8b9bb4;
+      --hairline: rgba(148, 163, 184, 0.10);
+      --hairline-strong: rgba(148, 163, 184, 0.20);
+      --card-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), 0 12px 28px rgba(0, 0, 0, 0.22);
+      --card-shadow-hover: 0 6px 18px rgba(0, 0, 0, 0.42), 0 20px 44px rgba(0, 0, 0, 0.34);
+
+      --dot-grid: rgba(148, 163, 184, 0.16);
+      --glow-1: rgba(56, 189, 248, 0.15);
+      --glow-2: rgba(129, 140, 248, 0.11);
+      --hex-fill: #11192b;
+      --hex-stroke: rgba(148, 163, 184, 0.22);
       --hex-core: #f8fafc;
-      --hex-fill: #111827;
-      --hex-hover: #172136;
-      --hex-ghost: rgba(148, 163, 184, 0.14);
+
       --c-moti: #38bdf8;
       --c-assets: #38bdf8;
       --c-forge: #fb923c;
@@ -64,294 +87,565 @@
       --c-ctrl: #34d399;
       --c-drive: #fb7185;
       --c-library: #fbbf24;
-      --shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
     }
 
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; overflow-x: clip; }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    html, body { max-width: 100%; overflow-x: hidden; }
     body {
       margin: 0;
-      font-family: var(--font-sans);
       background: var(--bg);
       color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 15px;
       line-height: 1.65;
       -webkit-font-smoothing: antialiased;
-      overflow-x: clip;
+      text-rendering: optimizeLegibility;
     }
     a { color: inherit; text-decoration: none; }
+    .only-dark { display: none !important; }
+    [data-theme="dark"] .only-light { display: none !important; }
+    [data-theme="dark"] .only-dark { display: block !important; }
 
-    .only-dark { display: none; }
-    .only-light { display: block; }
-    [data-theme="dark"] .only-dark { display: block; }
-    [data-theme="dark"] .only-light { display: none; }
-
-    .topbar { border-bottom: 1px solid var(--border); background: var(--bg); }
+    /* Topbar (Solid Panel, Zero backdrop-filter) */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--surface-panel);
+      border-bottom: 1px solid var(--hairline);
+    }
     .topbar-inner {
-      max-width: 1120px; margin: 0 auto; padding: 14px 24px;
-      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 13px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
     }
-    .brand-lockup { display: flex; align-items: center; gap: 10px; }
-    .brand-lockup img { width: 32px; height: 32px; }
-    .brand-title { font-weight: 700; font-size: 15.5px; letter-spacing: -0.01em; }
-    .brand-badge {
-      font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
-      padding: 2px 7px; border-radius: 999px; background: var(--surface-2);
-      border: 1px solid var(--border); color: var(--c-moti); letter-spacing: 0.04em;
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      font-weight: 700;
+      font-size: 15.5px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
     }
-    .nav-right { display: flex; align-items: center; gap: 18px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
-    .nav-right a:hover { color: var(--text); }
-    .nav-sep { color: var(--border-strong); }
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 13.5px;
+      color: var(--text-2);
+    }
+    .nav a { transition: color 0.15s ease; white-space: nowrap; }
+    .nav a:hover { color: var(--text); }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .nav-pill {
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: var(--surface-elev);
+      color: var(--text);
+      font-size: 12.6px;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .nav-pill:hover { color: var(--c-moti); }
     .theme-btn {
-      font-family: var(--font-mono); font-size: 12px; padding: 5px 11px; border-radius: 8px;
-      border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--hairline-strong);
+      background: transparent;
+      color: var(--text-2);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
       transition: border-color 0.15s ease, color 0.15s ease;
     }
     .theme-btn:hover { border-color: var(--c-moti); color: var(--text); }
 
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 36px 24px 72px; }
+    /* Container */
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 28px 96px;
+    }
 
+    /* Hero Section — Generous Breathing Room */
     .hero {
-      display: grid; grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.18fr);
-      gap: 32px; align-items: center; padding-bottom: 36px; border-bottom: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+      align-items: center;
+      gap: 48px;
+      padding: 80px 0 68px;
     }
-    .hero > * { min-width: 0; }
     .eyebrow {
-      font-family: var(--font-mono); font-size: 11.5px; font-weight: 600;
-      letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-moti); margin-bottom: 10px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 650;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--c-moti);
+      margin-bottom: 20px;
     }
-    .hero h1 { margin: 0 0 12px; font-size: 36px; line-height: 1.16; letter-spacing: -0.025em; }
-    .hero-lead { margin: 0 0 18px; font-size: 15px; color: var(--text-2); }
-    .hero-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
-    .pill {
-      font-family: var(--font-mono); font-size: 11.5px; padding: 4px 10px; border-radius: 999px;
-      background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+    .hero h1 {
+      margin: 0 0 22px;
+      font-size: 52px;
+      font-weight: 760;
+      letter-spacing: -0.036em;
+      line-height: 1.08;
+      color: var(--text);
     }
-
-    .inspector {
-      background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--c-moti);
-      border-radius: var(--radius); padding: 15px 16px; box-shadow: var(--shadow);
-      transition: border-left-color 0.2s ease;
+    .hero h1 .grad {
+      background: linear-gradient(125deg, var(--c-moti) 0%, var(--c-lab) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
     }
-    .inspector-top {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 8px 10px; margin-bottom: 6px; flex-wrap: wrap;
+    .hero-lead {
+      margin: 0 0 34px;
+      font-size: 17px;
+      line-height: 1.72;
+      color: var(--text-2);
+      max-width: 46ch;
     }
-    .inspector-name { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
-    .color-dot {
-      width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
-      background: var(--dot-color, var(--c-moti));
+    .cta-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-bottom: 32px;
     }
-    .inspector-link { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--c-moti); }
-    .inspector-link:hover { text-decoration: underline; }
-    .inspector-desc { margin: 0 0 8px; font-size: 13px; color: var(--text-2); }
-    .inspector-meta { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
-
-    .map-panel {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
-      padding: 14px; box-shadow: var(--shadow); min-width: 0; overflow: hidden;
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 24px;
+      border-radius: 10px;
+      background: var(--text);
+      color: var(--bg);
+      font-size: 14.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      transition: opacity 0.15s ease, transform 0.15s ease;
     }
-    .module-map-svg { width: 100%; max-width: 100%; height: auto; display: block; user-select: none; }
-    .hex-ghost { fill: none; stroke: var(--hex-ghost); stroke-width: 1.2; stroke-dasharray: 4 4; }
-    .hex-cell { cursor: pointer; outline: none; }
-    .hex-bg {
-      fill: var(--hex-fill); stroke: var(--cell-accent); stroke-opacity: 0.42;
-      stroke-width: 1.8; stroke-linejoin: round;
-      transition: fill 0.16s ease, stroke-opacity 0.16s ease, stroke-width 0.16s ease;
-    }
-    .hex-inner { fill: none; stroke: var(--cell-accent); stroke-opacity: 0.16; stroke-width: 1.0; stroke-linejoin: round; }
-    .hex-cell:hover .hex-bg, .hex-cell:focus-visible .hex-bg, .hex-cell.is-active .hex-bg {
-      fill: var(--hex-hover); stroke-opacity: 0.96; stroke-width: 2.6;
-    }
-    .hex-cell.is-active .hex-inner { stroke-opacity: 0.36; }
-    .hex-title { font-size: 12.5px; font-weight: 700; fill: var(--text); }
-    .hex-sub { font-size: 10.5px; fill: var(--muted); }
-
-    .section { padding: 36px 0 0; }
-    .sec-head { margin-bottom: 18px; }
-    .sec-head h2 { margin: 0; font-size: 20px; letter-spacing: -0.015em; }
-
-    .repo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-    .repo-card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;
-      box-shadow: var(--shadow); transition: border-color 0.16s ease; min-width: 0;
-    }
-    .repo-card:hover, .repo-card.is-highlighted { border-color: var(--card-accent); }
-    .repo-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .repo-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
-    .repo-id > div { min-width: 0; }
-    .repo-id img { width: 48px; height: 48px; flex-shrink: 0; }
-    .repo-name { font-size: 16.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .repo-role { font-size: 12.5px; color: var(--muted); margin-top: 1px; }
-    .gh-btn {
-      font-family: var(--font-mono); font-size: 12px; font-weight: 600;
-      padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--surface-2); color: var(--text-2); white-space: nowrap;
+    .btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 11px 20px;
+      border-radius: 10px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface-card);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 550;
       transition: border-color 0.15s ease, color 0.15s ease;
     }
-    .gh-btn:hover { border-color: var(--card-accent); color: var(--text); }
-    .repo-desc { margin: 0; font-size: 13.5px; color: var(--text-2); }
-    .spec-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: auto; }
-    .spec {
-      font-size: 11.5px; padding: 3px 9px; border-radius: 6px;
-      background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+    .btn-secondary:hover { border-color: var(--c-moti); color: var(--c-moti); }
+
+    /* Ultra-light Interactive Inspector Whisper */
+    .inspector {
+      padding-top: 18px;
+      border-top: 1px solid var(--hairline);
+      max-width: 48ch;
+    }
+    .inspector-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 5px;
+    }
+    .inspector-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+    .inspector-link {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--c-moti);
+      white-space: nowrap;
+    }
+    .inspector-link:hover { text-decoration: underline; }
+    .inspector-desc {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--muted);
     }
 
-    .diagram-frame {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
-      padding: 14px; margin-bottom: 18px; box-shadow: var(--shadow);
+    /* Right Visual Stage — Floating Honeycomb over Dot-Grid + Radial Glow */
+    .matrix-stage {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px 0;
+      overflow: hidden;
     }
-    .diagram-frame img { width: 100%; height: auto; }
-    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
-    th, td { padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
-    tr:last-child td { border-bottom: none; }
-    th { background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-    .mod-cell { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; white-space: nowrap; }
+    .matrix-stage::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(var(--dot-grid) 1.15px, transparent 1.15px);
+      background-size: 22px 22px;
+      -webkit-mask-image: radial-gradient(ellipse 68% 68% at 50% 50%, #000 32%, transparent 80%);
+      mask-image: radial-gradient(ellipse 68% 68% at 50% 50%, #000 32%, transparent 80%);
+      pointer-events: none;
+    }
+    .matrix-stage::after {
+      content: "";
+      position: absolute;
+      width: 360px;
+      height: 360px;
+      border-radius: 50%;
+      background: radial-gradient(circle, var(--glow-1) 0%, var(--glow-2) 48%, transparent 72%);
+      pointer-events: none;
+    }
+    .module-map-svg {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 500px;
+      height: auto;
+      overflow: visible;
+    }
+    .hex-cell { cursor: pointer; outline: none; }
+    .hex-bg {
+      fill: var(--hex-fill);
+      stroke: var(--hex-stroke);
+      stroke-width: 1.3;
+      transition: stroke 0.18s ease, stroke-width 0.18s ease;
+      filter: drop-shadow(0 8px 18px rgba(15, 23, 42, 0.06));
+    }
+    [data-theme="dark"] .hex-bg {
+      filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.45));
+    }
+    .hex-cell.is-master .hex-bg,
+    .hex-cell.is-active .hex-bg,
+    .hex-cell:hover .hex-bg,
+    .hex-cell:focus-visible .hex-bg {
+      stroke: var(--cell-accent);
+      stroke-width: 2;
+    }
+    .hex-inner {
+      fill: none;
+      stroke: var(--cell-accent);
+      stroke-opacity: 0.22;
+      stroke-width: 1;
+    }
+    .hex-title {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 700;
+      fill: var(--text);
+      letter-spacing: -0.01em;
+    }
+    .hex-sub {
+      font-family: var(--font-sans);
+      font-size: 10.5px;
+      fill: var(--muted);
+    }
+
+    /* Section Spacing */
+    .section {
+      margin-top: 84px;
+    }
+    .sec-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 28px;
+    }
+    .sec-head h2 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 740;
+      letter-spacing: -0.024em;
+    }
+    .sec-sub {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* 6 Project Cards — Surface Depth, Zero Border Allergy, Zero Tag Boxes */
+    .repo-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .repo-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding: 26px 26px 22px;
+      border-radius: 16px;
+      background: var(--surface-card);
+      border: 1px solid var(--hairline);
+      box-shadow: var(--card-shadow);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+    .repo-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--card-shadow-hover);
+      border-color: color-mix(in srgb, var(--card-accent) 36%, var(--hairline));
+    }
+    .repo-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .repo-id {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      min-width: 0;
+    }
+    .repo-id img {
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+    }
+    .repo-name {
+      margin: 0;
+      font-size: 16.5px;
+      font-weight: 720;
+      letter-spacing: -0.018em;
+      line-height: 1.25;
+      color: var(--text);
+    }
+    .repo-role {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .repo-links {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+      padding-top: 2px;
+    }
+    .repo-link {
+      font-family: var(--font-mono);
+      font-size: 11.8px;
+      font-weight: 550;
+      color: var(--muted);
+      white-space: nowrap;
+      transition: color 0.15s ease;
+    }
+    .repo-link:hover { color: var(--card-accent); }
+    .repo-desc {
+      margin: 0;
+      font-size: 13.8px;
+      line-height: 1.68;
+      color: var(--text-2);
+      flex: 1;
+    }
+    .repo-cap {
+      padding-top: 14px;
+      border-top: 1px solid var(--hairline);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      letter-spacing: 0.01em;
+    }
+
+    /* Architecture Section — Clean Horizontal Pipeline + Compact Contract Strip */
+    .diagram-card {
+      padding: 20px;
+      border-radius: 18px;
+      background: var(--surface-card);
+      border: 1px solid var(--hairline);
+      box-shadow: var(--card-shadow);
+      margin-bottom: 24px;
+    }
+    .diagram-card img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 10px;
+    }
+    .contract-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px 28px;
+      padding: 22px 26px;
+      border-radius: 16px;
+      background: var(--surface-card);
+      border: 1px solid var(--hairline);
+      box-shadow: var(--card-shadow);
+    }
+    .contract-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .contract-flow {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--text);
+    }
+    .contract-desc {
+      font-size: 12.8px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
 
     footer {
-      margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--border);
-      display: flex; justify-content: space-between; align-items: center;
-      gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted);
+      margin-top: 84px;
+      padding-top: 24px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--muted);
     }
-    footer a { color: var(--c-moti); }
-    footer a:hover { text-decoration: underline; }
+    footer a:hover { color: var(--text); }
 
-    @media (max-width: 880px) {
-      .hero { grid-template-columns: 1fr; }
-      .hero h1 { font-size: 30px; }
-      .repo-grid { grid-template-columns: 1fr; }
+    @media (max-width: 960px) {
+      .hero { grid-template-columns: 1fr; padding: 48px 0 36px; gap: 32px; }
+      .repo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .contract-strip { grid-template-columns: 1fr; }
     }
-    @media (max-width: 520px) {
-      .wrap { padding: 20px 14px 48px; }
-      .topbar-inner { padding: 12px 14px; gap: 10px; }
-      .nav-right { gap: 10px; font-size: 12px; }
-      .nav-sep { display: none; }
-      .repo-card { padding: 15px 14px; }
-      .repo-head { flex-direction: column; align-items: flex-start; }
+
+    @media (max-width: 640px) {
+      .topbar-inner { padding: 11px 16px; }
+      .nav-hide-sm { display: none; }
+      .wrap { padding: 0 16px 64px; }
+      .hero { padding: 32px 0 28px; gap: 24px; }
+      .hero h1 { font-size: 34px; }
+      .hero-lead { font-size: 15px; margin-bottom: 24px; }
+      .section { margin-top: 56px; }
+      .repo-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+      .repo-card { padding: 20px; }
+      .diagram-card { padding: 12px; }
+      .contract-strip { padding: 18px; }
     }
   </style>
 </head>
 <body>
-  <nav class="topbar" aria-label="主导航">
+  <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand-lockup" href="#overview">
-        <img class="only-dark" src="assets/moti-dark.svg" alt="Motive Intelligence" />
-        <img class="only-light" src="assets/moti-light.svg" alt="Motive Intelligence" />
-        <span class="brand-title">Motive Intelligence</span>
-        <span class="brand-badge">MOTI</span>
+      <a class="brand" href="#">
+        <img class="only-light" src="assets/moti-light.svg" width="28" height="28" alt="Motive Intelligence" />
+        <img class="only-dark" src="assets/moti-dark.svg" width="28" height="28" alt="Motive Intelligence" />
+        <span>Motive Intelligence</span>
       </a>
-      <div class="nav-right">
-        <a href="#overview">概览</a>
-        <a href="#projects">项目</a>
-        <a href="#architecture">架构</a>
-        <span class="nav-sep">·</span>
-        <a href="../">精读站 ↗</a>
-        <button id="themeToggle" class="theme-btn" type="button" aria-label="切换明暗主题">Theme</button>
-      </div>
+      <nav class="nav" aria-label="主导航">
+        <a class="nav-hide-sm" href="#projects">核心项目</a>
+        <a class="nav-hide-sm" href="#architecture">系统架构</a>
+        <a class="nav-hide-sm" href="https://github.com/Liuwuhuo" target="_blank" rel="noopener">GitHub ↗</a>
+        <div class="nav-actions">
+          <a class="nav-pill" href="../">技术精读站 ↗</a>
+          <button id="themeToggle" class="theme-btn" type="button" aria-label="切换主题">Dark</button>
+        </div>
+      </nav>
     </div>
-  </nav>
+  </header>
 
-  <main id="overview" class="wrap">
+  <main class="wrap">
     <section class="hero">
       <div>
-        <div class="eyebrow">Motive Intelligence · Robotics Software Stack</div>
-        <h1>Motive Intelligence</h1>
+        <div class="eyebrow">Motive Intelligence · Robotics Stack</div>
+        <h1>面向通用机器人的<br /><span class="grad">运动智能</span>软件栈</h1>
         <p class="hero-lead">
-          面向通用机器人的运动智能软件栈，打通模型资产、动作数据、策略训练、底层控制、实机部署与科研知识沉淀。
+          打通物理模型资产、多源动作数据、强化学习训练、底层动力学控制、仿真与真机同构部署，以及持续沉淀的机器人科研知识底座。
         </p>
-        <div class="hero-pills">
-          <span class="pill">Assets &amp; Models</span>
-          <span class="pill">Motion &amp; Training</span>
-          <span class="pill">Control &amp; Deployment</span>
-          <span class="pill">Research Library</span>
+        <div class="cta-row">
+          <a class="btn-primary" href="#projects">查看核心项目 ↓</a>
+          <a class="btn-secondary" href="../">进入技术精读站 ↗</a>
         </div>
 
         <div id="cellInspector" class="inspector" aria-live="polite">
           <div class="inspector-top">
-            <div class="inspector-name">
-              <span id="insDot" class="color-dot" style="--dot-color: var(--c-moti)"></span>
-              <span id="insTitle">Motive Intelligence</span>
-            </div>
-            <a id="insLink" class="inspector-link" href="#projects">查看核心项目 ↓</a>
+            <span id="insTitle" class="inspector-name">Motive Intelligence · 全栈闭环</span>
+            <a id="insLink" class="inspector-link" href="#architecture">查看系统架构 ↓</a>
           </div>
           <p id="insDesc" class="inspector-desc">
-            悬停或点击右侧模块，查看对应项目的职责范围与仓库入口。
+            悬停或点击右侧六边形模块，快速定位对应子系统的职责边界与仓库入口。
           </p>
-          <div id="insMeta" class="inspector-meta">
-            MotiAssets → MotiForge → MotiLab → MotiCtrl → MotiDrive · RoboLibrary
-          </div>
         </div>
       </div>
 
-      <div class="map-panel">
-        <svg class="module-map-svg" viewBox="0 0 560 400" role="img" aria-label="Motive Intelligence 模块关系图">
-  <g class="ghost-layer">
-    <polygon class="hex-ghost" points="100.00,34.08 153.69,65.08 153.69,127.08 100.00,158.08 46.31,127.08 46.31,65.08" />
-    <polygon class="hex-ghost" points="460.00,34.08 513.69,65.08 513.69,127.08 460.00,158.08 406.31,127.08 406.31,65.08" />
-    <polygon class="hex-ghost" points="100.00,241.92 153.69,272.92 153.69,334.92 100.00,365.92 46.31,334.92 46.31,272.92" />
-    <polygon class="hex-ghost" points="460.00,241.92 513.69,272.92 513.69,334.92 460.00,365.92 406.31,334.92 406.31,272.92" />
-    <polygon class="hex-ghost" points="40.00,138.00 93.69,169.00 93.69,231.00 40.00,262.00 -13.69,231.00 -13.69,169.00" />
-    <polygon class="hex-ghost" points="520.00,138.00 573.69,169.00 573.69,231.00 520.00,262.00 466.31,231.00 466.31,169.00" />
-  </g>
-  <g class="cells-layer">
-    <g class="hex-cell is-master is-active" data-cell="moti" tabindex="0" role="button" aria-label="Motive Intelligence" transform="translate(280.00 200.00)" style="--cell-accent: var(--c-moti)">
-      <polygon class="hex-bg" points="0.00,-62.00 53.69,-31.00 53.69,31.00 0.00,62.00 -53.69,31.00 -53.69,-31.00" />
-      <polygon class="hex-inner" points="0.00,-54.50 47.20,-27.25 47.20,27.25 0.00,54.50 -47.20,27.25 -47.20,-27.25" />
-      <g transform="translate(0 -18) scale(0.42) translate(-64 -64)"><path d="M 27 93 L 33.5 36 L 44.5 36 L 56.5 58.5 L 52.5 70.5 L 41 50.5 L 38 93 Z" fill="var(--c-moti)" /><path d="M 101 93 L 94.5 36 L 83.5 36 L 71.5 58.5 L 75.5 70.5 L 87 50.5 L 90 93 Z" fill="var(--c-moti)" /><polygon points="64,29 71.5,37.5 64,46 56.5,37.5" fill="var(--hex-core)" /><rect x="60.5" y="54" width="7" height="39" rx="3.5" fill="var(--hex-core)" /></g>
-      <text class="hex-title" x="0" y="16" text-anchor="middle">Motive</text>
-      <text class="hex-sub" x="0" y="33" text-anchor="middle">Intelligence</text>
-    </g>
-    <g class="hex-cell" data-cell="motiassets" tabindex="0" role="button" aria-label="MotiAssets 资产底座" transform="translate(220.00 96.08)" style="--cell-accent: var(--c-assets)">
-      <polygon class="hex-bg" points="0.00,-62.00 53.69,-31.00 53.69,31.00 0.00,62.00 -53.69,31.00 -53.69,-31.00" />
-      <polygon class="hex-inner" points="0.00,-54.50 47.20,-27.25 47.20,27.25 0.00,54.50 -47.20,27.25 -47.20,-27.25" />
-      <g transform="translate(0 -18) scale(0.40) translate(-64 -64)"><polygon points="64,32 91.7,48 91.7,80 64,96 36.3,80 36.3,48" fill="none" stroke="var(--c-assets)" stroke-width="4.6" stroke-linejoin="round" /><path d="M 36.3 48 L 64 64 L 91.7 48 M 64 64 L 64 96" fill="none" stroke="var(--c-assets)" stroke-width="3.5" stroke-linecap="round" /><polygon points="64,55 73,64 64,73 55,64" fill="var(--hex-core)" /></g>
-      <text class="hex-title" x="0" y="16" text-anchor="middle">MotiAssets</text>
-      <text class="hex-sub" x="0" y="33" text-anchor="middle">资产底座</text>
-    </g>
-    <g class="hex-cell" data-cell="motiforge" tabindex="0" role="button" aria-label="MotiForge 动作工坊" transform="translate(340.00 96.08)" style="--cell-accent: var(--c-forge)">
-      <polygon class="hex-bg" points="0.00,-62.00 53.69,-31.00 53.69,31.00 0.00,62.00 -53.69,31.00 -53.69,-31.00" />
-      <polygon class="hex-inner" points="0.00,-54.50 47.20,-27.25 47.20,27.25 0.00,54.50 -47.20,27.25 -47.20,-27.25" />
-      <g transform="translate(0 -18) scale(0.40) translate(-64 -64)"><path d="M 32 82 C 40 40, 64 31, 96 46" fill="none" stroke="var(--c-forge)" stroke-width="4.8" stroke-linecap="round" /><polyline points="32,82 52,53 74,67 96,46" fill="none" stroke="var(--hex-core)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" /><circle cx="32" cy="82" r="5.6" fill="var(--c-forge)" /><polygon points="96,37 105,46 96,55 87,46" fill="var(--c-forge)" /></g>
-      <text class="hex-title" x="0" y="16" text-anchor="middle">MotiForge</text>
-      <text class="hex-sub" x="0" y="33" text-anchor="middle">动作工坊</text>
-    </g>
-    <g class="hex-cell" data-cell="motilab" tabindex="0" role="button" aria-label="MotiLab 训练平台" transform="translate(400.00 200.00)" style="--cell-accent: var(--c-lab)">
-      <polygon class="hex-bg" points="0.00,-62.00 53.69,-31.00 53.69,31.00 0.00,62.00 -53.69,31.00 -53.69,-31.00" />
-      <polygon class="hex-inner" points="0.00,-54.50 47.20,-27.25 47.20,27.25 0.00,54.50 -47.20,27.25 -47.20,-27.25" />
-      <g transform="translate(0 -18) scale(0.40) translate(-64 -64)"><polygon points="64,30 96,64 64,98 32,64" fill="none" stroke="var(--c-lab)" stroke-width="4.6" stroke-linejoin="round" /><path d="M 41 69 Q 52 46, 64 64 T 87 59" fill="none" stroke="var(--hex-core)" stroke-width="3.8" stroke-linecap="round" /><polygon points="64,55 73,64 64,73 55,64" fill="var(--hex-core)" /></g>
-      <text class="hex-title" x="0" y="16" text-anchor="middle">MotiLab</text>
-      <text class="hex-sub" x="0" y="33" text-anchor="middle">训练平台</text>
-    </g>
-    <g class="hex-cell" data-cell="motictrl" tabindex="0" role="button" aria-label="MotiCtrl 控制内核" transform="translate(340.00 303.92)" style="--cell-accent: var(--c-ctrl)">
-      <polygon class="hex-bg" points="0.00,-62.00 53.69,-31.00 53.69,31.00 0.00,62.00 -53.69,31.00 -53.69,-31.00" />
-      <polygon class="hex-inner" points="0.00,-54.50 47.20,-27.25 47.20,27.25 0.00,54.50 -47.20,27.25 -47.20,-27.25" />
-      <g transform="translate(0 -18) scale(0.40) translate(-64 -64)"><path d="M 40.7 40.7 A 33 33 0 0 1 87.3 40.7" fill="none" stroke="var(--c-ctrl)" stroke-width="5.0" stroke-linecap="round" /><path d="M 87.3 87.3 A 33 33 0 0 1 40.7 87.3" fill="none" stroke="var(--c-ctrl)" stroke-width="5.0" stroke-linecap="round" /><line x1="30" y1="64" x2="48" y2="64" stroke="var(--hex-core)" stroke-width="4.0" stroke-linecap="round" /><line x1="80" y1="64" x2="98" y2="64" stroke="var(--hex-core)" stroke-width="4.0" stroke-linecap="round" /><line x1="64" y1="30" x2="64" y2="48" stroke="var(--hex-core)" stroke-width="4.0" stroke-linecap="round" /><line x1="64" y1="80" x2="64" y2="98" stroke="var(--hex-core)" stroke-width="4.0" stroke-linecap="round" /><polygon points="64,55 73,64 64,73 55,64" fill="var(--hex-core)" /></g>
-      <text class="hex-title" x="0" y="16" text-anchor="middle">MotiCtrl</text>
-      <text class="hex-sub" x="0" y="33" text-anchor="middle">控制内核</text>
-    </g>
-    <g class="hex-cell" data-cell="motidrive" tabindex="0" role="button" aria-label="MotiDrive 部署框架" transform="translate(220.00 303.92)" style="--cell-accent: var(--c-drive)">
-      <polygon class="hex-bg" points="0.00,-62.00 53.69,-31.00 53.69,31.00 0.00,62.00 -53.69,31.00 -53.69,-31.00" />
-      <polygon class="hex-inner" points="0.00,-54.50 47.20,-27.25 47.20,27.25 0.00,54.50 -47.20,27.25 -47.20,-27.25" />
-      <g transform="translate(0 -18) scale(0.40) translate(-64 -64)"><polyline points="34,42 56,64 34,86" fill="none" stroke="var(--c-drive)" stroke-opacity="0.65" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" /><polyline points="53,38 79,64 53,90" fill="none" stroke="var(--c-drive)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" /><line x1="79" y1="64" x2="94" y2="64" stroke="var(--hex-core)" stroke-width="4.2" stroke-linecap="round" /><polygon points="97,55 106,64 97,73 88,64" fill="var(--hex-core)" /></g>
-      <text class="hex-title" x="0" y="16" text-anchor="middle">MotiDrive</text>
-      <text class="hex-sub" x="0" y="33" text-anchor="middle">部署框架</text>
-    </g>
-    <g class="hex-cell" data-cell="robolibrary" tabindex="0" role="button" aria-label="RoboLibrary 知识底座" transform="translate(160.00 200.00)" style="--cell-accent: var(--c-library)">
-      <polygon class="hex-bg" points="0.00,-62.00 53.69,-31.00 53.69,31.00 0.00,62.00 -53.69,31.00 -53.69,-31.00" />
-      <polygon class="hex-inner" points="0.00,-54.50 47.20,-27.25 47.20,27.25 0.00,54.50 -47.20,27.25 -47.20,-27.25" />
-      <g transform="translate(0 -18) scale(0.40) translate(-64 -64)"><path d="M 32 45 L 58 51 L 58 88 L 32 82 Z" fill="none" stroke="var(--c-library)" stroke-width="4.6" stroke-linejoin="round" /><path d="M 96 45 L 70 51 L 70 88 L 96 82 Z" fill="none" stroke="var(--c-library)" stroke-width="4.6" stroke-linejoin="round" /><line x1="64" y1="53" x2="64" y2="91" stroke="var(--hex-core)" stroke-width="3.8" stroke-linecap="round" /><polygon points="64,30 72,39 64,48 56,39" fill="var(--hex-core)" /></g>
-      <text class="hex-title" x="0" y="16" text-anchor="middle">RoboLibrary</text>
-      <text class="hex-sub" x="0" y="33" text-anchor="middle">知识底座</text>
-    </g>
-  </g>
-</svg>
+      <div class="matrix-stage">
+        <svg class="module-map-svg" viewBox="86 24 388 352" role="img" aria-label="Motive Intelligence 模块关系图">
+          <g class="hex-cell is-master is-active" data-cell="moti" tabindex="0" role="button" aria-label="Motive Intelligence" transform="translate(280 200)" style="--cell-accent: var(--c-moti)">
+            <polygon class="hex-bg" points="0,-58 50.23,-29 50.23,29 0,58 -50.23,29 -50.23,-29" />
+            <polygon class="hex-inner" points="0,-51 44.17,-25.5 44.17,25.5 0,51 -44.17,25.5 -44.17,-25.5" />
+            <g transform="translate(0 -16) scale(0.38) translate(-64 -64)"><path d="M 27 93 L 33.5 36 L 44.5 36 L 56.5 58.5 L 52.5 70.5 L 41 50.5 L 38 93 Z" fill="var(--c-moti)" /><path d="M 101 93 L 94.5 36 L 83.5 36 L 71.5 58.5 L 75.5 70.5 L 87 50.5 L 90 93 Z" fill="var(--c-moti)" /><polygon points="64,29 71.5,37.5 64,46 56.5,37.5" fill="var(--hex-core)" /><rect x="60.5" y="54" width="7" height="39" rx="3.5" fill="var(--hex-core)" /></g>
+            <text class="hex-title" x="0" y="15" text-anchor="middle">Motive</text>
+            <text class="hex-sub" x="0" y="31" text-anchor="middle">Intelligence</text>
+          </g>
+          <g class="hex-cell" data-cell="motiassets" tabindex="0" role="button" aria-label="MotiAssets 资产底座" transform="translate(224 102)" style="--cell-accent: var(--c-assets)">
+            <polygon class="hex-bg" points="0,-58 50.23,-29 50.23,29 0,58 -50.23,29 -50.23,-29" />
+            <polygon class="hex-inner" points="0,-51 44.17,-25.5 44.17,25.5 0,51 -44.17,25.5 -44.17,-25.5" />
+            <g transform="translate(0 -16) scale(0.36) translate(-64 -64)"><polygon points="64,32 91.7,48 91.7,80 64,96 36.3,80 36.3,48" fill="none" stroke="var(--c-assets)" stroke-width="4.6" stroke-linejoin="round" /><path d="M 36.3 48 L 64 64 L 91.7 48 M 64 64 L 64 96" fill="none" stroke="var(--c-assets)" stroke-width="3.5" stroke-linecap="round" /><polygon points="64,55 73,64 64,73 55,64" fill="var(--hex-core)" /></g>
+            <text class="hex-title" x="0" y="15" text-anchor="middle">MotiAssets</text>
+            <text class="hex-sub" x="0" y="31" text-anchor="middle">资产底座</text>
+          </g>
+          <g class="hex-cell" data-cell="motiforge" tabindex="0" role="button" aria-label="MotiForge 动作工坊" transform="translate(336 102)" style="--cell-accent: var(--c-forge)">
+            <polygon class="hex-bg" points="0,-58 50.23,-29 50.23,29 0,58 -50.23,29 -50.23,-29" />
+            <polygon class="hex-inner" points="0,-51 44.17,-25.5 44.17,25.5 0,51 -44.17,25.5 -44.17,-25.5" />
+            <g transform="translate(0 -16) scale(0.36) translate(-64 -64)"><path d="M 32 82 C 40 40, 64 31, 96 46" fill="none" stroke="var(--c-forge)" stroke-width="4.8" stroke-linecap="round" /><polyline points="32,82 52,53 74,67 96,46" fill="none" stroke="var(--hex-core)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" /><circle cx="32" cy="82" r="5.6" fill="var(--c-forge)" /></g>
+            <text class="hex-title" x="0" y="15" text-anchor="middle">MotiForge</text>
+            <text class="hex-sub" x="0" y="31" text-anchor="middle">动作工坊</text>
+          </g>
+          <g class="hex-cell" data-cell="motilab" tabindex="0" role="button" aria-label="MotiLab 训练平台" transform="translate(392 200)" style="--cell-accent: var(--c-lab)">
+            <polygon class="hex-bg" points="0,-58 50.23,-29 50.23,29 0,58 -50.23,29 -50.23,-29" />
+            <polygon class="hex-inner" points="0,-51 44.17,-25.5 44.17,25.5 0,51 -44.17,25.5 -44.17,-25.5" />
+            <g transform="translate(0 -16) scale(0.36) translate(-64 -64)"><polygon points="64,30 96,64 64,98 32,64" fill="none" stroke="var(--c-lab)" stroke-width="4.6" stroke-linejoin="round" /><path d="M 41 69 Q 52 46, 64 64 T 87 59" fill="none" stroke="var(--hex-core)" stroke-width="3.8" stroke-linecap="round" /></g>
+            <text class="hex-title" x="0" y="15" text-anchor="middle">MotiLab</text>
+            <text class="hex-sub" x="0" y="31" text-anchor="middle">训练平台</text>
+          </g>
+          <g class="hex-cell" data-cell="motictrl" tabindex="0" role="button" aria-label="MotiCtrl 控制内核" transform="translate(336 298)" style="--cell-accent: var(--c-ctrl)">
+            <polygon class="hex-bg" points="0,-58 50.23,-29 50.23,29 0,58 -50.23,29 -50.23,-29" />
+            <polygon class="hex-inner" points="0,-51 44.17,-25.5 44.17,25.5 0,51 -44.17,25.5 -44.17,-25.5" />
+            <g transform="translate(0 -16) scale(0.36) translate(-64 -64)"><path d="M 40.7 40.7 A 33 33 0 0 1 87.3 40.7" fill="none" stroke="var(--c-ctrl)" stroke-width="5.0" stroke-linecap="round" /><path d="M 87.3 87.3 A 33 33 0 0 1 40.7 87.3" fill="none" stroke="var(--c-ctrl)" stroke-width="5.0" stroke-linecap="round" /><polygon points="64,55 73,64 64,73 55,64" fill="var(--hex-core)" /></g>
+            <text class="hex-title" x="0" y="15" text-anchor="middle">MotiCtrl</text>
+            <text class="hex-sub" x="0" y="31" text-anchor="middle">控制内核</text>
+          </g>
+          <g class="hex-cell" data-cell="motidrive" tabindex="0" role="button" aria-label="MotiDrive 部署框架" transform="translate(224 298)" style="--cell-accent: var(--c-drive)">
+            <polygon class="hex-bg" points="0,-58 50.23,-29 50.23,29 0,58 -50.23,29 -50.23,-29" />
+            <polygon class="hex-inner" points="0,-51 44.17,-25.5 44.17,25.5 0,51 -44.17,25.5 -44.17,-25.5" />
+            <g transform="translate(0 -16) scale(0.36) translate(-64 -64)"><polyline points="34,42 56,64 34,86" fill="none" stroke="var(--c-drive)" stroke-opacity="0.65" stroke-width="4.8" stroke-linecap="round" /><polyline points="53,38 79,64 53,90" fill="none" stroke="var(--c-drive)" stroke-width="5.2" stroke-linecap="round" /><polygon points="97,55 106,64 97,73 88,64" fill="var(--hex-core)" /></g>
+            <text class="hex-title" x="0" y="15" text-anchor="middle">MotiDrive</text>
+            <text class="hex-sub" x="0" y="31" text-anchor="middle">部署框架</text>
+          </g>
+          <g class="hex-cell" data-cell="robolibrary" tabindex="0" role="button" aria-label="RoboLibrary 知识底座" transform="translate(168 200)" style="--cell-accent: var(--c-library)">
+            <polygon class="hex-bg" points="0,-58 50.23,-29 50.23,29 0,58 -50.23,29 -50.23,-29" />
+            <polygon class="hex-inner" points="0,-51 44.17,-25.5 44.17,25.5 0,51 -44.17,25.5 -44.17,-25.5" />
+            <g transform="translate(0 -16) scale(0.36) translate(-64 -64)"><path d="M 32 45 L 58 51 L 58 88 L 32 82 Z" fill="none" stroke="var(--c-library)" stroke-width="4.6" stroke-linejoin="round" /><path d="M 96 45 L 70 51 L 70 88 L 96 82 Z" fill="none" stroke="var(--c-library)" stroke-width="4.6" stroke-linejoin="round" /><line x1="64" y1="53" x2="64" y2="91" stroke="var(--hex-core)" stroke-width="3.8" stroke-linecap="round" /><polygon points="64,30 72,39 64,48 56,39" fill="var(--hex-core)" /></g>
+            <text class="hex-title" x="0" y="15" text-anchor="middle">RoboLibrary</text>
+            <text class="hex-sub" x="0" y="31" text-anchor="middle">知识底座</text>
+          </g>
+        </svg>
       </div>
     </section>
 
     <section id="projects" class="section">
       <div class="sec-head">
         <h2>核心项目</h2>
+        <span class="sec-sub">覆盖物理建模、动作数据、强化学习、底层控制、真机部署与知识沉淀</span>
       </div>
 
       <div class="repo-grid">
@@ -361,20 +655,18 @@
               <img class="only-dark" src="assets/motiassets-dark.svg" alt="MotiAssets" />
               <img class="only-light" src="assets/motiassets-light.svg" alt="MotiAssets" />
               <div>
-                <div class="repo-name"><span class="color-dot" style="--dot-color: var(--c-assets)"></span>MotiAssets</div>
+                <h3 class="repo-name">MotiAssets</h3>
                 <div class="repo-role">机器人模型与资产底座</div>
               </div>
             </div>
-            <a class="gh-btn" href="https://github.com/Liuwuhuo/MotiAssets" target="_blank" rel="noopener">GitHub ↗</a>
+            <div class="repo-links">
+              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiAssets" target="_blank" rel="noopener">GitHub ↗</a>
+            </div>
           </div>
           <p class="repo-desc">
             集中维护多形态机器人的物理模型、几何资源与注册规范，通过一致性校验为仿真、训练与真机提供统一的底层建模基准。
           </p>
-          <div class="spec-row">
-            <span class="spec">模型资产</span>
-            <span class="spec">物理与几何校验</span>
-            <span class="spec">统一注册</span>
-          </div>
+          <div class="repo-cap">模型资产 · 物理与几何校验 · 统一注册</div>
         </article>
 
         <article id="card-motiforge" class="repo-card" style="--card-accent: var(--c-forge)">
@@ -383,20 +675,18 @@
               <img class="only-dark" src="assets/motiforge-dark.svg" alt="MotiForge" />
               <img class="only-light" src="assets/motiforge-light.svg" alt="MotiForge" />
               <div>
-                <div class="repo-name"><span class="color-dot" style="--dot-color: var(--c-forge)"></span>MotiForge</div>
+                <h3 class="repo-name">MotiForge</h3>
                 <div class="repo-role">多源动作数据生产工坊</div>
               </div>
             </div>
-            <a class="gh-btn" href="https://github.com/Liuwuhuo/MotiForge" target="_blank" rel="noopener">GitHub ↗</a>
+            <div class="repo-links">
+              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiForge" target="_blank" rel="noopener">GitHub ↗</a>
+            </div>
           </div>
           <p class="repo-desc">
-            面向视频、动捕与多源示范的动作生产管线，涵盖运动重定向、质量评估、后修优化与可视化工具，产出面向不同构型的机器人轨迹数据集。
+            面向视频、动捕与多源示范的动作生产管线，涵盖运动重定向、质量评估、后修优化与可视化工具，产出跨构型轨迹数据集。
           </p>
-          <div class="spec-row">
-            <span class="spec">多源动作感知</span>
-            <span class="spec">运动重定向</span>
-            <span class="spec">质量评估与生产</span>
-          </div>
+          <div class="repo-cap">多源动作感知 · 运动重定向 · 质量评估</div>
         </article>
 
         <article id="card-motilab" class="repo-card" style="--card-accent: var(--c-lab)">
@@ -405,20 +695,18 @@
               <img class="only-dark" src="assets/motilab-dark.svg" alt="MotiLab" />
               <img class="only-light" src="assets/motilab-light.svg" alt="MotiLab" />
               <div>
-                <div class="repo-name"><span class="color-dot" style="--dot-color: var(--c-lab)"></span>MotiLab</div>
-                <div class="repo-role">机器人强化学习与策略训练平台</div>
+                <h3 class="repo-name">MotiLab</h3>
+                <div class="repo-role">强化学习与策略训练平台</div>
               </div>
             </div>
-            <a class="gh-btn" href="https://github.com/Liuwuhuo/MotiLab" target="_blank" rel="noopener">GitHub ↗</a>
+            <div class="repo-links">
+              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiLab" target="_blank" rel="noopener">GitHub ↗</a>
+            </div>
           </div>
           <p class="repo-desc">
             面向机器人运动控制与具身策略的仿真训练与实验平台，支撑多形态机器人与多样化任务的算法迭代、性能评测及模型导出。
           </p>
-          <div class="spec-row">
-            <span class="spec">强化学习训练</span>
-            <span class="spec">仿真实验与评测</span>
-            <span class="spec">策略导出</span>
-          </div>
+          <div class="repo-cap">强化学习训练 · 仿真评测 · 策略导出</div>
         </article>
 
         <article id="card-motictrl" class="repo-card" style="--card-accent: var(--c-ctrl)">
@@ -427,20 +715,18 @@
               <img class="only-dark" src="assets/motictrl-dark.svg" alt="MotiCtrl" />
               <img class="only-light" src="assets/motictrl-light.svg" alt="MotiCtrl" />
               <div>
-                <div class="repo-name"><span class="color-dot" style="--dot-color: var(--c-ctrl)"></span>MotiCtrl</div>
-                <div class="repo-role">通用机器人控制与遥操作内核</div>
+                <h3 class="repo-name">MotiCtrl</h3>
+                <div class="repo-role">底层控制与遥操作内核</div>
               </div>
             </div>
-            <a class="gh-btn" href="https://github.com/Liuwuhuo/MotiCtrl" target="_blank" rel="noopener">GitHub ↗</a>
+            <div class="repo-links">
+              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiCtrl" target="_blank" rel="noopener">GitHub ↗</a>
+            </div>
           </div>
           <p class="repo-desc">
-            模块化、低耦合的机器人底层控制内核，集成动力学求解、安全约束、系统辨识与实时遥操作工具链，可按需嵌入仿真与实机系统。
+            模块化、低耦合的机器人底层控制内核，集成动力学求解、安全约束、系统辨识与实时遥操作工具链，可按需嵌入仿真与实机。
           </p>
-          <div class="spec-row">
-            <span class="spec">底层控制与动力学</span>
-            <span class="spec">安全约束与辨识</span>
-            <span class="spec">实时遥操作</span>
-          </div>
+          <div class="repo-cap">底层动力学 · 安全约束与辨识 · 实时遥操作</div>
         </article>
 
         <article id="card-motidrive" class="repo-card" style="--card-accent: var(--c-drive)">
@@ -449,20 +735,18 @@
               <img class="only-dark" src="assets/motidrive-dark.svg" alt="MotiDrive" />
               <img class="only-light" src="assets/motidrive-light.svg" alt="MotiDrive" />
               <div>
-                <div class="repo-name"><span class="color-dot" style="--dot-color: var(--c-drive)"></span>MotiDrive</div>
-                <div class="repo-role">仿真与真机统一部署运行框架</div>
+                <h3 class="repo-name">MotiDrive</h3>
+                <div class="repo-role">仿真与真机统一部署框架</div>
               </div>
             </div>
-            <a class="gh-btn" href="https://github.com/Liuwuhuo/MotiDrive" target="_blank" rel="noopener">GitHub ↗</a>
+            <div class="repo-links">
+              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiDrive" target="_blank" rel="noopener">GitHub ↗</a>
+            </div>
           </div>
           <p class="repo-desc">
             贯通仿真验证与真机运行的统一部署框架，封装策略调度、底层通信、多源输入仲裁与异常保护，支撑多机型稳定运行。
           </p>
-          <div class="spec-row">
-            <span class="spec">策略部署与运行</span>
-            <span class="spec">仿真实机同构</span>
-            <span class="spec">通信与安全保护</span>
-          </div>
+          <div class="repo-cap">策略运行时 · 仿真实机同构 · 通信与安全仲裁</div>
         </article>
 
         <article id="card-robolibrary" class="repo-card" style="--card-accent: var(--c-library)">
@@ -471,23 +755,19 @@
               <img class="only-dark" src="assets/robolibrary-dark.svg" alt="RoboLibrary" />
               <img class="only-light" src="assets/robolibrary-light.svg" alt="RoboLibrary" />
               <div>
-                <div class="repo-name"><span class="color-dot" style="--dot-color: var(--c-library)"></span>RoboLibrary</div>
-                <div class="repo-role">科研文献与工程知识底座</div>
+                <h3 class="repo-name">RoboLibrary</h3>
+                <div class="repo-role">科研文献与知识底座</div>
               </div>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0;">
-              <a class="gh-btn" href="../">精读站 ↗</a>
-              <a class="gh-btn" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">GitHub ↗</a>
+            <div class="repo-links">
+              <a class="repo-link" href="../">精读站 ↗</a>
+              <a class="repo-link" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">GitHub ↗</a>
             </div>
           </div>
           <p class="repo-desc">
-            机器人领域论文、社区动态与工程经验的采集索引与提炼工作台，与公开精读站联动，持续沉淀技术路线调研与实战排障笔记。
+            机器人领域论文雷达、社区动态与工程排障的统一知识工作台，与公开精读站双向联动，持续沉淀技术路线调研与实战复盘。
           </p>
-          <div class="spec-row">
-            <span class="spec">论文与技术精读</span>
-            <span class="spec">前沿情报追踪</span>
-            <span class="spec">工程知识沉淀</span>
-          </div>
+          <div class="repo-cap">论文与技术精读 · 前沿情报追踪 · 工程知识沉淀</div>
         </article>
       </div>
     </section>
@@ -495,55 +775,27 @@
     <section id="architecture" class="section">
       <div class="sec-head">
         <h2>系统架构</h2>
+        <span class="sec-sub">从底层模型基准到真机闭环运行的水平数据流</span>
       </div>
 
-      <div class="diagram-frame">
+      <div class="diagram-card">
         <img class="only-dark" src="assets/motive-ecosystem-dark.svg" alt="Motive Intelligence System Architecture (Dark)" />
         <img class="only-light" src="assets/motive-ecosystem-light.svg" alt="Motive Intelligence System Architecture (Light)" />
       </div>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>模块</th>
-              <th>核心能力</th>
-              <th>上下游衔接</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><span class="mod-cell"><span class="color-dot" style="--dot-color: var(--c-assets)"></span>MotiAssets</span></td>
-              <td>机器人模型描述、物理属性维护与一致性校验基准</td>
-              <td>为动作、训练、控制与部署提供统一的底层机器人模型定义</td>
-            </tr>
-            <tr>
-              <td><span class="mod-cell"><span class="color-dot" style="--dot-color: var(--c-forge)"></span>MotiForge</span></td>
-              <td>多源动作感知、运动重定向、质量评估与轨迹数据集生产</td>
-              <td>读取 MotiAssets 模型，向 MotiLab、MotiCtrl 与 MotiDrive 供给参考轨迹</td>
-            </tr>
-            <tr>
-              <td><span class="mod-cell"><span class="color-dot" style="--dot-color: var(--c-lab)"></span>MotiLab</span></td>
-              <td>大规模仿真训练、算法实验、性能评测与可部署模型导出</td>
-              <td>结合模型资产与动作数据产出控制策略，交付 MotiDrive 运行</td>
-            </tr>
-            <tr>
-              <td><span class="mod-cell"><span class="color-dot" style="--dot-color: var(--c-ctrl)"></span>MotiCtrl</span></td>
-              <td>底层动力学控制、安全约束、系统辨识与实时遥操作</td>
-              <td>可独立运行，也可作为控制内核或实时遥操参考流接入 MotiDrive</td>
-            </tr>
-            <tr>
-              <td><span class="mod-cell"><span class="color-dot" style="--dot-color: var(--c-drive)"></span>MotiDrive</span></td>
-              <td>策略运行时调度、底层通信、多源输入仲裁与状态安全保护</td>
-              <td>承接 MotiLab 策略与 MotiCtrl 遥操/控制指令，打通仿真与真机</td>
-            </tr>
-            <tr>
-              <td><span class="mod-cell"><span class="color-dot" style="--dot-color: var(--c-library)"></span>RoboLibrary</span></td>
-              <td>前沿论文索引、社区情报追踪、技术精读与工程经验沉淀</td>
-              <td>与公开精读站联动，为全栈技术选型与排障复盘提供持续支撑</td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="contract-strip">
+        <div class="contract-item">
+          <span class="contract-flow">MotiAssets → Forge / Lab / Drive</span>
+          <span class="contract-desc">单一校验后的 URDF/MJCF 与关节注册表贯穿全栈，消除仿真与真机建模漂移。</span>
+        </div>
+        <div class="contract-item">
+          <span class="contract-flow">MotiForge → Lab / Ctrl</span>
+          <span class="contract-desc">多源示范经重定向与质量过滤输出标准参考轨迹，分别喂给策略训练与跟踪控制。</span>
+        </div>
+        <div class="contract-item">
+          <span class="contract-flow">Lab + Ctrl → MotiDrive</span>
+          <span class="contract-desc">导出的控制策略与底层遥操/安全约束在统一运行时仲裁，实现仿真与真机同构切换。</span>
+        </div>
       </div>
     </section>
 
@@ -551,7 +803,7 @@
       <div><strong>Motive Intelligence</strong> · Robotics Software Stack</div>
       <div>
         <a href="https://github.com/Liuwuhuo" target="_blank" rel="noopener">github.com/Liuwuhuo</a> ·
-        <a href="../">Liuwuhuo.github.io</a>
+        <a href="../">技术精读站</a>
       </div>
     </footer>
   </main>
@@ -561,129 +813,94 @@
       var root = document.documentElement;
       var btn = document.getElementById("themeToggle");
       function syncBtn() {
-        var dark = root.getAttribute("data-theme") === "dark";
-        btn.textContent = dark ? "Light" : "Dark";
+        btn.textContent = root.getAttribute("data-theme") === "dark" ? "Light" : "Dark";
       }
       syncBtn();
       btn.addEventListener("click", function () {
         var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
         root.setAttribute("data-theme", next);
-        localStorage.setItem("theme", next);
+        try { localStorage.setItem("theme", next); } catch (e) {}
         syncBtn();
+      });
+      window.addEventListener("storage", function (e) {
+        if (e.key === "theme" && (e.newValue === "light" || e.newValue === "dark")) {
+          root.setAttribute("data-theme", e.newValue);
+          syncBtn();
+        }
       });
 
       var DATA = {
         moti: {
-          title: "Motive Intelligence",
-          desc: "面向通用机器人的运动智能软件栈，打通模型资产、动作数据、策略训练、底层控制、实机部署与科研知识沉淀。",
-          meta: "MotiAssets → MotiForge → MotiLab → MotiCtrl → MotiDrive · RoboLibrary",
-          href: "#projects",
-          linkText: "查看核心项目 ↓",
-          accent: "var(--c-moti)",
-          external: false
+          title: "Motive Intelligence · 全栈闭环",
+          desc: "打通物理模型、动作数据、强化学习训练、底层控制、仿真真机同构部署与科研知识沉淀。",
+          href: "#architecture",
+          linkText: "查看系统架构 ↓"
         },
         motiassets: {
-          title: "MotiAssets · 资产底座",
-          desc: "集中维护多形态机器人的物理模型、几何资源与注册规范，为仿真、训练与真机提供统一的底层建模基准。",
-          meta: "模型资产 · 物理与几何校验 · 统一注册",
-          href: "https://github.com/Liuwuhuo/MotiAssets",
-          linkText: "打开 MotiAssets ↗",
-          accent: "var(--c-assets)",
-          external: true
+          title: "MotiAssets · 机器人模型与资产底座",
+          desc: "集中维护多形态机器人物理模型、几何资源与一致性校验，作为全栈底层建模基准。",
+          href: "#card-motiassets",
+          linkText: "定位项目卡片 ↓"
         },
         motiforge: {
-          title: "MotiForge · 动作工坊",
-          desc: "面向视频、动捕与多源示范的动作生产管线，涵盖运动重定向、质量评估、后修优化与可视化工具。",
-          meta: "多源动作感知 · 运动重定向 · 质量评估与生产",
-          href: "https://github.com/Liuwuhuo/MotiForge",
-          linkText: "打开 MotiForge ↗",
-          accent: "var(--c-forge)",
-          external: true
+          title: "MotiForge · 多源动作数据生产工坊",
+          desc: "覆盖视频与动捕感知、运动重定向、质量评估与后修优化，生产跨构型轨迹数据集。",
+          href: "#card-motiforge",
+          linkText: "定位项目卡片 ↓"
         },
         motilab: {
-          title: "MotiLab · 训练平台",
-          desc: "面向机器人运动控制与具身策略的仿真训练与实验平台，支撑多形态机器人与多样化任务的算法迭代及模型导出。",
-          meta: "强化学习训练 · 仿真实验与评测 · 策略导出",
-          href: "https://github.com/Liuwuhuo/MotiLab",
-          linkText: "打开 MotiLab ↗",
-          accent: "var(--c-lab)",
-          external: true
+          title: "MotiLab · 强化学习与策略训练平台",
+          desc: "面向多形态机器人与多样化任务的大规模仿真训练、实验评测与策略导出平台。",
+          href: "#card-motilab",
+          linkText: "定位项目卡片 ↓"
         },
         motictrl: {
-          title: "MotiCtrl · 控制内核",
-          desc: "模块化、低耦合的机器人底层控制内核，集成动力学求解、安全约束、系统辨识与实时遥操作工具链。",
-          meta: "底层控制与动力学 · 安全约束与辨识 · 实时遥操作",
-          href: "https://github.com/Liuwuhuo/MotiCtrl",
-          linkText: "打开 MotiCtrl ↗",
-          accent: "var(--c-ctrl)",
-          external: true
+          title: "MotiCtrl · 底层控制与遥操作内核",
+          desc: "模块化动力学求解、安全约束、系统辨识与实时遥操内核，可独立或嵌入运行。",
+          href: "#card-motictrl",
+          linkText: "定位项目卡片 ↓"
         },
         motidrive: {
-          title: "MotiDrive · 部署框架",
-          desc: "贯通仿真验证与真机运行的统一部署框架，封装策略调度、底层通信、多源输入仲裁与异常保护。",
-          meta: "策略部署与运行 · 仿真实机同构 · 通信与安全保护",
-          href: "https://github.com/Liuwuhuo/MotiDrive",
-          linkText: "打开 MotiDrive ↗",
-          accent: "var(--c-drive)",
-          external: true
+          title: "MotiDrive · 仿真与真机统一部署框架",
+          desc: "封装策略调度、底层通信、多源输入仲裁与异常保护，实现仿真与真机同构切换。",
+          href: "#card-motidrive",
+          linkText: "定位项目卡片 ↓"
         },
         robolibrary: {
-          title: "RoboLibrary · 知识底座",
-          desc: "机器人领域论文、社区动态与工程经验的采集索引与提炼工作台，与公开精读站联动沉淀技术调研与排障笔记。",
-          meta: "论文与技术精读 · 前沿情报追踪 · 工程知识沉淀",
-          href: "https://github.com/Liuwuhuo/RoboLibrary",
-          linkText: "打开 RoboLibrary ↗",
-          accent: "var(--c-library)",
-          external: true
+          title: "RoboLibrary · 科研文献与工程知识底座",
+          desc: "机器人论文雷达、社区动态与工程排障统一知识库，与公开精读站双向联动。",
+          href: "../",
+          linkText: "进入技术精读站 ↗"
         }
       };
 
       var cells = document.querySelectorAll(".hex-cell[data-cell]");
-      var cards = document.querySelectorAll(".repo-card");
-      var ins = document.getElementById("cellInspector");
-      var insDot = document.getElementById("insDot");
       var insTitle = document.getElementById("insTitle");
       var insDesc = document.getElementById("insDesc");
-      var insMeta = document.getElementById("insMeta");
       var insLink = document.getElementById("insLink");
 
-      function selectCell(id, scrollToCard) {
-        var d = DATA[id];
+      function selectCell(key) {
+        var d = DATA[key];
         if (!d) return;
-        cells.forEach(function (el) {
-          el.classList.toggle("is-active", el.getAttribute("data-cell") === id);
-        });
-        cards.forEach(function (c) {
-          c.classList.toggle("is-highlighted", c.id === "card-" + id);
-        });
-        ins.style.borderLeftColor = d.accent;
-        insDot.style.setProperty("--dot-color", d.accent);
+        cells.forEach(function (c) { c.classList.toggle("is-active", c.getAttribute("data-cell") === key); });
         insTitle.textContent = d.title;
         insDesc.textContent = d.desc;
-        insMeta.textContent = d.meta;
-        insLink.textContent = d.linkText;
         insLink.href = d.href;
-        if (d.external) {
-          insLink.setAttribute("target", "_blank");
-          insLink.setAttribute("rel", "noopener");
-        } else {
-          insLink.removeAttribute("target");
-          insLink.removeAttribute("rel");
-        }
-        if (scrollToCard) {
-          var targetCard = document.getElementById("card-" + id);
-          if (targetCard) targetCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        }
+        insLink.textContent = d.linkText;
       }
 
-      cells.forEach(function (el) {
-        var id = el.getAttribute("data-cell");
-        el.addEventListener("mouseenter", function () { selectCell(id, false); });
-        el.addEventListener("click", function () { selectCell(id, true); });
-        el.addEventListener("keydown", function (e) {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            selectCell(id, true);
+      cells.forEach(function (cell) {
+        var key = cell.getAttribute("data-cell");
+        cell.addEventListener("mouseenter", function () { selectCell(key); });
+        cell.addEventListener("focus", function () { selectCell(key); });
+        cell.addEventListener("click", function () {
+          selectCell(key);
+          var d = DATA[key];
+          if (d && d.href.charAt(0) === "#") {
+            var el = document.querySelector(d.href);
+            if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+          } else if (d && d.href) {
+            window.location.href = d.href;
           }
         });
       });
