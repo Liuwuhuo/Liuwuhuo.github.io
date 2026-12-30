@@ -713,8 +713,8 @@
         </div>
       </a>
       <div class="top-actions">
-        <a class="nav-btn nav-btn-motive" href="motive/">← Motive 生态</a>
-        <a class="nav-btn hide-sm" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">RoboLibrary ↗</a>
+        <a class="nav-btn nav-btn-motive" href="motive/">Motive 生态</a>
+        <a class="nav-btn hide-sm" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">RoboLibrary</a>
         <button class="nav-btn" id="themeToggle" type="button">深色模式</button>
       </div>
     </div>
@@ -731,7 +731,7 @@
     <section class="track-section" aria-label="核心基础专题阅读路径">
       <div class="track-head">
         <span class="track-title">核心基础专题 · 四卷连读</span>
-        <span class="track-sub">延伸阅读 · <a href="notes/surveys/humanoid-motion-tracking-world-models.html">人形动作跟踪与可微世界模型 →</a></span>
+        <span class="track-sub">延伸阅读 · <a href="notes/surveys/humanoid-motion-tracking-world-models.html">人形动作跟踪与可微世界模型</a></span>
       </div>
       <div class="track-steps">
         <a class="track-step" href="notes/optimization/classical-optimization-qp-guide.html">
@@ -810,35 +810,35 @@
           badge: "专题",
           title: "技术专题（教科书骨架 · 长文博客）",
           sub: "单篇打穿核心机制 · 物理直觉、完整无跳步推导与本机实测基准",
-          action: "阅读专题 →",
+          action: "阅读专题",
         },
         survey: {
           tab: "路线横评",
           badge: "横评",
           title: "路线横评与开源生态",
           sub: "赛道多方案同基准横评、技术演进脉络与开源生态审计",
-          action: "查看横评 →",
+          action: "查看横评",
         },
         paper: {
           tab: "论文精读",
           badge: "论文",
           title: "前沿论文精读",
           sub: "一手 TeX 与源码交叉对账 · 核心架构、定量评测与失效边界",
-          action: "阅读精读 →",
+          action: "阅读精读",
         },
         codebase: {
           tab: "源码剖析",
           badge: "源码",
           title: "开源框架源码剖析",
           sub: "系统架构、内存布局与核心算子热路径逐文件走读",
-          action: "源码剖析 →",
+          action: "源码剖析",
         },
         fieldnote: {
           tab: "工程随笔",
           badge: "随笔",
           title: "工程排障与技术随笔",
           sub: "真机部署排障复盘、调参实验记录与架构权衡笔记",
-          action: "阅读随笔 →",
+          action: "阅读随笔",
         },
       };
 
@@ -979,9 +979,9 @@
           `<span class="tag" data-tag="${esc(t)}">${esc(t)}</span>`
         ).join("");
         const deepHtml = n.deepPath
-          ? `<a class="deep-link" href="${esc(n.deepPath)}">深度解读 (${n.deepReadMinutes || 20}m) →</a>`
+          ? `<a class="deep-link" href="${esc(n.deepPath)}">深度解读 (${n.deepReadMinutes || 20}m)</a>`
           : "";
-        const primaryLabel = n.deepPath ? "精华提炼 →" : meta.action;
+        const primaryLabel = n.deepPath ? "精华提炼" : meta.action;
         const cleanTitle = String(n.title || "").replace(/^(专题精讲|专题横评)[：:]\s*/, "");
 
         return `

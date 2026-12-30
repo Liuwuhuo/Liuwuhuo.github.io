@@ -361,6 +361,7 @@
     /* Section Spacing */
     .section {
       margin-top: 84px;
+      scroll-margin-top: 84px;
     }
     .sec-head {
       display: flex;
@@ -397,12 +398,17 @@
       background: var(--surface-card);
       border: 1px solid var(--hairline);
       box-shadow: var(--card-shadow);
+      scroll-margin-top: 84px;
       transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
     }
     .repo-card:hover {
       transform: translateY(-2px);
       box-shadow: var(--card-shadow-hover);
       border-color: color-mix(in srgb, var(--card-accent) 36%, var(--hairline));
+    }
+    .repo-card:target {
+      border-color: color-mix(in srgb, var(--card-accent) 52%, var(--hairline));
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--card-accent) 14%, transparent), var(--card-shadow-hover);
     }
     .repo-head {
       display: flex;
@@ -554,9 +560,9 @@
       <nav class="nav" aria-label="主导航">
         <a class="nav-hide-sm" href="#projects">核心项目</a>
         <a class="nav-hide-sm" href="#architecture">系统架构</a>
-        <a class="nav-hide-sm" href="https://github.com/Liuwuhuo" target="_blank" rel="noopener">GitHub ↗</a>
+        <a class="nav-hide-sm" href="https://github.com/Liuwuhuo" target="_blank" rel="noopener">GitHub</a>
         <div class="nav-actions">
-          <a class="nav-pill" href="../">技术精读站 ↗</a>
+          <a class="nav-pill" href="../">技术精读站</a>
           <button id="themeToggle" class="theme-btn" type="button" aria-label="切换主题">Dark</button>
         </div>
       </nav>
@@ -572,14 +578,14 @@
           打通物理模型资产、多源动作数据、强化学习训练、底层动力学控制、仿真与真机同构部署，以及持续沉淀的机器人科研知识底座。
         </p>
         <div class="cta-row">
-          <a class="btn-primary" href="#projects">查看核心项目 ↓</a>
-          <a class="btn-secondary" href="../">进入技术精读站 ↗</a>
+          <a class="btn-primary" href="#projects">查看核心项目</a>
+          <a class="btn-secondary" href="../">进入技术精读站</a>
         </div>
 
         <div id="cellInspector" class="inspector" aria-live="polite">
           <div class="inspector-top">
             <span id="insTitle" class="inspector-name">Motive Intelligence · 全栈闭环</span>
-            <a id="insLink" class="inspector-link" href="#architecture">查看系统架构 ↓</a>
+            <a id="insLink" class="inspector-link" href="#architecture">查看系统架构</a>
           </div>
           <p id="insDesc" class="inspector-desc">
             悬停或点击右侧六边形模块，快速定位对应子系统的职责边界与仓库入口。
@@ -660,7 +666,7 @@
               </div>
             </div>
             <div class="repo-links">
-              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiAssets" target="_blank" rel="noopener">GitHub ↗</a>
+              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiAssets" target="_blank" rel="noopener">GitHub</a>
             </div>
           </div>
           <p class="repo-desc">
@@ -680,7 +686,7 @@
               </div>
             </div>
             <div class="repo-links">
-              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiForge" target="_blank" rel="noopener">GitHub ↗</a>
+              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiForge" target="_blank" rel="noopener">GitHub</a>
             </div>
           </div>
           <p class="repo-desc">
@@ -700,7 +706,7 @@
               </div>
             </div>
             <div class="repo-links">
-              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiLab" target="_blank" rel="noopener">GitHub ↗</a>
+              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiLab" target="_blank" rel="noopener">GitHub</a>
             </div>
           </div>
           <p class="repo-desc">
@@ -720,7 +726,7 @@
               </div>
             </div>
             <div class="repo-links">
-              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiCtrl" target="_blank" rel="noopener">GitHub ↗</a>
+              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiCtrl" target="_blank" rel="noopener">GitHub</a>
             </div>
           </div>
           <p class="repo-desc">
@@ -740,7 +746,7 @@
               </div>
             </div>
             <div class="repo-links">
-              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiDrive" target="_blank" rel="noopener">GitHub ↗</a>
+              <a class="repo-link" href="https://github.com/Liuwuhuo/MotiDrive" target="_blank" rel="noopener">GitHub</a>
             </div>
           </div>
           <p class="repo-desc">
@@ -760,8 +766,8 @@
               </div>
             </div>
             <div class="repo-links">
-              <a class="repo-link" href="../">精读站 ↗</a>
-              <a class="repo-link" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">GitHub ↗</a>
+              <a class="repo-link" href="../">精读站</a>
+              <a class="repo-link" href="https://github.com/Liuwuhuo/RoboLibrary" target="_blank" rel="noopener">GitHub</a>
             </div>
           </div>
           <p class="repo-desc">
@@ -785,15 +791,15 @@
 
       <div class="contract-strip">
         <div class="contract-item">
-          <span class="contract-flow">MotiAssets → Forge / Lab / Drive</span>
+          <span class="contract-flow">MotiAssets · 贯穿 Forge / Lab / Drive</span>
           <span class="contract-desc">单一校验后的 URDF/MJCF 与关节注册表贯穿全栈，消除仿真与真机建模漂移。</span>
         </div>
         <div class="contract-item">
-          <span class="contract-flow">MotiForge → Lab / Ctrl</span>
+          <span class="contract-flow">MotiForge · 供给 Lab / Ctrl</span>
           <span class="contract-desc">多源示范经重定向与质量过滤输出标准参考轨迹，分别喂给策略训练与跟踪控制。</span>
         </div>
         <div class="contract-item">
-          <span class="contract-flow">Lab + Ctrl → MotiDrive</span>
+          <span class="contract-flow">Lab + Ctrl · 汇入 MotiDrive</span>
           <span class="contract-desc">导出的控制策略与底层遥操/安全约束在统一运行时仲裁，实现仿真与真机同构切换。</span>
         </div>
       </div>
@@ -834,43 +840,43 @@
           title: "Motive Intelligence · 全栈闭环",
           desc: "打通物理模型、动作数据、强化学习训练、底层控制、仿真真机同构部署与科研知识沉淀。",
           href: "#architecture",
-          linkText: "查看系统架构 ↓"
+          linkText: "查看系统架构"
         },
         motiassets: {
           title: "MotiAssets · 机器人模型与资产底座",
           desc: "集中维护多形态机器人物理模型、几何资源与一致性校验，作为全栈底层建模基准。",
           href: "#card-motiassets",
-          linkText: "定位项目卡片 ↓"
+          linkText: "定位项目卡片"
         },
         motiforge: {
           title: "MotiForge · 多源动作数据生产工坊",
           desc: "覆盖视频与动捕感知、运动重定向、质量评估与后修优化，生产跨构型轨迹数据集。",
           href: "#card-motiforge",
-          linkText: "定位项目卡片 ↓"
+          linkText: "定位项目卡片"
         },
         motilab: {
           title: "MotiLab · 强化学习与策略训练平台",
           desc: "面向多形态机器人与多样化任务的大规模仿真训练、实验评测与策略导出平台。",
           href: "#card-motilab",
-          linkText: "定位项目卡片 ↓"
+          linkText: "定位项目卡片"
         },
         motictrl: {
           title: "MotiCtrl · 底层控制与遥操作内核",
           desc: "模块化动力学求解、安全约束、系统辨识与实时遥操内核，可独立或嵌入运行。",
           href: "#card-motictrl",
-          linkText: "定位项目卡片 ↓"
+          linkText: "定位项目卡片"
         },
         motidrive: {
           title: "MotiDrive · 仿真与真机统一部署框架",
           desc: "封装策略调度、底层通信、多源输入仲裁与异常保护，实现仿真与真机同构切换。",
           href: "#card-motidrive",
-          linkText: "定位项目卡片 ↓"
+          linkText: "定位项目卡片"
         },
         robolibrary: {
           title: "RoboLibrary · 科研文献与工程知识底座",
           desc: "机器人论文雷达、社区动态与工程排障统一知识库，与公开精读站双向联动。",
           href: "../",
-          linkText: "进入技术精读站 ↗"
+          linkText: "进入技术精读站"
         }
       };
 
